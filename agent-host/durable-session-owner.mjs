@@ -15,14 +15,15 @@ import { SYSTEM_PROMPT } from './system-prompt.mjs';
 import { SKILL_LOAD_PARAMETERS, createSkillCatalogSection, expandSkillContent, loadPinnedSkills, loadedSkillRecord,
   normalizeSkillCatalog, sameSkillPin, skillsToLoad, activeSkillProjection, createActiveSkillSection, guardSkillModelRequests } from './skill-resource.mjs';
 import { PLAN_UPDATE_PARAMETERS, applyPlanUpdate, emptyPlan, planContinuation, publicPlan, renderPlanSection } from './plan.mjs';
-import { buildStudioDigest, describeChangesSince } from './studio-digest.mjs';
+import { buildStudioDigest, describeChangesSince, withCurrentStudio } from './studio-digest.mjs';
 import { normalizeModelTransportError } from './model-transport-error.mjs';
+import { businessLifecycle } from './business-progress.mjs';
 
 // On-disk format tag written into manifests and host state since 1.0.4; not the
 // package version. Changing it rejects every existing session as mismatched.
 export const DURABLE_VERSION = '1.0.4';
 const STATE = defineDoc({ kind: 'beeftv.host', version: 1, scope: 'session',
-  initial: () => ({ version: DURABLE_VERSION, canvasId: '', sessionId: '', active: null, turns: [], loadedSkills: [], plan: emptyPlan(), studioDigestText: '', lastStudioSnapshot: null }) });
+  initial: () => ({ version: DURABLE_VERSION, canvasId: '', sessionId: '', active: null, turns: [], loadedSkills: [], plan: emptyPlan(), studioDigestText: '', lastStudioSnapshot: null, lastStudioSnapshotRevision: null }) });
 export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high'];
 // The root agent's reasoning level; budgets follow pi-ai's DEFAULT_THINKING_BUDGETS.
 export function agentThinkingLevel(env = process.env) {
@@ -92,6 +93,11 @@ function snapshotLifecycle(event) {
   const compaction = (event.compactions || []).find((item) => item.blocking);
   if (compaction) return { type: 'lifecycle', phase: 'compaction', taskId: compaction.taskId };
   if (event.generation?.retry) return retryLifecycle(event.generation.attempt, event.generation.retry.error);
+  for (const slot of [...(event.nestedTools || []), ...(event.tools || [])]) {
+    if (slot.status !== 'running') continue;
+    const progress = businessLifecycle(slot.name, slot.details);
+    if (progress) return progress;
+  }
   const tool = (event.tools || []).find((slot) => slot.status === 'running');
   return tool ? { type: 'lifecycle', phase: 'tool', toolName: tool.name } : null;
 }
@@ -100,6 +106,10 @@ export function durableStreamEvents(event, current = null) {
   switch (event?.type) {
     case 'plan': return [{ type: 'plan', plan: event.plan }];
     case 'tool_execution_start': return [{ type: 'lifecycle', phase: 'tool', toolName: event.toolName }];
+    case 'tool_execution_update': {
+      const progress = businessLifecycle(event.toolName, event.details);
+      return progress ? [progress] : [];
+    }
     case 'tool_execution_end': {
       const result = event.entry?.model?.find((message) => message.role === 'toolResult' && message.toolCallId === event.toolCallId && message.toolName === event.toolName);
       return [{ type: 'lifecycle', phase: 'tool_end', toolName: event.toolName,
@@ -119,10 +129,11 @@ export function durableLifecycleState(current, event) {
   switch (event?.type) {
     case 'snapshot': return snapshotLifecycle(event);
     case 'auto_retry_start': case 'tool_execution_start': return durableStreamEvents(event)[0];
+    case 'tool_execution_update': return durableStreamEvents(event)[0] || current;
     case 'compaction_start': return durableStreamEvents(event, current)[0] || current;
     case 'compaction_end': return durableStreamEvents(event, current).length ? null : current;
     case 'auto_retry_end': return current?.phase === 'retry' ? null : current;
-    case 'tool_execution_end': return current?.phase === 'tool' && current.toolName === event.toolName ? durableStreamEvents(event)[0] : current;
+    case 'tool_execution_end': return ['tool', 'business'].includes(current?.phase) && current.toolName === event.toolName ? durableStreamEvents(event)[0] : current;
     default: return current;
   }
 }
@@ -216,16 +227,26 @@ export function createDurableSessionStore({ sessionRoot, workspaceRoot, getModel
     if (typeof readCanvas !== 'function') return '';
     try {
       const canvas = await readCanvas(entry, signal, turnId);
-      if (!canvas || typeof canvas !== 'object') return '';
+      if (!canvas || typeof canvas !== 'object') throw new Error('canvas_snapshot_unavailable');
       const digest = buildStudioDigest(canvas, { selectedNodeIds });
+      entry.turn.studioReadAvailable = true;
       let diffText = '';
       await update(entry, (doc) => {
-        if (computeDiff) diffText = describeChangesSince(doc.lastStudioSnapshot, digest.snapshot);
+        // Older hosts could persist the operation wrapper as an empty snapshot.
+        // Only compare against a baseline tied to a successful document read.
+        if (computeDiff && Number.isSafeInteger(doc.lastStudioSnapshotRevision) && doc.lastStudioSnapshotRevision >= 0) {
+          diffText = describeChangesSince(doc.lastStudioSnapshot, digest.snapshot);
+        }
         doc.studioDigestText = digest.text;
         doc.lastStudioSnapshot = digest.snapshot;
+        doc.lastStudioSnapshotRevision = digest.stats.revision;
       });
       return diffText;
     } catch {
+      // Do not present the previous turn's digest as current after a failed read.
+      // Preserve the last successful snapshot so recovery compares real states.
+      await update(entry, (doc) => { doc.studioDigestText = ''; });
+      entry.turn.studioReadAvailable = false;
       return '';
     }
   }
@@ -295,7 +316,7 @@ export function createDurableSessionStore({ sessionRoot, workspaceRoot, getModel
     // Repeating reset after a crash before acknowledgement is safe: no model
     // request can pass until the same Go-owned scope has been acknowledged.
     await entry.root.reset('用户开始一个独立任务。只使用当前明确选择的技能和本轮提供的资源。', CTX);
-    await update(entry, (doc) => { doc.plan = emptyPlan(); doc.lastStudioSnapshot = null; doc.studioDigestText = ''; });
+    await update(entry, (doc) => { doc.plan = emptyPlan(); doc.lastStudioSnapshot = null; doc.lastStudioSnapshotRevision = null; doc.studioDigestText = ''; });
     entry.turn.plan = null;
     return skills.changeContext(entry,{action:'ack_reset',scopeId:context.scopeId,expectedRevision:context.revision},'');
   }
@@ -456,7 +477,8 @@ export function createDurableSessionStore({ sessionRoot, workspaceRoot, getModel
           const proposalCount = entry.turn.proposals.length;
           // Bridge tools return {content}; Durable's ToolExecutionResult names it output.
           const { content, ...result } = await runWithBudget(entry, () => tool.execute(String(api.taskId), args, context.abortSignal,
-            { executeTool: (name, params, options) => api.executeTool(name, params, context, options) }));
+            { executeTool: (name, params, options) => api.executeTool(name, params, context, options),
+              reportProgress: (progress) => api.details({ beeftvProgress: progress }, context) }));
           entry.generation.toolCalledSinceYield = true;
           if (!tool.readOnly && typeof readCanvas === 'function') {
             await refreshStudioDigest(entry, entry.turn.turnId, { selectedNodeIds: entry.input?.selectedNodeIds || [], computeDiff: false, signal: context.abortSignal });
@@ -475,19 +497,28 @@ export function createDurableSessionStore({ sessionRoot, workspaceRoot, getModel
     ];
     const operationExtension=defineExtension({ name: 'beeftv.operations.v1', tools, sections: operationSections, hooks: [hook(GenerationTask, {
       afterResponse: normalizeModelTransportError,
-      beforeRequest: async (request) => {
+      beforeRequest: async (request, runtime, context) => {
         for (;;) {
           if (entry.generation.pendingInputError) throw fail(entry.generation.pendingInputError.reason);
           if (entry.generation.pendingInput?.state === 'pending') await entry.generation.pendingInput.promise;
           if (entry.generation.aborted) throw fail('aborted');
           await authorization(entry, entry.turn.turnId);
+          let studioDiff = '';
+          if (typeof readCanvas === 'function') {
+            studioDiff = await refreshStudioDigest(entry, entry.turn.turnId, { selectedNodeIds: entry.input?.selectedNodeIds || [], computeDiff: true, signal: context.abortSignal });
+          }
+          if (entry.generation.aborted) throw fail('aborted');
           const nativeDoc = await state(entry);
           const active = nativeDoc.active;
           entry.nativeHistory = await officialNativeHistory(entry,nativeDoc,CTX);
           if(entry.budget) {entry.budget.nativeHistory=entry.nativeHistory;entry.budget.sessionId=entry.sessionId;}
           if (entry.generation.pendingInput?.state === 'pending') continue;
           if (entry.generation.pendingInputError) throw fail(entry.generation.pendingInputError.reason);
-          let messages = request.messages;
+          let messages = typeof readCanvas === 'function'
+            ? withCurrentStudio(request.messages, [nativeDoc.studioDigestText, studioDiff].filter(Boolean).join('\n')) : request.messages;
+          // Only a new decision with current evidence can release a conflict
+          // fence. Tool reads and unrelated successful writes cannot release it.
+          if (entry.turn.studioReadAvailable === true) entry.turn.canvasContextChanged = false;
           // A recovered generation may already have checkpointed its prepared
           // request before steering was queued. Overlay only missing durable user
           // inputs through the official request hook; the queue still owns their
@@ -856,9 +887,11 @@ export function createDurableSessionStore({ sessionRoot, workspaceRoot, getModel
       : await lock(canvasId, async () => {
         const current = sessions.get(canvasId);
         if (current?.sessionId === target) return recordStopIntent(current, requestId);
-        // A legacy conversation not handed off yet has no durable state: memory only.
-        if (!hasSession(canvasId, target)) return false;
-        const entry = await open(canvasId, target);
+        // Persist an early legacy stop in its deterministic successor, without
+        // publishing it or scheduling a model turn. Handoff later keeps this doc.
+        const exists = hasSession(canvasId, target);
+        if (!exists && isDurableSessionId(sessionId)) return false;
+        const entry = exists ? await open(canvasId, target) : await prepareSession(canvasId, sessionId);
         try { return await recordStopIntent(entry, requestId); }
         finally { await entry.harness.close(CTX); }
       });

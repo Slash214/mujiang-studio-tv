@@ -202,8 +202,16 @@ const durable = createDurableSessionStore({
     readCatalog:async (entry,signal,turnId,query={}) => (await ops.opsRequest('POST','/ops/skill.catalog',{params:query},signal,turnId || entry.turn.turnId)).result,
   },
   readCanvas: async (entry, signal, turnId) => {
-    if (!ops.descriptors.has('canvas_get') || !ops.descriptors.has('canvas_nodes_create')) return null;
-    return (await ops.opsRequest('POST', '/ops/canvas.get', { params: { canvasId: entry.canvasId } }, signal, turnId || entry.turn.turnId)).result;
+    if (!ops.descriptors.has('canvas_get')) return null;
+    const { result } = await ops.opsRequest('POST', '/ops/canvas.get', { params: { canvasId: entry.canvasId } }, signal, turnId || entry.turn.turnId);
+    const canvas = result?.canvas;
+    // Read the full Go document, not the operation wrapper or the paged model view.
+    // Stored empty documents may omit/null collections; other shapes are unknown.
+    if (result?.canvasId !== entry.canvasId || !canvas || typeof canvas !== 'object' || Array.isArray(canvas) ||
+        !Number.isSafeInteger(canvas.revision) || canvas.revision < 0 ||
+        (canvas.nodes != null && !Array.isArray(canvas.nodes)) ||
+        (canvas.connections != null && !Array.isArray(canvas.connections))) throw new Error('invalid_canvas_read_result');
+    return { ...canvas, nodes: canvas.nodes ?? [], connections: canvas.connections ?? [] };
   },
   authorizeTurn: async ({canvasId, turnId,sessionId}) => {
     const state = await ops.opsRequest('GET', `/assistant/runtime/turns/${encodeURIComponent(turnId)}`);
@@ -287,8 +295,9 @@ async function attachmentContent(body, turnId) {
       const reference = {canvasId:body.canvasId,
         ...(attachment.nodeId ? {nodeId:attachment.nodeId}:{assetId:attachment.assetId}),resourceId:attachment.resourceId};
       const overview = await ops.opsRequest('POST','/ops/media.overview',{params:reference},undefined,turnId);
-      const data = await ops.opsRequest('POST','/ops/media.inspect',{params:{...reference,
+      const data = overview.result.image?.view === 'preview' ? overview : await ops.opsRequest('POST','/ops/media.inspect',{params:{...reference,
         expectedVersion:overview.result.source.version,mode:'frames'}},undefined,turnId);
+      if (data.result.image) content.push({type:'text',text:JSON.stringify({image:data.result.image,note:data.result.note,source:data.result.source})});
       content.push(...data.result.content.filter(part=>part.type==='image').map(part=>({type:'image',data:part.data,mimeType:part.mimeType})));
     }
   }
