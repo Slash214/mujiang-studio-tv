@@ -8,13 +8,14 @@ import { createModelChannel, defaultConfig } from "../src/stores/use-config-stor
 const model = "seedance-2.0";
 const capabilityConfig = defaultModelCapabilityConfig("newapi", model);
 const channel = createModelChannel({ id: "beefapi", name: "BeefAPI", scope: "user", interfaceType: "newapi", baseUrl: "https://enterprise.beefapi.com", models: [model] });
-channel.modelProfiles = [{ model, displayName: model, capability: "video", protocol: "newapi", capabilityConfig }];
+channel.modelProfiles = [{ model, displayName: model, capability: "video", protocol: "newapi", capabilityConfig, videoCapabilitiesVersion: "fixture-v1" }];
 const config = { ...defaultConfig, channels: [channel], model: `beefapi::${model}`, videoModel: `beefapi::${model}` };
 const videoProfile = modelCapabilityConfigFor(config, `beefapi::${model}`).video!;
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-function render(notice?: string) {
+function render(notice?: string, currentConfig = config) {
+    const currentCapabilities = modelCapabilityConfigFor(currentConfig, `beefapi::${model}`);
     return renderToStaticMarkup(
         <QueryClientProvider client={queryClient}>
         <CreationComposer
@@ -38,9 +39,9 @@ function render(notice?: string) {
             onModeChange={() => {}}
             model={`beefapi::${model}`}
             modelRequirements={{}}
-            videoProfile={videoProfile}
-            imageProfile={modelCapabilityConfigFor(config, `beefapi::${model}`).image!}
-            config={config}
+            videoProfile={currentCapabilities.video!}
+            imageProfile={currentCapabilities.image!}
+            config={currentConfig}
             onModelChange={() => {}}
             ratio={videoProfile.defaultRatio}
             setRatio={() => {}}

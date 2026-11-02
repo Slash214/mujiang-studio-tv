@@ -24,6 +24,8 @@ export function buildCanvasGenerationRequirements(config: AiConfig, node: Canvas
         vquality: node?.metadata?.vquality ?? config.vquality,
         videoGenerateAudio: node?.metadata?.generateAudio ?? config.videoGenerateAudio,
         videoWatermark: node?.metadata?.watermark ?? config.videoWatermark,
+        videoDraft: node?.metadata?.draft ?? config.videoDraft,
+        videoReturnLastFrame: node?.metadata?.returnLastFrame ?? config.videoReturnLastFrame,
         audioVoice: node?.metadata?.audioVoice ?? config.audioVoice,
         audioFormat: node?.metadata?.audioFormat ?? config.audioFormat,
         audioSpeed: node?.metadata?.audioSpeed ?? config.audioSpeed,
@@ -137,6 +139,8 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
                 : String(node?.metadata?.vquality ?? workflowParameterValue("vquality") ?? config.vquality ?? defaultConfig.vquality),
         videoGenerateAudio: node?.metadata?.generateAudio ?? config.videoGenerateAudio ?? defaultConfig.videoGenerateAudio,
         videoWatermark: node?.metadata?.watermark ?? config.videoWatermark ?? defaultConfig.videoWatermark,
+        videoDraft: node?.metadata?.draft ?? config.videoDraft ?? defaultConfig.videoDraft,
+        videoReturnLastFrame: node?.metadata?.returnLastFrame ?? config.videoReturnLastFrame ?? defaultConfig.videoReturnLastFrame,
         videoArkPrivateAssetUpload: node?.metadata?.arkPrivateAssetUpload ?? config.videoArkPrivateAssetUpload ?? defaultConfig.videoArkPrivateAssetUpload,
         ...resolveAudioSpeechSettings(preferredModel, {
             audioVoice: node?.metadata?.audioVoice ?? config.audioVoice,
@@ -216,6 +220,7 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
                 : item)
             : config.comfyUI.workflows,
     };
+    const resolvedVquality = generationDefaults.vquality ?? requestedConfig.vquality;
     return {
         ...requestedConfig,
         taskWorkflowProvider: workflowProvider,
@@ -226,9 +231,11 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
         size: generationDefaults.size ?? requestedConfig.size,
         transparentBackground: generationDefaults.transparentBackground || (requestedConfig.transparentBackground === "true" ? "true" : "false"),
         videoSeconds: generationDefaults.videoSeconds || requestedConfig.videoSeconds,
-        vquality: generationDefaults.vquality ?? requestedConfig.vquality,
+        vquality: resolvedVquality,
         videoGenerateAudio: generationDefaults.videoGenerateAudio || requestedConfig.videoGenerateAudio,
         videoWatermark: generationDefaults.videoWatermark || requestedConfig.videoWatermark,
+        videoDraft: requestedConfig.videoDraft === "true" && (!resolvedVquality || /^480p?$/i.test(String(resolvedVquality))) ? "true" : "false",
+        videoReturnLastFrame: requestedConfig.videoReturnLastFrame,
         videoArkPrivateAssetUpload: requestedConfig.videoArkPrivateAssetUpload,
         count: generationDefaults.count || requestedConfig.count,
     };

@@ -14,6 +14,7 @@ type TextCapabilityConfig struct {
 	// Streaming controls whether this model accepts upstream SSE text responses.
 	// A nil value is treated as true for backwards compatibility with older configs.
 	Streaming  *bool               `json:"streaming,omitempty"`
+	Thinking   *bool               `json:"thinking,omitempty"`
 	References TextReferenceConfig `json:"references"`
 }
 
@@ -30,6 +31,7 @@ type ImageCapabilityConfig struct {
 	Size                  ImageSizeConfig      `json:"size"`
 	Quality               ImageQualityConfig   `json:"quality"`
 	TransparentBackground VideoBooleanConfig   `json:"transparentBackground"`
+	SequentialGeneration  VideoBooleanConfig   `json:"sequentialGeneration"`
 	ResponseFormat        ImageResponseFormat  `json:"responseFormat"`
 	OutputFormat          ParameterSupport     `json:"outputFormat"`
 	MaxOutputs            int                  `json:"maxOutputs"`
@@ -86,17 +88,42 @@ const (
 )
 
 type VideoCapabilityConfig struct {
-	References        VideoReferenceConfig `json:"references"`
-	Duration          VideoDurationConfig  `json:"duration"`
-	DurationSupported *bool                `json:"durationSupported,omitempty"`
-	Ratios            []string             `json:"ratios"`
-	DefaultRatio      string               `json:"defaultRatio"`
-	Resolutions       []string             `json:"resolutions"`
-	DefaultResolution string               `json:"defaultResolution"`
-	GenerateAudio     VideoBooleanConfig   `json:"generateAudio"`
-	Watermark         VideoBooleanConfig   `json:"watermark"`
-	Operations        []string             `json:"operations"`
-	DefaultOperation  string               `json:"defaultOperation"`
+	References          VideoReferenceConfig                `json:"references"`
+	OperationReferences map[string]VideoOperationReferences `json:"operationReferences,omitempty"`
+	Duration            VideoDurationConfig                 `json:"duration"`
+	DurationSupported   *bool                               `json:"durationSupported,omitempty"`
+	Ratios              []string                            `json:"ratios"`
+	DefaultRatio        string                              `json:"defaultRatio"`
+	Resolutions         []string                            `json:"resolutions"`
+	DefaultResolution   string                              `json:"defaultResolution"`
+	GenerateAudio       VideoBooleanConfig                  `json:"generateAudio"`
+	Watermark           VideoBooleanConfig                  `json:"watermark"`
+	Draft               VideoBooleanConfig                  `json:"draft"`
+	ReturnLastFrame     VideoBooleanConfig                  `json:"returnLastFrame"`
+	Operations          []string                            `json:"operations"`
+	DefaultOperation    string                              `json:"defaultOperation"`
+	TaskTypeConstraints bool                                `json:"taskTypeConstraints,omitempty"`
+}
+
+// Nil inherits the model-wide count; a declared zero forbids that media kind.
+type VideoOperationReferences struct {
+	MinImages *int `json:"minImages,omitempty"`
+	MaxImages *int `json:"maxImages,omitempty"`
+	MaxVideos *int `json:"maxVideos,omitempty"`
+	MaxAudios *int `json:"maxAudios,omitempty"`
+}
+
+type ModelCapabilityDraft struct {
+	Capability               string                 `json:"capability,omitempty"`
+	Category                 string                 `json:"category,omitempty"`
+	Type                     string                 `json:"type,omitempty"`
+	Protocol                 string                 `json:"protocol,omitempty"`
+	InterfaceType            string                 `json:"interfaceType,omitempty"`
+	Model                    string                 `json:"model"`
+	BaseURL                  string                 `json:"baseUrl,omitempty"`
+	ChannelID                string                 `json:"channelId,omitempty"`
+	VideoCapabilitiesVersion *string                `json:"videoCapabilitiesVersion,omitempty"`
+	CapabilityConfig         *ModelCapabilityConfig `json:"capabilityConfig,omitempty"`
 }
 
 type VideoReferenceConfig struct {
@@ -261,20 +288,22 @@ type MediaRef struct {
 // TaskConfig is the catalog/capability view of a generation request's model
 // selection and declared options.
 type TaskConfig struct {
-	ChannelID           string
-	ChannelModelKey     string
-	Model               string
-	InterfaceType       string
-	APIFormat           string
-	BaseURL             string
-	Size                string
-	Quality             string
-	Count               string
-	VideoSeconds        string
-	VQuality            string
-	CapabilityConfig    *ModelCapabilityConfig
-	SystemPrompt        string
-	ComposedPromptBytes int
+	ImageCapabilitiesVersion *string
+	VideoCapabilitiesVersion *string
+	ChannelID                string
+	ChannelModelKey          string
+	Model                    string
+	InterfaceType            string
+	APIFormat                string
+	BaseURL                  string
+	Size                     string
+	Quality                  string
+	Count                    string
+	VideoSeconds             string
+	VQuality                 string
+	CapabilityConfig         *ModelCapabilityConfig
+	SystemPrompt             string
+	ComposedPromptBytes      int
 }
 
 // TaskInput is the explicit adapter target for image/video capability checks.

@@ -167,7 +167,7 @@ func TestImageSubmissionUnknownProviderCannotReplayOrRetryLostResponse(t *testin
 	if err := s.validateImageTaskRetry(&task); err == nil {
 		t.Fatal("new key retry allowed")
 	}
-	if err := s.terminalCoordinator().handleExecutionFailure(&task, result.err, false, false); err == nil {
+	if err := s.terminalCoordinator().HandleExecutionFailure(&task, result.err, false, false); err == nil {
 		t.Fatal("missing terminal failure")
 	}
 	stored, err := s.repo.Task(task.ID)
@@ -206,6 +206,9 @@ func TestImageSubmissionDiskRestartReplaysOneGenerationAndCompletesOnce(t *testi
 		got, _ := io.ReadAll(req.Body)
 		if !bytes.Equal(got, body) {
 			t.Fatal("replay changed request bytes")
+		}
+		if req.Header.Get("X-BeefAPI-Image-Media-Protocol") != "" {
+			t.Fatal("legacy frozen request acquired a new media contract")
 		}
 		if key == "" {
 			key = req.Header.Get("Idempotency-Key")

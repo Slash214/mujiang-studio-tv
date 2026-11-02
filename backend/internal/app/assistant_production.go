@@ -1,9 +1,7 @@
 package app
 
 import (
-	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -16,17 +14,19 @@ import (
 )
 
 type AssistantProductionConfirmation struct {
-	CanvasID   string                        `json:"canvasId"`
-	ProposalID string                        `json:"proposalId"`
-	Kind       string                        `json:"kind"`
-	NodeIDs    []string                      `json:"nodeIds"`
-	Targets    []operations.GenerationTarget `json:"targets"`
+	CanvasID     string                        `json:"canvasId"`
+	ProposalID   string                        `json:"proposalId"`
+	Kind         string                        `json:"kind"`
+	NodeIDs      []string                      `json:"nodeIds"`
+	Targets      []operations.GenerationTarget `json:"targets"`
+	ContinuePlan bool                          `json:"continuePlan,omitempty"`
 }
 
-// Confirmation authorizes a finite set of exact paid inputs. Model calls
-// cannot add targets, change the selected model or enlarge an image batch.
-// The existing business round owns this authorization, not a second workflow.
 func (s *Service) ConfirmAssistantProduction(userID, turnID string, input AssistantProductionConfirmation) (any, error) {
+	return s.confirmAssistantProductionWithApprover(userID, turnID, input, "ui")
+}
+
+func (s *Service) confirmAssistantProductionWithApprover(userID, turnID string, input AssistantProductionConfirmation, approvedBy string) (any, error) {
 	if err := s.CheckAssistantProposalRunnable(userID, input.CanvasID, turnID); err != nil {
 		return nil, err
 	}
@@ -41,22 +41,36 @@ func (s *Service) ConfirmAssistantProduction(userID, turnID string, input Assist
 		if err = json.Unmarshal(raw, &doc); err != nil {
 			return err
 		}
-		ids := []string{}
-		for _, target := range input.Targets {
-			ids = append(ids, target.NodeID)
+		var source model.AssistantTurn
+		if err = tx.First(&source, "turn_id = ? AND user_id = ? AND canvas_id = ?", turnID, userID, input.CanvasID).Error; err != nil {
+			return err
+		}
+		expectedTargets := input.Targets
+		if len(expectedTargets) == 0 && source.GenerationAuthorizationJSON != "" {
+			var existing operations.GenerationAuthorization
+			if json.Unmarshal([]byte(source.GenerationAuthorizationJSON), &existing) == nil {
+				if existing.ProposalID != "" && existing.ProposalID != input.ProposalID {
+					return operations.Conflict("production_changed", "这一轮已确认了不同的制作方案", nil)
+				}
+				expectedTargets = existing.Targets
+			}
+		}
+		ids := input.NodeIDs
+		if len(expectedTargets) > 0 {
+			ids = make([]string, 0, len(expectedTargets))
+			for _, target := range expectedTargets {
+				ids = append(ids, target.NodeID)
+			}
 		}
 		current, err := operations.GenerationTargets(domain, doc, ids)
 		if err != nil {
 			return err
 		}
-		if !reflect.DeepEqual(current, input.Targets) {
+		if len(expectedTargets) > 0 && !reflect.DeepEqual(current, expectedTargets) {
 			return operations.Conflict("production_changed", "制作方案已变化，请重新确认", nil)
 		}
-		var source model.AssistantTurn
-		if err = tx.First(&source, "turn_id = ? AND user_id = ? AND canvas_id = ?", turnID, userID, input.CanvasID).Error; err != nil {
-			return err
-		}
-		if source.Undone || source.ContinuationInvalidated || source.DurableSessionID == "" {
+		isMultiStage := len(input.Targets) > 0 || input.ContinuePlan || len(current) > len(input.NodeIDs)
+		if source.Undone || source.ContinuationInvalidated || (isMultiStage && source.DurableSessionID == "") {
 			return operations.PreconditionFailed("production_revoked", "这次制作授权已停止，请重新确认", nil)
 		}
 		plan := operations.GenerationAuthorization{SourceTurnID: turnID, ProposalID: input.ProposalID, Targets: current}
@@ -90,18 +104,22 @@ func (s *Service) ConfirmAssistantProduction(userID, turnID string, input Assist
 		if err != nil {
 			return err
 		}
-		turns := assistantturns.New(assistantturns.NewStore(domain.repo), assistantCanvasFactory{s}, s.assistantTurnDir())
-		continuation, err := turns.ArmContinuation(userID, assistantturns.ContinuationInput{CanvasID: input.CanvasID, SessionID: source.DurableSessionID, SourceTurnID: turnID, ProposalID: input.ProposalID, Kind: input.Kind, NodeIDs: input.NodeIDs})
-		if err != nil {
-			return err
-		}
-		for _, target := range batch {
-			if err = turns.RegisterContinuationManifest(userID, continuation.ID, assistantturns.ContinuationManifest{SourceNodeID: target.NodeID, Submissions: []assistantturns.ContinuationSubmission{{OperationID: productionTaskKey(plan, target.NodeID), OutputNodeIDs: []string{target.NodeID}}}}); err != nil {
+		var continuationID string
+		if isMultiStage {
+			turns := assistantturns.New(assistantturns.NewStore(domain.repo), assistantCanvasFactory{s}, s.assistantTurnDir())
+			continuation, err := turns.ArmContinuation(userID, assistantturns.ContinuationInput{CanvasID: input.CanvasID, SessionID: source.DurableSessionID, SourceTurnID: turnID, ProposalID: input.ProposalID, Kind: input.Kind, NodeIDs: input.NodeIDs})
+			if err != nil {
 				return err
 			}
+			for _, target := range batch {
+				if err = turns.RegisterContinuationManifest(userID, continuation.ID, assistantturns.ContinuationManifest{SourceNodeID: target.NodeID, Submissions: []assistantturns.ContinuationSubmission{{OperationID: productionTaskKey(plan, target.NodeID), OutputNodeIDs: []string{target.NodeID}}}}); err != nil {
+					return err
+				}
+			}
+			continuationID = continuation.ID
+			result.(map[string]any)["continuationId"] = continuation.ID
 		}
-		result.(map[string]any)["continuationId"] = continuation.ID
-		return nil
+		return operations.MarkGenerationOrderSubmittedInTx(tx, domain, userID, input.CanvasID, turnID, input.ProposalID, input.Kind, input.NodeIDs, current, result, continuationID, approvedBy)
 	})
 	return result, err
 }
@@ -110,29 +128,45 @@ func productionTaskKey(plan operations.GenerationAuthorization, nodeID string) s
 	return "proposal:" + plan.ProposalID + ":" + nodeID
 }
 
-func (s *operationSession) RecordAssistantGenerationProposal(userID, turnID, canvasID string, proposal operations.GenerationAuthorization) error {
-	if strings.TrimSpace(turnID) == "" || strings.TrimSpace(proposal.ProposalID) == "" || len(proposal.Targets) == 0 {
-		return nil
+func (s *operationSession) RecordGenerationOrder(userID string, order operations.GenerationOrder) error {
+	return operations.UpsertGenerationOrderInTx(s.tx, userID, order)
+}
+
+func (s *operationSession) LookupGenerationOrder(userID, proposalID string) (*operations.GenerationOrder, error) {
+	return operations.LookupGenerationOrderInTx(s.tx, userID, proposalID)
+}
+
+func (s *Service) ListGenerationOrders(userID, canvasID string) ([]operations.GenerationOrder, error) {
+	return operations.ListGenerationOrdersInDB(s.repo.DB(), userID, canvasID)
+}
+
+func (s *Service) ApproveGenerationOrder(userID, proposalID, approvedBy string) (any, error) {
+	if approvedBy == "" {
+		approvedBy = "owner"
 	}
-	var turn model.AssistantTurn
-	if err := s.tx.First(&turn, "turn_id = ? AND user_id = ? AND canvas_id = ?", turnID, userID, canvasID).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
-		}
-		return err
-	}
-	if turn.GenerationAuthorizationJSON != "" {
-		var existing operations.GenerationAuthorization
-		if json.Unmarshal([]byte(turn.GenerationAuthorizationJSON), &existing) == nil && existing.SourceTurnID != "" {
-			return nil
-		}
-	}
-	proposal.SourceTurnID = ""
-	encoded, err := json.Marshal(proposal)
+	existing, err := operations.LookupOrderForApprovalInDB(s.repo.DB(), userID, proposalID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return s.tx.Model(&turn).Update("generation_authorization_json", string(encoded)).Error
+	if existing.Status == operations.GenerationOrderSubmitted {
+		return operations.SubmittedOrderResponse(existing), nil
+	}
+	if strings.TrimSpace(existing.SourceTurnID) != "" {
+		var targets []operations.GenerationTarget
+		if len(existing.ProductionNodeIDs) > 0 {
+			targets = existing.Targets
+		}
+		return s.confirmAssistantProductionWithApprover(userID, existing.SourceTurnID, AssistantProductionConfirmation{CanvasID: existing.CanvasID, ProposalID: existing.ProposalID, Kind: existing.Kind, NodeIDs: existing.NodeIDs, Targets: targets, ContinuePlan: len(existing.ProductionNodeIDs) > 0}, approvedBy)
+	}
+	var out any
+	return out, s.repo.DB().Transaction(func(tx *gorm.DB) (approveErr error) {
+		out, approveErr = operations.ApproveExternalGenerationOrderInTx(tx, s.BindDomain(tx), userID, proposalID, approvedBy)
+		return approveErr
+	})
+}
+
+func (s *operationSession) RecordAssistantGenerationProposal(userID, turnID, canvasID string, proposal operations.GenerationAuthorization) error {
+	return operations.RecordAssistantGenerationProposalInTx(s.tx, userID, turnID, canvasID, proposal)
 }
 
 func (s *operationSession) SubmitAuthorizedGeneration(userID, turnID, canvasID string, targets []operations.GenerationTarget) (any, error) {
@@ -205,7 +239,7 @@ func (s *operationSession) admitProductionTargets(userID, canvasID string, plan 
 			// Validate the original admitted request against its hash before
 			// repairing a missing node receipt. Never re-resolve credentials or
 			// references merely to recover an already accepted task.
-			if err := validateProductionTask(existing, canvasID, target); err != nil {
+			if err := operations.ValidateProductionTask(existing, canvasID, target); err != nil {
 				return nil, err
 			}
 			meta, _ := nodes[target.NodeID]["metadata"].(map[string]any)
@@ -215,8 +249,18 @@ func (s *operationSession) admitProductionTargets(userID, canvasID string, plan 
 			}
 			// Preserve successful material bindings. Missing receipts use the
 			// normal delivery recovery path with the same task identity.
-			if id, _ := meta["taskId"].(string); id != "" && id != existing.ID {
+			id, _ := meta["taskId"].(string)
+			id = strings.TrimSpace(id)
+			opID, _ := meta["taskClientOperationId"].(string)
+			opID = strings.TrimSpace(opID)
+			storage, _ := meta["storageKey"].(string)
+			content, _ := meta["content"].(string)
+			if (id != "" && id != existing.ID) || (id == "" && ((opID != "" && opID != key) || meta["generationSubmissionState"] == "submitting" || strings.TrimSpace(storage) != "" || strings.TrimSpace(content) != "")) {
 				return nil, operations.Conflict("production_node_changed", "素材节点已使用其他任务，请先检查当前结果", nil)
+			}
+			proj, _, _, err := assistantturns.ProjectTaskInTx(s.tx, userID, *existing)
+			if err != nil {
+				return nil, err
 			}
 			for field, value := range map[string]any{"taskId": existing.ID, "taskStatus": string(existing.Status), "taskClientOperationId": key, "generationSubmissionState": "accepted"} {
 				if meta[field] != value {
@@ -224,7 +268,7 @@ func (s *operationSession) admitProductionTargets(userID, canvasID string, plan 
 					changed = true
 				}
 			}
-			if existing.Status == model.TaskStatusFailed || existing.Status == model.TaskStatusCancelled {
+			if existing.Status == model.TaskStatusCancelled || (existing.Status == model.TaskStatusFailed && proj.Outcome.Phase == "failed") {
 				if meta["status"] != "error" {
 					meta["status"] = "error"
 					changed = true
@@ -241,20 +285,23 @@ func (s *operationSession) admitProductionTargets(userID, canvasID string, plan 
 			nodeIDs = append(nodeIDs, target.NodeID)
 			continue
 		}
+		meta, _ := nodes[target.NodeID]["metadata"].(map[string]any)
+		if meta == nil {
+			meta = map[string]any{}
+			nodes[target.NodeID]["metadata"] = meta
+		}
+		if meta["status"] == "loading" || meta["taskStatus"] == "queued" || meta["taskStatus"] == "running" || meta["generationSubmissionState"] == "submitting" {
+			return nil, operations.Conflict("production_node_changed", "素材节点已使用其他任务，请先检查当前结果", nil)
+		}
 		input, err := s.productionTaskInput(userID, target, nodes)
 		if err != nil {
 			return nil, err
 		}
 		input["metadata"].(map[string]any)["clientOperationId"] = key
-		input["metadata"].(map[string]any)["assistantProductionTargetHash"] = productionTargetHash(target)
+		input["metadata"].(map[string]any)["assistantProductionTargetHash"] = operations.ProductionTargetHash(target)
 		task, err := domain.CreateTask(userID, localtask.CreateRequest{ProjectID: canvasID, Type: "canvas_" + target.Kind, Prompt: target.Prompt, Input: input})
 		if err != nil {
 			return nil, err
-		}
-		meta, _ := nodes[target.NodeID]["metadata"].(map[string]any)
-		if meta == nil {
-			meta = map[string]any{}
-			nodes[target.NodeID]["metadata"] = meta
 		}
 		meta["taskId"], meta["taskStatus"], meta["status"] = task.ID, string(task.Status), "loading"
 		meta["taskClientOperationId"], meta["generationSubmissionState"] = key, "accepted"
@@ -272,24 +319,6 @@ func (s *operationSession) admitProductionTargets(userID, canvasID string, plan 
 		revision = summary.Revision
 	}
 	return map[string]any{"canvasId": canvasID, "taskIds": taskIDs, "nodeIds": nodeIDs, "status": "submitted", "revision": revision, "authorized": true}, nil
-}
-
-func productionTargetHash(target operations.GenerationTarget) string {
-	encoded, _ := json.Marshal(target)
-	return fmt.Sprintf("%x", sha256.Sum256(encoded))
-}
-
-func validateProductionTask(task *model.Task, canvasID string, target operations.GenerationTarget) error {
-	var original struct {
-		Metadata map[string]any `json:"metadata"`
-	}
-	if err := json.Unmarshal([]byte(task.InputJSON), &original); err != nil {
-		return err
-	}
-	if task.ProjectID != canvasID || task.Type != "canvas_"+target.Kind || task.Prompt != target.Prompt || original.Metadata["assistantProductionTargetHash"] != productionTargetHash(target) {
-		return operations.Conflict("production_task_changed", "原制作任务与确认记录不一致，请先检查原任务", nil)
-	}
-	return nil
 }
 
 func (s *operationSession) productionTaskInput(userID string, target operations.GenerationTarget, nodes map[string]map[string]any) (map[string]any, error) {
