@@ -7,7 +7,8 @@ import (
 	"infinite-canvas/backend/internal/workspace"
 )
 
-const PackageID = "beeftv-plugin-mujiang-comfyui"
+// The marketplace reserves beeftv-plugin-* for curated and retired partners.
+const PackageID = "mujiang-comfyui"
 
 type workflow struct {
 	ID         string          `json:"workflowId"`

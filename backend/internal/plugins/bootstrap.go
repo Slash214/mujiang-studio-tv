@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"infinite-canvas/backend/internal/mujiang/comfyui" // MUJIANG: source plugin package ID
 	"infinite-canvas/backend/internal/protocol"
 )
 
@@ -126,7 +127,7 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 		byID[id] = next
 	}
 	// MUJIANG: A source checkout ships the local provider beside plugin-packages.
-	localName := "mujiang-comfyui"
+	localName := comfyui.PackageID
 	localDir := filepath.Join(filepath.Dir(officialDir), "plugins", localName)
 	names := BundledBuiltinPluginNames
 	if _, err := os.Stat(filepath.Join(localDir, "package.json")); err == nil {
