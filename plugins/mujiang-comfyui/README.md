@@ -2,6 +2,8 @@
 
 幕匠 ComfyUI 将三个本地 H3 视频工作流接入 BeefTV。渠道 ID 与 `interfaceType` 均为 `mujiang-comfyui`，默认服务地址为 `http://127.0.0.1:8188`。
 
+插件只读 `GET /object_info` 校验工作流用到的节点。实际生成使用 `POST /upload/image` 上传参考图、`POST /prompt` 提交任务，随后通过 `GET /history/<taskId>` 和 `GET /queue` 查询状态，并通过 `GET /view` 取回结果。
+
 ## 工作区设置
 
 用 `GET /api/workspace/model-config` 读取当前配置及版本，向同一路径 PUT `{config,expectedRevision}`。更新时保留其他配置及 `config.comfyUI` 的 `baseUrl`、`enabled`、`workflows`、`defaultWorkflows`。每条工作流使用原有 `workflowId/title/capability/usageSlot/workflowJson/fields`。目录仅列出下表中已配置的 ID，提交使用该 ID 对应的工作区图。目录为空时需先配置工作流。
@@ -37,4 +39,18 @@ python scripts/mujiang/migrate-comfyui-nodes.py .local/migration-rehearsal-<日�
 python scripts/mujiang/migrate-comfyui-nodes.py .local/migration-rehearsal-<日期> --rollback
 ```
 
-脚本修改当前画布文档，历史快照保留原版本。预演报告和原文回滚文件留在副本内。应用前核对报告指纹和版本，回滚前核对迁移后的指纹和版本。修改按事务提交。
+在含有旧迁移回滚记录的副本上，先用 `--rollback` 撤销旧迁移，再预演新版。脚本使用工作区已有的密钥机制与配置修订号，登记启用的 MVP 工作流，并把当前画布节点指向对应渠道。历史快照保留原版本。应用或回滚遇到版本冲突时会停止。运行脚本需要 Python、Go 和项目的 CGO 工具链。
+
+新工作区首次保存启用的 ComfyUI 配置和受支持的工作流时，宿主会创建 `mujiang-comfyui` 渠道。重新读取模型配置即可看到 `models` 和 `modelProfiles` 中的对应项。每项均声明视频能力、插件协议和免密认证。
+
+### 修复浏览器缓存图片绑定
+
+使用包含完整 `resources` 目录和数据库的离线副本。从仓库根目录预演，记录报告里的 `planId`，再将它传给 apply。图片脚本还需要 Pillow。
+
+```sh
+python scripts/mujiang/rebind-local-images.py dry-run --workspace .local/migration-rehearsal-demo
+python scripts/mujiang/rebind-local-images.py apply --workspace .local/migration-rehearsal-demo --plan-id <planId>
+python scripts/mujiang/rebind-local-images.py rollback --workspace .local/migration-rehearsal-demo
+```
+
+报告逐个列出已匹配、候选不唯一和找不到文件的图片节点。缺少浏览器原图的 SHA-256 时，查看每项的 `evidence` 了解匹配依据。回滚按变更的相反顺序执行。例如，先迁移渠道再修图时，先回滚图片绑定，再回滚渠道和节点。
