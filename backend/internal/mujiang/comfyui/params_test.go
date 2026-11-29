@@ -33,9 +33,10 @@ func nodeInput(t *testing.T, graph map[string]any, nodeID, input string) any {
 
 // H3 帧数在 24fps 下落在 17k+5 网格（导演台 total_frames 的节点说明），参考生视频节点
 // 声明训练范围约 124～362 帧。3 秒不足下限，只能出 124 帧（5.17 秒）。
+// 取整方向统一向上，和模板节点、导演台一致：/history 里 durationSec=6 的分段是 158 帧。
 func TestH3FrameCountSnapsToTrainedGrid(t *testing.T) {
 	t.Skip("M9: 待 T1 后修")
-	for seconds, want := range map[float64]int{3: 124, 5: 124, 5.17: 124, 5.5: 141, 6: 141, 10: 243, 15: 362, 20: 362} {
+	for seconds, want := range map[float64]int{3: 124, 5: 124, 5.1: 124, 5.2: 141, 5.5: 141, 6: 158, 6.58: 158, 10: 243, 15: 362, 20: 362} {
 		if got := H3FrameCount(seconds); got != want {
 			t.Fatalf("%v 秒应为 %d 帧，得到 %d", seconds, want, got)
 		}
@@ -57,8 +58,8 @@ func TestApplyVideoParamsDrivesH3DirectorTimeline(t *testing.T) {
 	if err := ApplyVideoParams(graph, VideoParams{Seconds: 6, Width: 1280, Height: 720, GenerateAudio: &off}); err != nil {
 		t.Fatal(err)
 	}
-	if got := nodeInput(t, graph, "12", "total_frames"); got != float64(141) {
-		t.Fatalf("6 秒应对齐到 141 帧，得到 %v", got)
+	if got := nodeInput(t, graph, "12", "total_frames"); got != float64(158) {
+		t.Fatalf("6 秒应向上对齐到 158 帧，得到 %v", got)
 	}
 	raw, _ := nodeInput(t, graph, "12", "timeline_data").(string)
 	var parsed struct {
@@ -70,8 +71,8 @@ func TestApplyVideoParamsDrivesH3DirectorTimeline(t *testing.T) {
 		t.Fatal(err)
 	}
 	segment := parsed.BatchWorkspaces["i2v"].Segments[0]
-	if segment["frameCount"] != float64(141) || segment["length"] != float64(141) {
-		t.Fatalf("i2v 分段应改为 141 帧，得到 %v", segment)
+	if segment["frameCount"] != float64(158) || segment["length"] != float64(158) {
+		t.Fatalf("i2v 分段应改为 158 帧，得到 %v", segment)
 	}
 	megapixels, _ := nodeInput(t, graph, "18", "megapixels").(float64)
 	if math.Abs(megapixels-0.92) > 0.01 {
@@ -91,8 +92,8 @@ func TestApplyVideoParamsDrivesExpressionDurationAndResolution(t *testing.T) {
 	if err := ApplyVideoParams(graph, VideoParams{Seconds: 6, Width: 1280, Height: 720, GenerateAudio: &off}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := nodeInput(t, graph, "132", "value").(float64); math.Abs(got-141.0/24) > 1e-9 {
-		t.Fatalf("时长数值节点应改为对齐后的 141/24 秒，得到 %v", got)
+	if got, _ := nodeInput(t, graph, "132", "value").(float64); math.Abs(got-158.0/24) > 1e-9 {
+		t.Fatalf("时长数值节点应改为对齐后的 158/24 秒，得到 %v", got)
 	}
 	if got := nodeInput(t, graph, "115", "aspect_ratio"); got != "16:9 (Widescreen)" {
 		t.Fatalf("横屏 720P 应选 16:9，得到 %v", got)
