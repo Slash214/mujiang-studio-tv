@@ -1,0 +1,83 @@
+{
+  "canvasId": "mjQi7rhK3UanCofqJSj3y",
+  "canvasName": "既往",
+  "defaultShots": "01-05",
+  "defaultSeconds": 5.17,
+  "durationToleranceSeconds": 0.1,
+  "defaultQuality": "720",
+  "audio": "required",
+  "comfyuiBaseUrl": "http://127.0.0.1:8188",
+  "defaultProfile": "route-b",
+  "profiles": {
+    "route-b": {
+      "description": "路线 B 插件定稿分辨率对照表（720p/1080p 横竖屏）",
+      "resolutions": {
+        "720": {
+          "width": 1280,
+          "height": 720,
+          "note": "路线 B 720p 横屏 (16:9)"
+        },
+        "720p": {
+          "width": 1280,
+          "height": 720,
+          "note": "路线 B 720p 横屏 (16:9)"
+        },
+        "720-portrait": {
+          "width": 720,
+          "height": 1280,
+          "note": "路线 B 720p 竖屏 (9:16)"
+        },
+        "720p-portrait": {
+          "width": 720,
+          "height": 1280,
+          "note": "路线 B 720p 竖屏 (9:16)"
+        },
+        "720p:9:16": {
+          "width": 720,
+          "height": 1280,
+          "note": "路线 B 720p 竖屏 (9:16)"
+        },
+        "1080": {
+          "width": 1920,
+          "height": 1080,
+          "note": "路线 B 1080p 横屏 (16:9)"
+        },
+        "1080p": {
+          "width": 1920,
+          "height": 1080,
+          "note": "路线 B 1080p 横屏 (16:9)"
+        },
+        "1080-portrait": {
+          "width": 1080,
+          "height": 1920,
+          "note": "路线 B 1080p 竖屏 (9:16)"
+        },
+        "1080p-portrait": {
+          "width": 1080,
+          "height": 1920,
+          "note": "路线 B 1080p 竖屏 (9:16)"
+        },
+        "1080p:9:16": {
+          "width": 1080,
+          "height": 1920,
+          "note": "路线 B 1080p 竖屏 (9:16)"
+        }
+      }
+    },
+    "legacy": {
+      "description": "main 现状（IV2 导演台 2.0 MP latent_upscale 输出）",
+      "resolutions": {
+        "720": {
+          "width": 1952,
+          "height": 1088,
+          "note": "main 现状 IV2 导演台 2.0 MP latent_upscale 输出"
+        },
+        "720p": {
+          "width": 1952,
+          "height": 1088,
+          "note": "720 别名"
+        }
+      }
+    }
+  }
+}
