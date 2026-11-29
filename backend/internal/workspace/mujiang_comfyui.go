@@ -73,6 +73,25 @@ func provisionMujiangComfyUIChannel(incoming, previous map[string]any) {
 		}
 		// Only refresh values still equal to the previous generated defaults.
 		if prior != nil && channel["interfaceType"] == MujiangComfyUIChannelID {
+			// Capabilities are filled from the installed plugin or supplied by the user.
+			// Carry retained profiles forward when comparing generated channel defaults.
+			caps := map[string]any{}
+			savedProfiles, _ := channel["modelProfiles"].([]any)
+			for _, raw := range savedProfiles {
+				profile, _ := raw.(map[string]any)
+				model, _ := profile["model"].(string)
+				if value, exists := profile["capabilityConfig"]; exists {
+					caps[model] = value
+				}
+			}
+			for _, generated := range []map[string]any{prior, next} {
+				for _, raw := range generated["modelProfiles"].([]any) {
+					profile := raw.(map[string]any)
+					if value, exists := caps[profile["model"].(string)]; exists {
+						profile["capabilityConfig"] = value
+					}
+				}
+			}
 			for _, key := range []string{"baseUrl", "models", "modelProfiles"} {
 				if reflect.DeepEqual(channel[key], prior[key]) {
 					channel[key] = next[key]

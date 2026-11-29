@@ -24,6 +24,8 @@ from PIL import Image
 
 REPO = Path(__file__).absolute().parents[2]
 ROOT = REPO / ".local" / "migration-rehearsal-images-fix"
+REGISTERED_PRODUCTION = REPO / ".local" / "project-workbench-debug"
+production_target = None
 DB = ROOT / "open_ai_canvas.db"
 JOURNAL = ROOT / "image-binding-rollback.json"
 ID = re.compile(r"[\w-]{1,128}", re.ASCII)
@@ -77,8 +79,13 @@ def inspect_image(path, *, base=None):
         return digest, info
 
 
+def inventory_command(*operation):
+    target = ["--production-target", str(production_target)] if production_target else [str(ROOT.relative_to(REPO / ".local"))]
+    return ["go", "run", "./cmd/mujiang-image-inventory", *target, *operation]
+
+
 def inventory():
-    result = subprocess.run(["go", "run", "./cmd/mujiang-image-inventory", str(ROOT.relative_to(REPO / ".local"))], cwd=REPO / "backend",
+    result = subprocess.run(inventory_command(), cwd=REPO / "backend",
                             check=True, stdout=subprocess.PIPE)
     records = defaultdict(list)
     for row in json.loads(result.stdout):
@@ -115,7 +122,7 @@ def history_hashes(db, cid, owner, nid, key):
 
 
 def external_source(entry, input_dir, size, shape, hashes):
-    if entry.get("status") != "matched" or entry.get("evidence") != "comfy-history-first-frame":
+    if entry.get("status") != "matched" or entry.get("evidence") not in ("comfy-history-first-frame", "indexeddb-storage-key", "original-filename", "personal-asset"):
         raise ValueError("history-unresolved")
     path = Path(entry.get("path") or "")
     digest = entry.get("sha256")
@@ -189,12 +196,20 @@ def plan(db, input_dir=None, mapping=None, imports=None):
         item = {"canvas": cid, "node": nid, "bytes": size}
         entry = (mapping or {}).get((cid, nid))
         external = None
+        if entry and entry.get("status") != "matched" and "sourceRoot" in entry:
+            reason = entry["reason"]
+            outcome = "missing" if reason in ("source-key-not-found", "asset-not-found",
+                "original-file-or-metadata-unmatched", "indexeddb-key-absent") else "ambiguous"
+            counts[outcome] += 1
+            report.append(dict(item, outcome=outcome, reason=reason))
+            continue
         if entry and entry.get("status") == "unresolved" and entry.get("reason") == "no-bound-video-task":
             item["historyReason"] = entry["reason"]
             entry = None  # No history evidence; evaluate the independent local evidence.
         if entry is not None:
+            source_root = entry.get("sourceRoot", input_dir)
             try:
-                external, digest = external_source(entry, input_dir, size, (mime, width, height), source)
+                external, digest = external_source(entry, source_root, size, (mime, width, height), source)
             except (ValueError, OSError, Image.DecompressionBombError) as err:
                 reason = str(err) if type(err) is ValueError else "invalid-source-file"
                 if reason == "history-unresolved":
@@ -205,9 +220,23 @@ def plan(db, input_dir=None, mapping=None, imports=None):
                 report.append(dict(item, outcome="ambiguous", reason=reason))
                 continue
             source.add(digest)
-            item["historySource"] = hashlib.sha256(os.fsencode(external.relative_to(input_dir))).hexdigest()
-            item.update(sourceSHA256=digest, evidence="comfy-history-first-frame")
-            item["frameField"] = entry.get("frameField", "LoadImage")
+            item.update(sourceSHA256=digest, evidence=entry["evidence"])
+            if entry["evidence"] == "personal-asset":
+                owned_rows = records[external.relative_to(base).as_posix()]
+                rid = entry["resource"]
+                if not any(row["ID"] == rid and row["Owner"] == owner and row["Size"] == size and row["Mime"] == mime for row in owned_rows):
+                    raise ValueError("asset resource changed during verification")
+                changes[cid].append(dict(index=idx, resource=rid, key=key, content=content))
+                counts["matched"] += 1
+                report.append(dict(item, resource=rid, candidateSHA256=digest, outcome="matched"))
+                continue
+            if entry["evidence"] == "indexeddb-storage-key":
+                item["storageKey"] = key
+            elif entry["evidence"] == "original-filename":
+                item["filename"] = external.name
+            else:
+                item["historySource"] = hashlib.sha256(os.fsencode(external.relative_to(input_dir))).hexdigest()
+                item["frameField"] = entry.get("frameField", "LoadImage")
         candidates = []
         disk_keys = set()
         for path in files.get(size, []):
@@ -260,13 +289,13 @@ def plan(db, input_dir=None, mapping=None, imports=None):
                                       Width=width, Height=height, SHA256=digest)
                         if copied:
                             orphan["Copy"] = True
-                            imports[rid] = external
+                            imports[rid] = (external, source_root)
                         viable.append((digest, rid))
             if len(viable) == 1 and (chosen is not None or independent or unique_bytes) and by_size[owner, size] <= disk_keys:
                 digest, rid = viable[0]
                 outcome = "matched"
                 item.update(resource=rid, candidateSHA256=digest,
-                            evidence="comfy-history-first-frame" if external else "source-sha256" if independent
+                            evidence=entry["evidence"] if external else "source-sha256" if independent
                             else "same-content-ready-records" if chosen else "unique-size+image-header+owned-ready-record")
                 changes[cid].append(dict(index=idx, resource=rid, key=key, content=content))
                 if orphan:
@@ -313,11 +342,13 @@ def operation_lock():
         yield
 
 
-def main(mode, plan_id=None, input_dir=None, use_view=False):
+def main(mode, plan_id=None, input_dir=None, use_view=False, idb_snapshot=None, asset_library=False, source_dir=None):
     with operation_lock():
         if use_view and mode != "rollback":
             with tempfile.TemporaryDirectory(prefix="mujiang-first-frames-") as folder:
                 return run(mode, plan_id, Path(folder), use_view=True)
+        if mode != "rollback" and (idb_snapshot or asset_library or source_dir):
+            return run(mode, plan_id, None, recovery=(asset_library, source_dir, idb_snapshot))
         return run(mode, plan_id, input_dir)
 
 
@@ -367,7 +398,7 @@ def copy_paths(item):
     return ROOT / item["temp"], ROOT / "resources" / item["key"]
 
 
-def publish_imports(transaction, imports, input_dir):
+def publish_imports(transaction, imports):
     for record in transaction["Rows"]:
         if not record.get("Copy"):
             continue
@@ -378,8 +409,8 @@ def publish_imports(transaction, imports, input_dir):
                 parent.mkdir()
         if guarded(dest, optional=True):
             raise ValueError("destination already exists")
-        source = imports[record["ID"]]
-        before = guarded(source, base=input_dir)
+        source, source_root = imports[record["ID"]]
+        before = guarded(source, base=source_root)
         with source.open("rb") as src, temp.open("xb") as out:
             if not os.path.samestat(before, os.fstat(src.fileno())):
                 raise ValueError("source replaced")
@@ -420,7 +451,7 @@ def cleanup_imports(db, receipt, *, remove):
 
 def repo_commit(db, version, receipt, undo):
     db.rollback()  # Discard the canvas preview before handing off the writer lock.
-    command = ["go", "run", "./cmd/mujiang-image-inventory", str(ROOT.relative_to(REPO / ".local")), "mutate"]
+    command = inventory_command("mutate")
     with subprocess.Popen(command, cwd=REPO / "backend", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True, encoding="utf-8") as process:
         if process.stdout.readline().strip() != "locked":
@@ -439,7 +470,7 @@ def stamp(db, changes, result):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def run(mode, plan_id, input_dir, use_view=False):
+def run(mode, plan_id, input_dir, use_view=False, recovery=None):
     guarded(DB)
     for suffix in ("-wal", "-shm", "-journal"):
         guarded(Path(str(DB) + suffix), optional=True)
@@ -468,7 +499,13 @@ def run(mode, plan_id, input_dir, use_view=False):
             JOURNAL.unlink()
             return result
         imports = {}
-        if input_dir is None:
+        if recovery:
+            from rebind_sources import recovery_sources
+            mapping, stats = recovery_sources(db, ROOT, REPO / ".local", *recovery, inspect_image=inspect_image, guarded=guarded)
+            changes, result = plan(db, mapping=mapping, imports=imports)
+            result["sources"] = stats
+            result["copiedFiles"] = len(imports)
+        elif input_dir is None:
             changes, result = plan(db)
         else:
             input_dir = Path(input_dir).absolute()
@@ -508,7 +545,7 @@ def run(mode, plan_id, input_dir, use_view=False):
                 if guarded(temp, optional=True):
                     raise ValueError("staging name occupied")
             persist_receipt(transaction)
-            publish_imports(transaction, imports, input_dir)
+            publish_imports(transaction, imports)
             if rows:
                 repo_commit(db, version, transaction, False)
             result["applied"] = {cid: [r["before"], r["after"]] for cid, r in receipt.items()}
@@ -519,19 +556,29 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("dry-run", "apply", "rollback"))
     parser.add_argument("--workspace", type=Path, default=ROOT)
+    parser.add_argument("--production-target", type=Path, help="explicitly allow only the registered production workspace")
     parser.add_argument("--plan-id")
     upstream = parser.add_mutually_exclusive_group()
     upstream.add_argument("--comfy-input", type=Path, help="read-only ComfyUI input directory for task history matching")
     upstream.add_argument("--comfy-view", action="store_true", help="use the local ComfyUI GET /view input endpoint")
+    parser.add_argument("--asset-library", action="store_true", help="prefer existing resources in the owner's personal asset library")
+    parser.add_argument("--source-dir", type=Path, help="directory with original images named after canvas nodes")
+    parser.add_argument("--idb-snapshot", type=Path, help="fallback localhost:13000 IndexedDB snapshot under .local")
     args = parser.parse_args()
+    if (args.comfy_view or args.comfy_input) and (args.asset_library or args.source_dir or args.idb_snapshot):
+        parser.error("use either ComfyUI history or the asset library / original images / IndexedDB sources")
     ROOT = args.workspace.absolute()
     local = REPO / ".local"
     rule = "请选择仓库 .local 下的工作区子目录；不能使用 .local 本身、正式目录 .local/project-workbench-debug、默认数据目录及其子目录"
-    if not ROOT.is_relative_to(local) or ROOT == local or ".." in ROOT.parts or ROOT.is_relative_to(local / "project-workbench-debug"):
+    production_target = args.production_target
+    if production_target is not None:
+        if not production_target.is_absolute() or production_target.resolve() != REGISTERED_PRODUCTION.resolve() or ROOT.resolve() != production_target.resolve():
+            parser.error("--production-target 和 --workspace 必须同时指向登记的正式工作区绝对路径")
+    elif not ROOT.is_relative_to(local) or ROOT == local or ".." in ROOT.parts or ROOT.is_relative_to(local / "project-workbench-debug"):
         parser.error(rule)
     # Check the desktop runtime's actual default location before creating even the operation lock.
-    check = subprocess.run(["go", "run", "./cmd/mujiang-image-inventory", str(ROOT.relative_to(local)), "validate"], cwd=REPO / "backend")
+    check = subprocess.run(inventory_command("validate"), cwd=REPO / "backend")
     if check.returncode:
         parser.exit(check.returncode)
     DB, JOURNAL = ROOT / "open_ai_canvas.db", ROOT / "image-binding-rollback.json"
-    print(json.dumps(main(args.mode, args.plan_id, args.comfy_input, args.comfy_view), indent=2))
+    print(json.dumps(main(args.mode, args.plan_id, args.comfy_input, args.comfy_view, args.idb_snapshot, args.asset_library, args.source_dir), indent=2))

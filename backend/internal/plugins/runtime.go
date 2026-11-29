@@ -3,6 +3,7 @@ package plugins
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -118,6 +119,10 @@ func (c *Runtime) open() error {
 		}
 	}
 	c.publishLive(plugins, registry)
+	// MUJIANG: Upgrade existing model profiles after the bundled catalog is available.
+	if err := c.upgradeMujiangChannel(); err != nil {
+		slog.Warn("幕匠模型渠道能力升级未完成", "error", err)
+	}
 	c.sweepStartupLeftovers(next)
 	return nil
 }
