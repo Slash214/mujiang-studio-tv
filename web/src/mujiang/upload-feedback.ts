@@ -1,4 +1,5 @@
 import { startOperation } from "@/stores/use-operation-progress";
+import { resourceIdFromStorageKey } from "@/services/api/resources";
 import { sharedUploadReceipt } from "./shared-workspace";
 
 export function startSharedUploadFeedback(fileName: string) {
@@ -7,11 +8,12 @@ export function startSharedUploadFeedback(fileName: string) {
     return {
         finish(storageKey: string | undefined, confirmed: boolean) {
             const receipt = sharedUploadReceipt(storageKey, confirmed);
+            const saved = confirmed && Boolean(resourceIdFromStorageKey(storageKey));
             // Incomplete backend writes stay in the tray until the user dismisses them.
-            if (storageKey?.startsWith("resource:") && confirmed) operation.done(receipt);
+            if (saved) operation.done(receipt);
             else operation.fail(receipt);
             reported = true;
-            return receipt;
+            return { saved, detail: receipt };
         },
         close() {
             if (!reported) operation.dismiss();

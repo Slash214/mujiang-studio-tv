@@ -310,8 +310,11 @@ export function useCanvasUpload({
             const browserFallback = Boolean(metadata.storageKey && !resourceIdFromStorageKey(metadata.storageKey));
             if (shared) { // MUJIANG: (M13) 只在资源与素材关联均已确认时标记完成。
                 const receipt = shared.finish(metadata.storageKey, persisted);
-                if (persisted && resourceIdFromStorageKey(metadata.storageKey || "")) progress.done(receipt);
-                else progress.fail(receipt);
+                if (!receipt.saved) {
+                    progress.fail(receipt.detail);
+                    return null;
+                }
+                progress.done(receipt.detail);
                 return id;
             }
             // Keep the mode decision from the start of this upload. Runtime
