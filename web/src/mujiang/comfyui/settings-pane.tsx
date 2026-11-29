@@ -11,6 +11,7 @@ import { createImportedWorkflow, editableWorkflowFields, readWorkflowJson, workf
 import {
     capabilityFromUsageSlot,
     COMFYUI_DEFAULT_BASE_URL,
+    MVP_VIDEO_WORKFLOWS,
     pluginModelId,
     usageSlotLabel,
     WORKFLOW_USAGE_SLOT_OPTIONS,
@@ -33,7 +34,7 @@ export function ComfyUISettingsPane() {
     const ready = useComfyUISettingsStore((state) => state.ready);
     const saving = useComfyUISettingsStore((state) => state.saving);
     const error = useComfyUISettingsStore((state) => state.error);
-    const [importSlot, setImportSlot] = useState<WorkflowUsageSlot>("image_t2i");
+    const [importSlot, setImportSlot] = useState<WorkflowUsageSlot>("video_i2v");
     const [selectedId, setSelectedId] = useState("");
     const [baseUrl, setBaseUrl] = useState(COMFYUI_DEFAULT_BASE_URL);
     const chainRef = useRef(Promise.resolve());
@@ -144,7 +145,7 @@ export function ComfyUISettingsPane() {
                             className="w-full"
                             aria-label="导入工作流的用途"
                             value={importSlot}
-                            options={WORKFLOW_USAGE_SLOT_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
+                            options={MVP_VIDEO_WORKFLOWS.map((item) => ({ value: item.usageSlot, label: usageSlotLabel(item.usageSlot) }))}
                             onChange={(value) => setImportSlot(value)}
                         />
                     </div>
@@ -196,40 +197,39 @@ export function ComfyUISettingsPane() {
                     );
                 })}
             </section>
-            {(["image", "video"] as const).map((group) => (
-                <section key={group} className="space-y-3">
-                    <h3 className="text-sm">{group === "image" ? "图片用途" : "视频用途"}</h3>
-                    {group === "video" ? <ComfyUIVideoDefaults settings={settings} onSelectWorkflow={onSelectWorkflow} /> : null}
-                    <div className="grid gap-3 md:grid-cols-2">
-                        {WORKFLOW_USAGE_SLOT_OPTIONS.filter((item) => item.group === group).map((slot) => {
-                            const currentId = settings.defaultWorkflows[slot.value];
-                            const current = settings.workflows.find((item) => item.workflowId === currentId);
-                            return (
-                                <div key={slot.value} className="settings-section space-y-2">
-                                    <div className="flex items-start justify-between gap-2">
-                                        <div className="min-w-0">
-                                            <div className="text-sm">{slot.label}</div>
-                                            <div className="text-xs text-foreground/55">{slot.hint}</div>
-                                        </div>
-                                        <Upload
-                                            accept=".json,application/json"
-                                            maxCount={1}
-                                            showUploadList={false}
-                                            beforeUpload={(file) => {
-                                                void importWorkflowFile(file, slot.value, true);
-                                                return Upload.LIST_IGNORE;
-                                            }}
-                                        >
-                                            <Button size="small">上传 JSON</Button>
-                                        </Upload>
+            <section className="space-y-3">
+                <h3 className="text-sm">默认工作流</h3>
+                <ComfyUIVideoDefaults settings={settings} onSelectWorkflow={onSelectWorkflow} />
+                <div className="grid gap-3 md:grid-cols-2">
+                    {MVP_VIDEO_WORKFLOWS.map((slot) => {
+                        const option = WORKFLOW_USAGE_SLOT_OPTIONS.find((item) => item.value === slot.usageSlot);
+                        const currentId = settings.defaultWorkflows[slot.usageSlot];
+                        const current = settings.workflows.find((item) => item.workflowId === currentId);
+                        return (
+                            <div key={slot.usageSlot} className="settings-section space-y-2">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <div className="text-sm">{option?.label}</div>
+                                        <div className="text-xs text-foreground/55">{slot.workflowId}</div>
                                     </div>
-                                    <div className="truncate text-xs text-foreground/55">当前默认：{current?.title || "未设置"}</div>
+                                    <Upload
+                                        accept=".json,application/json"
+                                        maxCount={1}
+                                        showUploadList={false}
+                                        beforeUpload={(file) => {
+                                            void importWorkflowFile(file, slot.usageSlot, true);
+                                            return Upload.LIST_IGNORE;
+                                        }}
+                                    >
+                                        <Button size="small">上传 JSON</Button>
+                                    </Upload>
                                 </div>
-                            );
-                        })}
-                    </div>
-                </section>
-            ))}
+                                <div className="truncate text-xs text-foreground/55">当前默认：{current?.title || "未设置"}</div>
+                            </div>
+                        );
+                    })}
+                </div>
+            </section>
             <section className="space-y-3">
                 <h3 className="text-sm">字段映射{selected ? ` · ${selected.title || selected.workflowId}` : ""}</h3>
                 {selected ? (

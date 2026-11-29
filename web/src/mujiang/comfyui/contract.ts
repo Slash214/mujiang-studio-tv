@@ -51,6 +51,17 @@ export const WORKFLOW_USAGE_SLOT_OPTIONS: Array<{
     { value: "video_rv2v", label: "参考改视频", shortLabel: "RV2V", capability: "video", hint: "参考图加参考视频", group: "video" },
 ];
 
+/** MVP 默认工作流面板和默认视频模型只使用这三个槽，对应 presets.json 的三份工作流。 */
+export const MVP_VIDEO_WORKFLOWS = [
+    { usageSlot: "video_i2v", workflowId: "IV2-图生视频" },
+    { usageSlot: "video_t2v", workflowId: "T2V-文生视频" },
+    { usageSlot: "video_r2v", workflowId: "fasth3-omni-r2v-8step" },
+] as const;
+
+export function isMvpVideoUsageSlot(slot: string | undefined): slot is (typeof MVP_VIDEO_WORKFLOWS)[number]["usageSlot"] {
+    return MVP_VIDEO_WORKFLOWS.some((item) => item.usageSlot === slot);
+}
+
 export type WorkflowField = {
     nodeId: string;
     classType?: string;

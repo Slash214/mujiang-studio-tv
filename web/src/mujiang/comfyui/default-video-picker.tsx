@@ -5,6 +5,7 @@ import { useConfigStore } from "@/stores/use-config-store";
 
 import {
     defaultWorkflowIdForSlot,
+    isMvpVideoUsageSlot,
     pluginModelId,
     pluginModelLabel,
     usageSlotLabel,
@@ -16,7 +17,7 @@ import { H3_DURATION_SECONDS, H3_RESOLUTIONS, ceilH3Duration } from "./video-opt
 type VideoWorkflow = ComfyUISettings["workflows"][number];
 
 function isVideoWorkflow(workflow: VideoWorkflow) {
-    return workflow.capability === "video" || Boolean(workflow.usageSlot?.startsWith("video_"));
+    return isMvpVideoUsageSlot(workflow.usageSlot);
 }
 
 function isIv2Workflow(workflow: VideoWorkflow) {

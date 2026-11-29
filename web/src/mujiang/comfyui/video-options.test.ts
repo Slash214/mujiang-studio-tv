@@ -4,11 +4,13 @@ import { describe, test } from "node:test";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { MVP_VIDEO_WORKFLOWS } from "./contract";
 import { H3_DURATION_SECONDS, H3_RESOLUTIONS, ceilH3Duration } from "./video-options";
 
 const presets = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../../plugins/mujiang-comfyui/presets.json"), "utf8")) as {
     durations: { frames: number; seconds: number }[];
     resolutions: { id: string }[];
+    workflows: { id: string; usageSlot: string }[];
 };
 
 function displaySeconds(seconds: number) {
@@ -36,5 +38,12 @@ describe("H3 video options", () => {
 
     test("resolutions use the plugin ids", () => {
         assert.deepEqual(H3_RESOLUTIONS, presets.resolutions.map((entry) => entry.id));
+    });
+
+    test("default panel uses the three preset workflows", () => {
+        assert.deepEqual(
+            MVP_VIDEO_WORKFLOWS.map((item) => ({ usageSlot: item.usageSlot, workflowId: item.workflowId })),
+            presets.workflows.map((item) => ({ usageSlot: item.usageSlot, workflowId: item.id })),
+        );
     });
 });
