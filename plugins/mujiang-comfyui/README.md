@@ -54,3 +54,5 @@ python scripts/mujiang/rebind-local-images.py rollback --workspace .local/migrat
 ```
 
 报告逐个列出已匹配、候选不唯一和找不到文件的图片节点。缺少浏览器原图的 SHA-256 时，查看每项的 `evidence` 了解匹配依据。回滚按变更的相反顺序执行。例如，先迁移渠道再修图时，先回滚图片绑定，再回滚渠道和节点。
+
+给 dry-run 和 apply 都传入 `--comfy-input <ComfyUI-input目录>`，可追溯曾用于视频任务的首帧。脚本只读本机 8188 的 `GET /history/<prompt_id>` 和指定输入目录，按工作区、任务、视频节点、首帧连线和引用键确认关联。它沿已保存视频的执行图定位首帧用途的 `LoadImage` 或 H3 Director 单段时间线的 `genImage/startImage`。无明确关联、文件已变化或资源记录不唯一时，报告会列出对应节点。回滚只操作演练副本。
