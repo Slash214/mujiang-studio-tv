@@ -13,7 +13,6 @@ import (
 
 	"infinite-canvas/backend/internal/mujiang/comfyui" // MUJIANG: source plugin package ID
 	"infinite-canvas/backend/internal/protocol"
-	"infinite-canvas/backend/internal/workspace" // MUJIANG: register the local audio channel at startup (#11).
 )
 
 // Official packages are immutable inputs shipped with the application. Cache
@@ -127,20 +126,18 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 		}
 		byID[id] = next
 	}
-	// MUJIANG: Source checkouts ship the two local providers beside plugin-packages (#11).
-	local := make(map[string]string)
-	names := append([]string(nil), BundledBuiltinPluginNames...)
-	for _, id := range []string{comfyui.PackageID, elevenLabsID} {
-		dir := filepath.Join(filepath.Dir(officialDir), "plugins", id)
-		if _, err := os.Stat(filepath.Join(dir, "package.json")); err == nil {
-			local[id] = dir
-			names = append(names, id)
-		}
+	// MUJIANG: A source checkout ships the local provider beside plugin-packages.
+	localName := comfyui.PackageID
+	localDir := filepath.Join(filepath.Dir(officialDir), "plugins", localName)
+	names := BundledBuiltinPluginNames
+	if _, err := os.Stat(filepath.Join(localDir, "package.json")); err == nil {
+		names = append(append([]string(nil), names...), localName)
 	}
-	for _, builtinName := range names {
+	for _, builtinName := range withElevenLabsPackage(names, officialDir) { // MUJIANG: discover the audio plugin (#19).
 		pkgRoot, ok := BundledSampleDir(builtinName)
-		if dir, exists := local[builtinName]; exists {
-			pkgRoot, ok = dir, true
+		pkgRoot, ok = elevenLabsPackageRoot(builtinName, officialDir, pkgRoot, ok) // MUJIANG: resolve source package (#19).
+		if builtinName == localName {
+			pkgRoot, ok = localDir, true
 		}
 		if !ok {
 			continue
@@ -173,12 +170,7 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 		if err != nil {
 			return nil, fmt.Errorf("编码官方插件包 %q：%w", id, err)
 		}
-		// MUJIANG: Only provision the enabled, locally shipped ElevenLabs package (#11).
-		if id == elevenLabsID && local[id] != "" && manifest.Metadata.Enabled {
-			if err := provisionElevenLabsChannel(c.dataDir); err != nil {
-				return nil, fmt.Errorf("登记 ElevenLabs 音频渠道：%w", err)
-			}
-		}
+		provisionShippedElevenLabs(id, manifest.Metadata.Enabled, c.dataDir) // MUJIANG: fill missing audio channel (#19).
 		now := time.Now().UTC()
 		next := RegistryRecord{
 			ID:            id,
@@ -271,45 +263,6 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
 	c.retained = retained
 	return result, nil
-}
-
-// MUJIANG: Same workspace channel and profile contract as the local video plugin (#11).
-const elevenLabsID = "mujiang-elevenlabs"
-
-func provisionElevenLabsChannel(dir string) error {
-	store, err := workspace.NewProviderConfig(dir)
-	if err != nil {
-		return err
-	}
-	config, revision, err := store.ReadRedactedStoredModelConfig()
-	if err != nil {
-		return err
-	}
-	channels, ok := config["channels"].([]any)
-	if !ok && config["channels"] != nil {
-		return fmt.Errorf("channels 必须是数组")
-	}
-	for _, item := range channels {
-		channel, _ := item.(map[string]any)
-		if channel["id"] == elevenLabsID {
-			return nil
-		}
-	}
-	const model = "eleven_multilingual_v2"
-	config["channels"] = append(channels, map[string]any{
-		"id": elevenLabsID, "interfaceType": elevenLabsID, "name": "幕匠 ElevenLabs", "enabled": false,
-		"scope": "user", "apiFormat": "openai", "baseUrl": "https://api.elevenlabs.io",
-		"models": []string{model}, "modelProfiles": []any{map[string]any{
-			"model": model, "displayName": "ElevenLabs 角色配音", "capability": "audio",
-			"protocol": elevenLabsID, "authType": "header",
-		}},
-	})
-	body, err := json.Marshal(config)
-	if err != nil {
-		return err
-	}
-	_, err = store.SaveLocalModelConfigRevision(body, revision)
-	return err
 }
 
 // mergedIntoShipped reports whether every provider ID a removed record served

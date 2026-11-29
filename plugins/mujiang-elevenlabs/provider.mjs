@@ -1,3 +1,5 @@
+import { countCharacters, readCharacterLimit } from "./billing.mjs";
+
 const origin = "https://api.elevenlabs.io";
 const model = "eleven_multilingual_v2";
 
@@ -10,8 +12,15 @@ export async function submit(request, ctx) {
     return { status: "failed", message: "请在幕匠渠道设置中填写 ElevenLabs 官方地址和密钥" };
   }
   const voice = request.extra?.audioVoice;
-  if (!/^[A-Za-z0-9]{20}$/.test(voice) || request.model !== model || !request.prompt?.trim()) {
+  if (!/^[A-Za-z0-9]{20}$/.test(voice) || request.model !== model || typeof request.prompt !== "string" || !request.prompt.trim()) {
     return { status: "failed", message: "请选择已绑定的 ElevenLabs 音色并填写台词" };
+  }
+  try {
+    const count = countCharacters(request.prompt);
+    const limit = readCharacterLimit();
+    if (count > limit) return { status: "failed", message: `台词共 ${count} 字，超过单次上限 ${limit} 字，请拆分后重新预估。` };
+  } catch {
+    return { status: "failed", message: "请检查配音插件 billing.json 的单次字符上限" };
   }
   const response = await fetch(`${origin}/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, {
     method: "POST", redirect: "error", signal: ctx.signal,

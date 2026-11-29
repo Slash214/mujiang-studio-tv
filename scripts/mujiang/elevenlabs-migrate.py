@@ -49,10 +49,15 @@ def plan_for(db, args, dbpath):
     if doc["id"] != args.canvas or doc.get("projectId", "") != (project or ""):
         raise ValueError("画布项目归属不一致")
     names = NAMES[:12] if args.stage == "A" else NAMES
+    missing_images = []
     for name in NAMES[:12]:
         images = [n for n in nodes if n["type"] == "image" and n["title"] == "角色_" + name]
         if len(images) != 1:
             raise ValueError(f"缺失或重复的角色图片 {name}")
+        image = images[0]
+        storage = (image.get("metadata") or {}).get("storageKey")
+        if not isinstance(storage, str) or not storage.startswith("resource:") or not storage[9:].strip():
+            missing_images.append({"role": name, "nodeId": image["id"]})
     voices = {}
     if args.stage == "A":
         if project or db.execute("select 1 from projects where user_id=? and name='既往'", (user,)).fetchone():
@@ -62,7 +67,9 @@ def plan_for(db, args, dbpath):
             raise ValueError("B 步需要已建档的项目与已确认对照表")
         voices = read_map(args.confirmed_map)
     return dict(Stage=args.stage, Canvas=args.canvas, Project=project or "", User=user,
-                Digest=digest(raw), Revision=revision, Names=names, Voices=voices, Database=str(dbpath))
+                Digest=digest(raw), Revision=revision, Names=names, Voices=voices, Database=str(dbpath),
+                missingImages=missing_images,
+                imageAction="先运行 rebind-local-images 修复服务端图片引用，再重新 dry-run" if missing_images else None)
 
 
 def write_new(path, raw):
@@ -179,6 +186,7 @@ def run():
             plan_id = digest(raw)
             write_new(plans / (plan_id + ".json"), raw)
             print(pack(dict(planId=plan_id, stage=args.stage, names=plan["Names"], voices=plan["Voices"],
+                            missingImages=plan["missingImages"], imageAction=plan["imageAction"],
                             accountValidation="待用户账号验证" if args.stage == "B" else None)))
             return
         if not re.fullmatch("[a-f0-9]{64}", args.plan_id or ""):

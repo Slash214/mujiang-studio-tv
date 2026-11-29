@@ -111,11 +111,13 @@ func apply(tx *gorm.DB, p plan) error {
 		if p.Stage == "A" {
 			meta, _ := image["metadata"].(object)
 			storage, _ := meta["storageKey"].(string)
-			if strings.HasPrefix(storage, "resource:") {
+			if strings.HasPrefix(storage, "resource:") && strings.TrimSpace(strings.TrimPrefix(storage, "resource:")) != "" {
 				detail, err = service.ReplaceProjectCharacterRepresentations(p.User, canvas.ProjectID, detail.Asset.ID, project.ReplaceCharacterRepresentationsRequest{Representations: []project.CharacterRepresentationInput{{Role: "primary", ResourceID: strings.TrimPrefix(storage, "resource:")}}})
 				if err != nil {
 					return err
 				}
+			} else {
+				fmt.Fprintf(os.Stderr, "%s 缺少服务端主参考图；请先运行 rebind-local-images 并重新规划建档。\n", name)
 			}
 			pos, ok := image["position"].(object)
 			if !ok {

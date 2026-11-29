@@ -89,4 +89,4 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 
 ## ElevenLabs 角色配音
 
-`backend/internal/plugins/bootstrap.go` 启动时识别随源码分发的 ElevenLabs 插件，按工作区配置版本补入初始关闭的音频渠道。已登记渠道保留用户设置。
+`backend/internal/plugins/bootstrap.go` 保留源码包发现、目录解析和启动登记钩子（#19）。`backend/internal/plugins/mujiang_elevenlabs.go` 负责登记初始关闭的音频渠道，配置版本冲突时重新读取并重试一次。恢复态配置跳过登记并记录日志，已登记渠道保留用户设置。
