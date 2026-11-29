@@ -164,6 +164,13 @@ describe("ComfyUI 渠道", () => {
         assert.equal(profile?.capabilityConfig?.video?.references.maxImages, 1);
         assert.equal(profile?.capabilityConfig?.video?.references.maxVideos, 1);
         assert.equal(profile?.capabilityConfig?.video?.references.maxAudios, 0);
+        const video = profile?.capabilityConfig?.video;
+        assert.ok(video);
+        assert.deepEqual(video.generateAudio, { supported: true, default: true });
+        video.generateAudio = { supported: true, default: false };
+        const resaved = applyComfyChannel(next, settings);
+        assert.deepEqual(resaved.channels[1]?.modelProfiles?.[0]?.capabilityConfig?.video?.generateAudio, video.generateAudio);
+
 
         const read = readComfyUISettings(next);
         assert.equal(read.enabled, true);

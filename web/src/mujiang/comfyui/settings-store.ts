@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
-import { getCanonicalModelConfig, mutateModelConfig, withoutModelConfigAutosave } from "@/services/model-config-repository";
-import { useConfigStore } from "@/stores/use-config-store";
+import { getCanonicalModelConfig, hydrateModelConfig, mutateModelConfig, withoutModelConfigAutosave } from "@/services/model-config-repository";
+import { normalizeConfigSnapshot, useConfigStore } from "@/stores/use-config-store";
 
 import { applyComfyChannel } from "./channel";
 import {
@@ -87,13 +87,16 @@ export const useComfyUISettingsStore = create<ComfyUISettingsState>((set, get) =
         const normalized = normalizeComfyUISettings(next);
         set({ saving: true, error: "" });
         try {
-            const saved = await mutateModelConfig((base) => ({
+            await mutateModelConfig((base) => ({
                 config: applyComfyChannel(base, normalized, defaultVideoWorkflowId),
                 result: undefined,
             }));
-            withoutModelConfigAutosave(() => {
-                useConfigStore.getState().replaceConfig(saved.config);
-            });
+            // The server resolves the audio capability from the saved export graph.
+            const saved = await hydrateModelConfig();
+            if (!saved.supersededByLocalEdit) {
+                const config = normalizeConfigSnapshot({ config: saved.config }).config;
+                withoutModelConfigAutosave(() => useConfigStore.getState().replaceConfig(config));
+            }
             set({ settings: normalized, saving: false, ready: true, error: "" });
         } catch (err) {
             const message = err instanceof Error && err.message ? err.message : "保存失败";

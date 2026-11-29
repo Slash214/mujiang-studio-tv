@@ -24,15 +24,23 @@ function enabledSourceCount(workflow: ComfyWorkflow, source: string) {
     return (workflow.fields ?? []).filter((field) => field.enabled !== false && field.source === source).length;
 }
 
-function capabilityConfigFor(workflow: ComfyWorkflow): ModelCapabilityConfig {
+type ModelProfile = NonNullable<ModelChannel["modelProfiles"]>[number];
+
+function capabilityConfigFor(workflow: ComfyWorkflow, previous?: ModelProfile): ModelCapabilityConfig {
     const capability = workflowCapability(workflow);
     const config = defaultModelCapabilityConfig(COMFYUI_PLUGIN_INTERFACE, workflow.workflowId);
     if (capability !== "video" || !config.video) return config;
+    if (previous?.capabilitySource === "user" && previous.capabilityConfig?.video) {
+        const video = previous.capabilityConfig.video;
+        return { ...previous.capabilityConfig, video: { ...video, generateAudio: video.generateAudio ?? presets.videoCapability.generateAudio } };
+    }
+    const savedAudio = previous?.capabilityConfig?.video?.generateAudio;
     return {
         ...config,
         video: {
             ...config.video,
             ...presets.videoCapability,
+            generateAudio: savedAudio?.supported && !savedAudio.default ? savedAudio : presets.videoCapability.generateAudio,
             duration: { ...presets.videoCapability.duration, selection: "range" },
             references: {
                 ...config.video.references,
@@ -61,14 +69,18 @@ function buildChannel(settings: ComfyUISettings, existing: ModelChannel | undefi
         enabled: true,
         scope: "user",
         models: settings.workflows.map((workflow) => workflow.workflowId),
-        modelProfiles: settings.workflows.map((workflow) => ({
-            model: workflow.workflowId,
-            displayName: workflow.title?.trim() || workflow.workflowId,
-            capability: workflowCapability(workflow),
-            protocol: COMFYUI_PLUGIN_INTERFACE,
-            authType: "none",
-            capabilityConfig: capabilityConfigFor(workflow),
-        })),
+        modelProfiles: settings.workflows.map((workflow) => {
+            const previous = existing?.modelProfiles?.find((item) => item.model === workflow.workflowId);
+            return {
+                model: workflow.workflowId,
+                displayName: workflow.title?.trim() || workflow.workflowId,
+                capability: workflowCapability(workflow),
+                protocol: COMFYUI_PLUGIN_INTERFACE,
+                authType: "none",
+                capabilitySource: previous?.capabilitySource,
+                capabilityConfig: capabilityConfigFor(workflow, previous),
+            };
+        }),
     });
 }
 
