@@ -12,7 +12,8 @@ const iv2 = {
   workflowJson: {
     12: {class_type: "MiniMaxH3Director", inputs: {task_type: "i2v", total_frames: 496,
       timeline_data: JSON.stringify({totalFrames: 124, global: {}, segments: [{}]})}},
-    7: {class_type: "SaveVideo", inputs: {}},
+    6: {class_type: "CreateVideo", inputs: {images: ["12", 0], fps: 24}},
+    7: {class_type: "SaveVideo", inputs: {video: ["6", 0]}},
   },
 };
 
@@ -25,7 +26,7 @@ test("saved model discovery, multipart upload, submit, queue and output retrieva
     const path = new URL(url).pathname;
     calls.push(path);
     switch (path) {
-      case "/api/object_info": return Response.json({});
+      case "/api/object_info": return Response.json({ImageScale:{}});
       case "/api/upload/image":
         assert.equal(await init.body.get("image").text(), "frame");
         return Response.json({name: "frame.png", subfolder: "beeftv"});
@@ -46,7 +47,7 @@ test("saved model discovery, multipart upload, submit, queue and output retrieva
   const timeline = JSON.parse(inputs.timeline_data);
   assert.equal(timeline.totalFrames, 124);
   assert.equal(inputs.total_frames, 124);
-  assert.deepEqual([timeline.output.width, timeline.output.height], [1280, 736]);
+  assert.deepEqual([timeline.output.width, timeline.output.height], [1280, 704]);
   assert.equal(inputs.global_prompt, "开门");
   assert.equal(timeline.global.genImage.fileName, "beeftv/frame.png");
   assert.deepEqual(timeline.global.genImage, timeline.segments[0].genImage);

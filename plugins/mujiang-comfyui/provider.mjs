@@ -54,18 +54,14 @@ async function objectInfo(ctx, force = false) {
 }
 
 async function prepare(ctx, raw) {
-  if (!needsObjectInfo(raw)) {
-    const info = await objectInfo(ctx).catch(() => null);
-    return prepareWorkflow(raw, info);
-  }
   let info = await objectInfo(ctx);
-  let missing = missingNodeTypes(raw, info);
-  if (missing.length > 0) {
-    // 用户刚装好节点包再试时，缓存里还是旧目录。
-    info = await objectInfo(ctx, true);
-    missing = missingNodeTypes(raw, info);
+  const missing = needsObjectInfo(raw) ? missingNodeTypes(raw, info) : [];
+  if (!info?.ImageScale || missing.length) info = await objectInfo(ctx, true);
+  if (!info?.ImageScale) throw new Error("这台 ComfyUI 缺少成片尺寸节点 ImageScale");
+  if (needsObjectInfo(raw)) {
+    const unavailable = missingNodeTypes(raw, info);
+    if (unavailable.length) throw new Error("这台 ComfyUI 缺少节点：" + unavailable.join("、"));
   }
-  if (missing.length > 0) throw new Error(`这台 ComfyUI 缺少节点：${missing.join("、")}。请先装好对应的节点包`);
   return prepareWorkflow(raw, info);
 }
 
@@ -145,7 +141,7 @@ async function preparePrompt(request, ctx) {
   const raw = typeof saved.workflowJson === "string" ? JSON.parse(saved.workflowJson) : saved.workflowJson;
   const prepared = await prepare(ctx, raw);
   const ready = await prepareSavedPrompt(prepared, saved.fields ?? [], request, (reference, name) => upload(ctx, reference, name));
-  applyVideoPreset(ready.graph, request, preset);
+  applyVideoPreset(ready.graph, request, preset, ready.outputs);
   return ready;
 }
 
