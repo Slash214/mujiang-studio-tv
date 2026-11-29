@@ -59,7 +59,7 @@ class HistorySourceTests(unittest.TestCase):
             for path in ("../escape.png", "C:/img.png", "//host/img.png", "a.png:stream"):
                 self.assertIsNone(input_file(root, path))
             sources, stats = load_sources(db, root)
-            self.assertEqual(sources["c", "img"]["reason"], "no-explicit-video-task-binding")
+            self.assertEqual(sources["c", "img"]["reason"], "no-bound-video-task")
             self.assertEqual(stats["unlinkedTasks"], 1)
             read.assert_not_called()
 

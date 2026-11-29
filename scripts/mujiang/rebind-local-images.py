@@ -114,7 +114,7 @@ def history_hashes(db, cid, owner, nid, key):
 
 
 def external_source(entry, input_dir, size, shape, hashes):
-    if entry.get("status") != "matched" or entry.get("evidence") != "comfy-task-first-frame":
+    if entry.get("status") != "matched" or entry.get("evidence") != "comfy-history-first-frame":
         raise ValueError("history-unresolved")
     path = Path(entry.get("path") or "")
     digest = entry.get("sha256")
@@ -170,7 +170,7 @@ def plan(db, input_dir=None, mapping=None, imports=None):
         item = {"canvas": cid, "node": nid, "bytes": size}
         entry = (mapping or {}).get((cid, nid))
         external = None
-        if entry and entry.get("status") == "unresolved" and entry.get("reason") == "no-explicit-video-task-binding":
+        if entry and entry.get("status") == "unresolved" and entry.get("reason") == "no-bound-video-task":
             item["historyReason"] = entry["reason"]
             entry = None  # No history evidence; evaluate the independent local evidence.
         if entry is not None:
@@ -187,7 +187,7 @@ def plan(db, input_dir=None, mapping=None, imports=None):
                 continue
             source.add(digest)
             item["historySource"] = hashlib.sha256(os.fsencode(external)).hexdigest()
-            item.update(sourceSHA256=digest, evidence="comfy-task-first-frame")
+            item.update(sourceSHA256=digest, evidence="comfy-history-first-frame")
             item["frameField"] = entry.get("frameField", "LoadImage")
         candidates = []
         disk_keys = set()
@@ -235,7 +235,7 @@ def plan(db, input_dir=None, mapping=None, imports=None):
                 digest, rid = viable[0]
                 outcome = "matched"
                 item.update(resource=rid, candidateSHA256=digest,
-                            evidence="comfy-task-first-frame" if external else "source-sha256" if independent else "unique-size+image-header+owned-ready-record")
+                            evidence="comfy-history-first-frame" if external else "source-sha256" if independent else "unique-size+image-header+owned-ready-record")
                 changes[cid].append(dict(index=idx, resource=rid, key=key, content=content))
                 if orphan:
                     item["registration"] = orphan

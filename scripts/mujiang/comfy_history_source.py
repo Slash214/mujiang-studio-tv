@@ -109,7 +109,7 @@ def input_file(root, name):
                 return None
     except FileNotFoundError:
         return None
-    return {"status": "matched", "path": str(path), "sha256": digest, "evidence": "comfy-task-first-frame"}
+    return {"status": "matched", "path": str(path), "sha256": digest, "evidence": "comfy-history-first-frame"}
 
 
 def bindings(db, canvas, owner, node_id, task_id, operation):
@@ -160,7 +160,7 @@ def load_sources(db, input_dir):
             stats["unlinkedTasks"] += 1
             continue
         frame = None
-        reason = "task-history-frame-unresolved"
+        reason = "history-frame-unresolved"
         if prompt_id and all(not saved or saved == prompt_id for _, _, saved in rows):
             try:
                 record = read_history(prompt_id)
@@ -177,11 +177,11 @@ def load_sources(db, input_dir):
     for key in current:
         evidence = candidates.get(key, [])
         if not evidence:
-            entry = {"status": "unresolved", "reason": "no-explicit-video-task-binding"}
+            entry = {"status": "unresolved", "reason": "no-bound-video-task"}
         elif any(e["status"] != "matched" for e in evidence):
             entry = next(e for e in evidence if e["status"] != "matched")
         elif len({e["sha256"] for e in evidence}) != 1:
-            entry = {"status": "unresolved", "reason": "conflicting-task-input-content"}
+            entry = {"status": "unresolved", "reason": "conflicting-inputs-across-tasks"}
         else:
             entry = evidence[0]
         result[key] = entry
