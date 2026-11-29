@@ -161,6 +161,7 @@ func TestMujiangAudioUsesFirstEligibleVideoWorkflow(t *testing.T) {
 		{"string with direct silent output", silent, false},
 		{"no SaveVideo", `{"v":{"class_type":"CreateVideo","inputs":{}}}`, true},
 		{"indirect SaveVideo", `{"save":{"class_type":"SaveVideo","inputs":{"video":["unknown",0]}}}`, true},
+		{"direct silent and indirect exports", `{"a":{"class_type":"SaveVideo","inputs":{"video":["v",0]}},"v":{"class_type":"CreateVideo","inputs":{}},"z":{"class_type":"SaveVideo","inputs":{"video":["unknown",0]}}}`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const id = "IV2-图生视频"
