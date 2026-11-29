@@ -3,10 +3,10 @@ import { describe, test } from "node:test";
 
 import { createCanvasNode, createStoryboardRow } from "@/lib/canvas/canvas-project-domain";
 import { defaultComfyUIVideoOption, resolveStoryboardVideoModel, storyboardVideoSecondsPatch } from "@/mujiang/storyboard/video-defaults";
-import { defaultConfig, type AiConfig, type RunningHubWorkflow } from "@/stores/use-config-store";
-import { CanvasNodeType } from "@/types/canvas";
+import { defaultConfig, type AiConfig } from "@/stores/use-config-store";
+import { CanvasNodeType, type CanvasNodeMetadata } from "@/types/canvas";
 
-function workflow(id: string, usageSlot: RunningHubWorkflow["usageSlot"]): RunningHubWorkflow {
+function workflow(id: string, usageSlot: string) {
     return { workflowId: id, title: id, kind: "workflow", capability: "video", usageSlot, workflowJson: { "1": { class_type: "SaveVideo", inputs: {} } } };
 }
 
@@ -25,12 +25,12 @@ function jiwangConfig(): AiConfig {
             workflows: [workflow("t2v", "video_t2v"), workflow("iv2", "video_i2v")],
             defaultWorkflows: { video_t2v: "t2v", video_i2v: "iv2" },
         },
-    };
+    } as AiConfig;
 }
 
 describe("M7 分镜表批量生成视频的模型", () => {
     test.skip("节点已选 ComfyUI 工作流时用节点自己的工作流", () => {
-        const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { workflowProvider: "comfyui", comfyUIWorkflowId: "iv2" });
+        const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { workflowProvider: "comfyui", comfyUIWorkflowId: "iv2" } as CanvasNodeMetadata);
         assert.equal(resolveStoryboardVideoModel(jiwangConfig(), node), "comfyui::iv2");
     });
 
