@@ -186,7 +186,8 @@ export function useCanvasUploadDnd({
             mounted: () => mountedRef.current,
         });
         const shared = isMujiangSharedWorkspace();
-        const source = shared ? await sharedOnlineMediaReference(kind, url) : undefined; // MUJIANG: 原件确认后才能替换或新增节点。
+        const source = shared ? await sharedOnlineMediaReference(kind, url) : undefined; // MUJIANG: (M13) 原件确认后才能替换或新增节点。
+        // MUJIANG: (M13) 上传期间目标改变时保留原节点。
         if (shared && (!guard.alive() || uploadTargetRef.current !== target ||
             (target?.nodeId && (!existing || nodesRef.current.find((node) => node.id === target.nodeId) !== existing)))) return false;
         if (existing) onCancelNodeGeneration?.(existing.id);
@@ -199,7 +200,7 @@ export function useCanvasUploadDnd({
                     "imported",
                     buildSettledUploadNodeMetadata(
                         existing.metadata,
-                        { content: url, storageKey: undefined, ...source, assetId: undefined, status: "success" },
+                        { content: url, storageKey: undefined, ...source, assetId: undefined, status: "success" }, // MUJIANG: (M13) 使用已确认的资源引用。
                         { replace: true, preserveFreeResize: Boolean(existing.metadata?.freeResize), attemptId: importAttemptId },
                     ),
                 ),
@@ -207,7 +208,7 @@ export function useCanvasUploadDnd({
             : {
                 ...createdFresh!,
                 title: new URL(url).pathname.split("/").pop() || "在线素材",
-                metadata: mediaResultMetadata("imported", { ...createdFresh!.metadata, content: url, ...source, status: "success", fileUploadAttemptId: importAttemptId }),
+                metadata: mediaResultMetadata("imported", { ...createdFresh!.metadata, content: url, ...source, status: "success", fileUploadAttemptId: importAttemptId }), // MUJIANG: (M13) 使用已确认的资源引用。
             };
         if (!guard.alive()) return false;
         const applyImportedNode = (current: CanvasNodeData[]) =>

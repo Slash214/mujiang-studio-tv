@@ -684,6 +684,9 @@ describe("画布上传与旧生成任务隔离门禁", () => {
     });
 
     test("handleImportUrl 同链接替换副本节点与 replaceNodeMedia 替换 Script 节点均保留新尝试标识并抵御三路合并滞后远端覆盖", async () => {
+        // MUJIANG: (M13) Exercise the upstream build's local-only storage contract.
+        const sharedBuild = process.env.VITE_MUJIANG_SHARED_WORKSPACE;
+        process.env.VITE_MUJIANG_SHARED_WORKSPACE = "false";
         const ensureMock = spyOn(assetSync, "ensureCanvasNodeAsset").mockImplementation(async () => ({
             assetId: "asset-import-1", created: true, linkedToProject: false, confirmed: true,
         }));
@@ -789,6 +792,8 @@ describe("画布上传与旧生成任务隔离门禁", () => {
             expect(mergedScript.metadata?.taskId).toBeUndefined();
         } finally {
             ensureMock.mockRestore();
+            if (sharedBuild === undefined) delete process.env.VITE_MUJIANG_SHARED_WORKSPACE;
+            else process.env.VITE_MUJIANG_SHARED_WORKSPACE = sharedBuild;
         }
     });
 });

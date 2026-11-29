@@ -11,7 +11,7 @@ import { resourceIdFromStorageKey } from "@/services/api/resources";
  * Hosted mode always attempts the remote resource API first.
  */
 export function usesBrowserLocalResourceStore() {
-    if (isMujiangSharedWorkspace()) return false; // MUJIANG: 共享工作区使用后端资源服务。
+    if (isMujiangSharedWorkspace()) return false; // MUJIANG: (M13) 共享工作区使用后端资源服务。
     return isLocalRuntimeMode() && !isNativeDesktopRuntime() && !isEmbeddedRuntime();
 }
 

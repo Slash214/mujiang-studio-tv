@@ -239,7 +239,7 @@ export function useCanvasUpload({
         activeUploadsRef.current.add(id);
         pageUi.getState().setUploadProgress(id, undefined);
         const progress = startUploadStatus(replaceId ? "替换文件" : "上传文件", "读取文件信息", domainProjectId ? 4 : 3);
-        const shared = isMujiangSharedWorkspace() ? startSharedUploadFeedback(file.name) : undefined; // MUJIANG: 可见的文件处理回执。
+        const shared = isMujiangSharedWorkspace() ? startSharedUploadFeedback(file.name) : undefined; // MUJIANG: (M13) 可见的文件处理回执。
         let placeholderApplied = false;
         const uploadAttemptId = createFileUploadAttemptId();
         const supportedType = resolveScriptOrUploadNodeType(file, uploadNodeType(file));
@@ -275,7 +275,7 @@ export function useCanvasUpload({
                 progress.update(percent === 100 ? "文件已传输，正在保存与处理" : `已上传 ${percent}%`, 2);
             };
             const localRuntime = isLocalRuntimeMode();
-            progress.update(shared ? "等待后端保存" : localRuntime ? "保存文件到本地资源目录" : "上传文件并同步资源", 2);
+            progress.update(shared ? "等待后端保存" : localRuntime ? "保存文件到本地资源目录" : "上传文件并同步资源", 2); // MUJIANG: (M13) 等待后端回执。
             let metadata: CanvasNodeData["metadata"];
             if (placeholder.type === CanvasNodeType.Image) {
                 metadata = imageMetadata(await uploadImage(file, onProgress));
@@ -308,8 +308,10 @@ export function useCanvasUpload({
             const persisted = await persistMediaNode(node, guard.signal);
             if (!guard.alive()) return null;
             const browserFallback = Boolean(metadata.storageKey && !resourceIdFromStorageKey(metadata.storageKey));
-            if (shared) {
-                progress.done(shared.finish(metadata.storageKey, persisted));
+            if (shared) { // MUJIANG: (M13) 只在资源与素材关联均已确认时标记完成。
+                const receipt = shared.finish(metadata.storageKey, persisted);
+                if (persisted && resourceIdFromStorageKey(metadata.storageKey || "")) progress.done(receipt);
+                else progress.fail(receipt);
                 return id;
             }
             // Keep the mode decision from the start of this upload. Runtime
@@ -340,7 +342,7 @@ export function useCanvasUpload({
             message.error(details);
             return null;
         } finally {
-            shared?.close();
+            shared?.close(); // MUJIANG: (M13) 关闭未结算回执。
             pageUi.getState().setUploadProgress(id, undefined);
             activeUploadsRef.current.delete(id);
         }

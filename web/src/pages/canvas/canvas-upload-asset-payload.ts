@@ -20,7 +20,7 @@ export const BATCH_UPLOAD_ROW_GAP = 300;
 const NODE_STATUS_SUCCESS = "success" as const;
 
 export async function buildCanvasAssetPayloadNode(payload: InsertAssetPayload, center: Position): Promise<CanvasNodeData> {
-    if (isMujiangSharedWorkspace()) payload = await ensureSharedMediaPayload(payload); // MUJIANG: 媒体节点必须使用后端资源引用。
+    if (isMujiangSharedWorkspace()) payload = await ensureSharedMediaPayload(payload); // MUJIANG: (M13) 媒体节点必须使用后端资源引用。
     if (payload.kind === "character") {
         const width = 320;
         const height = 260;

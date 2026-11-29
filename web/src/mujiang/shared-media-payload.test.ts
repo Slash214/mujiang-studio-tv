@@ -27,14 +27,11 @@ afterEach(() => {
 });
 
 describe("shared workspace boundary and upload receipts", () => {
-    const page = (description: string) => ({ querySelector: () => ({ getAttribute: () => description }) }) as unknown as Document;
-    const branded = page("幕匠 Studio TV，本地 AI 漫剧与短剧创作工作台");
-    test("stock page, branded entry and explicit overrides", () => {
-        assert.equal(isMujiangSharedWorkspace("", page("BeefTV")), false);
-        assert.equal(isMujiangSharedWorkspace("", branded), true);
-        assert.equal(isMujiangSharedWorkspace("", page("幕匠 Studio TV，本地 AI 漫剧与短剧创作工作台。")), true);
-        assert.equal(isMujiangSharedWorkspace("false", branded), false);
-        assert.equal(isMujiangSharedWorkspace("true", page("BeefTV")), true);
+    test("shared persistence defaults on and stock builds can opt out", () => {
+        delete process.env.VITE_MUJIANG_SHARED_WORKSPACE;
+        assert.equal(isMujiangSharedWorkspace(), true);
+        assert.equal(isMujiangSharedWorkspace("true"), true);
+        assert.equal(isMujiangSharedWorkspace("false"), false);
     });
     test("reports cache, pending asset link and confirmed writes independently", () => {
         assert.equal(sharedUploadReceipt("image:local", true), "已缓存到本机，等待后端保存");

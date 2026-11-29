@@ -1,16 +1,6 @@
-import { MUJIANG_SEO_DESCRIPTION } from "./brand";
-
-function hasMujiangDescription(page?: Document) {
-    const description = page?.querySelector?.('meta[name="description"]')?.getAttribute("content");
-    return description?.trim().replace(/。$/, "") === MUJIANG_SEO_DESCRIPTION.replace(/。$/, "");
-}
-
-// Capture the entry page before appearance hydration can apply a custom description.
-const brandedEntry = hasMujiangDescription(typeof document === "undefined" ? undefined : document);
-
-export function isMujiangSharedWorkspace(override: string | undefined = import.meta.env?.VITE_MUJIANG_SHARED_WORKSPACE, page?: Document) {
-    if (override === "true" || override === "false") return override === "true";
-    return page ? hasMujiangDescription(page) : brandedEntry;
+// This fork ships shared persistence. Stock builds opt out at build time.
+export function isMujiangSharedWorkspace(override: string | undefined = import.meta.env?.VITE_MUJIANG_SHARED_WORKSPACE) {
+    return override !== "false";
 }
 
 export function sharedUploadReceipt(storageKey: string | undefined, confirmed: boolean) {
