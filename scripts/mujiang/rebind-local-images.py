@@ -1,0 +1,266 @@
+"""Repair image bindings in .local/migration-rehearsal-images-fix only.
+
+Run with Python 3.11+, Pillow, Go and the backend's CGO toolchain.
+Use dry-run, apply or rollback. stdout contains only the evidence report.
+Run on an offline, exclusively controlled copy with its complete resources tree.
+"""
+import argparse
+from collections import defaultdict
+from contextlib import closing, contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import stat
+import subprocess
+
+from PIL import Image
+
+REPO = Path(__file__).absolute().parents[2]
+ROOT = REPO / ".local" / "migration-rehearsal-images-fix"
+DB = ROOT / "open_ai_canvas.db"
+JOURNAL = ROOT / "image-binding-rollback.json"
+ID = re.compile(r"[\w-]{1,128}", re.ASCII)
+HASH = re.compile(r"[a-fA-F0-9]{64}")
+BLOB = re.compile(r"blob:https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?/[a-fA-F0-9-]{36}")
+
+
+def guarded(path, optional=False):
+    if not path.is_relative_to(ROOT) or ".." in path.parts:
+        raise ValueError("outside rehearsal")
+    for part in (*reversed(path.parents), path):
+        try:
+            s = part.lstat()
+        except FileNotFoundError:
+            if optional and part == path:
+                return
+            raise
+        if stat.S_ISLNK(s.st_mode) or getattr(s, "st_file_attributes", 0) & 1024:
+            raise ValueError("linked path")
+        if part != path and not stat.S_ISDIR(s.st_mode):
+            raise ValueError("unexpected parent")
+        if not stat.S_ISDIR(s.st_mode) and (not stat.S_ISREG(s.st_mode) or s.st_nlink != 1):
+            raise ValueError("unsafe file")
+    return s
+
+
+def file_index(directory):
+    guarded(directory)
+    for path in sorted(directory.iterdir()):
+        s = guarded(path)
+        if stat.S_ISDIR(s.st_mode):
+            yield from file_index(path)
+        elif path.relative_to(ROOT / "resources").parts[0:1] == ("users",) and "image" in path.relative_to(ROOT / "resources").parts[2:3]:
+            yield path, s.st_size
+
+
+def inspect_image(path):
+    before = guarded(path)
+    with path.open("rb") as f:
+        opened = os.fstat(f.fileno())
+        if not os.path.samestat(before, opened) or opened.st_nlink != 1:
+            raise ValueError("image replaced")
+        digest = hashlib.file_digest(f, "sha256").hexdigest()
+        f.seek(0)
+        with Image.open(f) as img:
+            info = (Image.MIME.get(img.format), *img.size)
+            img.verify()
+        after = guarded(path)
+        if not os.path.samestat(opened, after) or (opened.st_size, opened.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            raise ValueError("image changed")
+        return digest, info
+
+
+def inventory():
+    result = subprocess.run(["go", "run", "./cmd/mujiang-image-inventory"], cwd=REPO / "backend",
+                            check=True, stdout=subprocess.PIPE)
+    records = defaultdict(list)
+    for row in json.loads(result.stdout):
+        if not ID.fullmatch(row["ID"]) or not ID.fullmatch(row["Owner"]):
+            raise ValueError("invalid repository identity")
+        records[row["Key"]].append(row)
+    return records
+
+
+def signature(db, cid):
+    return db.execute("SELECT revision,sha(payload_json) FROM canvas_projects WHERE id=?", (cid,)).fetchone()
+
+
+def change(db, cid, edits, undo=False):
+    for e in edits:
+        idx = e["index"]
+        if type(idx) != int or idx < 0 or not ID.fullmatch(e["resource"]):
+            raise ValueError("invalid edit")
+        path = f"$.nodes[{idx}].metadata."
+        key, content = "resource:" + e["resource"], "/api/resources/" + e["resource"] + "/file"
+        if undo:
+            key, content = e["key"], e["content"]
+        db.execute("UPDATE canvas_projects SET payload_json=json_replace(payload_json,?,?,?,?) WHERE id=?",
+                   (path + "storageKey", key, path + "content", content, cid))
+
+
+def history_hashes(db, cid, owner, nid, key):
+    return {h.lower() for h, in db.execute("""
+        SELECT json_extract(n.value,'$.metadata.sha256')
+        FROM canvas_snapshots s,json_each(s.payload_json,'$.nodes') n
+        WHERE s.canvas_id=? AND s.user_id=? AND json_extract(n.value,'$.id')=?
+        AND json_extract(n.value,'$.metadata.storageKey')=?""", (cid, owner, nid, key))
+            if isinstance(h, str) and HASH.fullmatch(h)}
+
+
+def plan(db):
+    base = ROOT / "resources"
+    files = defaultdict(list)
+    for path, size in file_index(base):
+        files[size].append(path)
+    records = inventory()
+    by_size = defaultdict(set)
+    for key, rows in records.items():
+        for r in rows:
+            by_size[r["Owner"], r["Size"]].add(key)
+    sql = """SELECT c.id,c.user_id,n.key,json_extract(n.value,'$.id'),json_extract(n.value,'$.type'),
+        json_extract(n.value,'$.metadata.storageKey'),json_extract(n.value,'$.metadata.bytes'),
+        json_extract(n.value,'$.metadata.mimeType'),json_extract(n.value,'$.metadata.naturalWidth'),
+        json_extract(n.value,'$.metadata.naturalHeight'),json_extract(n.value,'$.metadata.sha256'),
+        CASE WHEN json_extract(n.value,'$.metadata.content') GLOB 'blob:*'
+             THEN json_extract(n.value,'$.metadata.content') END,
+        EXISTS(SELECT 1 FROM assets a JOIN asset_versions v ON v.id=a.primary_version_id AND v.asset_id=a.id
+               JOIN asset_representations rep ON rep.asset_version_id=v.id
+               JOIN resources r ON r.id=rep.resource_id AND r.user_id=c.user_id AND r.status='ready'
+               AND r.kind='image' WHERE a.user_id=c.user_id AND a.id=json_extract(n.value,'$.metadata.assetId'))
+        FROM canvas_projects c,json_each(c.payload_json,'$.nodes') n ORDER BY c.id,n.key"""
+    report = []
+    changes = defaultdict(list)
+    counts = dict.fromkeys(("matched", "ambiguous", "missing", "skipped", "newResources"), 0)
+    for cid, owner, idx, nid, kind, key, size, mime, width, height, sha, content, bound in db.execute(sql):
+        if not ID.fullmatch(cid) or not ID.fullmatch(nid):
+            raise ValueError("invalid node identity")
+        prefix = f"image:{owner}:"
+        if bound or kind != "image" or not isinstance(key, str) or not key.startswith(prefix) or not ID.fullmatch(key[len(prefix):]) or not BLOB.fullmatch(content or ""):
+            counts["skipped"] += 1
+            continue
+        source = history_hashes(db, cid, owner, nid, key)
+        if sha is not None:
+            if not isinstance(sha, str) or not HASH.fullmatch(sha):
+                raise ValueError("invalid source hash")
+            source.add(sha.lower())
+        item = {"canvas": cid, "node": nid, "bytes": size}
+        candidates = []
+        disk_keys = set()
+        for path in files.get(size, []):
+            obj = path.relative_to(base).as_posix()
+            if not obj.startswith(f"users/{owner}/image/"):
+                continue
+            digest, shape = inspect_image(path)
+            disk_keys.add(obj)
+            rows = [r for r in records[obj] if r["Owner"] == owner and r["Size"] == size and r["Mime"] == shape[0]]
+            candidates.append((digest, shape, rows))
+        if not candidates and not by_size[owner, size]:
+            outcome = "missing"
+        else:
+            viable = [(digest, r["ID"]) for digest, shape, rows in candidates
+                      if shape == (mime, width, height) and (not source or source == {digest}) for r in rows]
+            unique_bytes = len(candidates) == 1 and len(by_size[owner, size]) == 1
+            independent = len(source) == 1
+            if len(viable) == 1 and (independent or unique_bytes) and by_size[owner, size] <= disk_keys:
+                digest, rid = viable[0]
+                outcome = "matched"
+                item.update(resource=rid, candidateSHA256=digest,
+                            evidence="source-sha256" if independent else "unique-size+image-header+owned-ready-record")
+                changes[cid].append(dict(index=idx, resource=rid, key=key, content=content))
+            else:
+                outcome = "ambiguous"
+                item.update(files=len(candidates), distinctCandidateHashes=len({d for d, _, _ in candidates}),
+                            readyRecords=sum(len(rows) for _, _, rows in candidates))
+        counts[outcome] += 1
+        report.append(dict(item, outcome=outcome))
+    return changes, {"canvases": db.execute("SELECT count(*) FROM canvas_projects").fetchone()[0],
+                     "counts": counts, "nodes": report}
+
+
+def rollback(db):
+    guarded(JOURNAL)
+    receipt = json.loads(JOURNAL.read_text("utf-8"))
+    for cid, r in receipt.items():
+        now = list(signature(db, cid))
+        if now == r["before"]:
+            continue  # A previous attempt stopped before commit or after rollback.
+        if now != r["after"]:
+            raise ValueError("canvas changed since apply")
+        change(db, cid, r["edits"], undo=True)
+        db.execute("UPDATE canvas_projects SET revision=? WHERE id=?", (r["before"][0], cid))
+        if list(signature(db, cid)) != r["before"]:
+            raise ValueError("rollback digest mismatch")
+    return {cid: r["before"] for cid, r in receipt.items()}
+
+
+@contextmanager
+def operation_lock():
+    path = ROOT / "image-binding.lock"
+    guarded(path, optional=True)
+    with path.open("a+b") as handle:
+        if not os.path.samestat(os.fstat(handle.fileno()), guarded(path)):
+            raise ValueError("lock replaced")
+        handle.seek(0)
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def main(mode):
+    with operation_lock():
+        return run(mode)
+
+
+def run(mode):
+    guarded(DB)
+    for suffix in ("-wal", "-shm", "-journal"):
+        guarded(Path(str(DB) + suffix), optional=True)
+    guarded(JOURNAL, optional=True)
+    with closing(sqlite3.connect(DB.as_uri() + "?mode=rw", uri=True, timeout=0)) as db, db:
+        db.create_function("sha", 1, lambda s: hashlib.sha256(s.encode()).hexdigest())
+        db.execute("BEGIN IMMEDIATE")
+        if mode == "rollback":
+            result = {"restored": rollback(db)}
+            db.commit()
+            # Another process cannot apply until the receipt has been removed.
+            JOURNAL.unlink()
+            return result
+        changes, result = plan(db)
+        if mode == "apply" and changes:
+            receipt = {}
+            for cid, edits in changes.items():
+                before = signature(db, cid)
+                change(db, cid, edits)
+                db.execute("UPDATE canvas_projects SET revision=revision+1 WHERE id=?", (cid,))
+                after = signature(db, cid)
+                db.execute("SAVEPOINT verify_rollback")
+                change(db, cid, edits, undo=True)
+                if signature(db, cid)[1] != before[1]:
+                    raise ValueError("inverse would change original payload")
+                db.execute("ROLLBACK TO verify_rollback")
+                db.execute("RELEASE verify_rollback")
+                receipt[cid] = dict(before=before, after=after, edits=edits)
+            if JOURNAL.exists():
+                raise ValueError("rollback receipt already exists")
+            pending = JOURNAL.with_suffix(".tmp")
+            guarded(pending, optional=True)
+            with pending.open("x", encoding="utf-8") as out:
+                json.dump(receipt, out)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(pending, JOURNAL)
+            result["applied"] = {cid: [r["before"], r["after"]] for cid, r in receipt.items()}
+        return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("dry-run", "apply", "rollback"))
+    print(json.dumps(main(parser.parse_args().mode), indent=2))
