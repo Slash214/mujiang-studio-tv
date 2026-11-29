@@ -1,26 +1,33 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compileH3Shot, nextH3Retry, selectH3Mode } from "./compiler";
-import { serializeH3Prompt } from "../../../../plugins/mujiang-comfyui/lib/h3-prompt.mjs";
+import { CanvasNodeType } from "@/types/canvas";
+import { h3Duration, serializeH3Prompt } from "./prompt";
 
 const row = { durationSeconds: 3, camera: "固定", shotSize: "近景", plotDescription: "她抬头。", audioEffects: "脚步声", dialogue: "", continuityOut: "望向门口" };
 const references = [{ kind: "Subject", description: "人物立绘" }, { kind: "Audio", description: "人物音色" }] as const;
+const frame = { id: "start", type: CanvasNodeType.Image, metadata: { content: "asset://start.png" } };
+const bound = { videoMetadata: { videoStartFrameNodeId: frame.id }, nodes: [frame] };
 
 test("绑定首帧优先于多参考，未接入的终点模式明确降级", () => {
     for (const ending of [{ lastFrame: "end" }, { preciseEnding: true }]) {
-        const result = compileH3Shot({ ...row, imageNodeId: "start" }, { hasMainCharacter: true, references, ...ending });
+        const result = compileH3Shot(row, { hasMainCharacter: true, references: [...references, ...references], ...bound, ...ending });
         assert.equal(result.generation.mode, "I2VA");
         assert.equal(result.generation.requested_mode, "FL2VA");
         assert.equal(result.generation.workflow_id, "IV2-图生视频");
         assert.match(result.generation.mode_reason, /FL2V 未接入/);
         assert.match(result.prompt, /^For the target video, at 0\.00 seconds.*fully referenced\.\n\nintegrated_multimodal_description:/);
     }
-    assert.equal(selectH3Mode({ hasMainCharacter: true, firstFrame: "start", references }).requested, "I2VA");
+    assert.equal(selectH3Mode({ hasMainCharacter: true, ...bound, references }).requested, "I2VA");
 });
 
 test("空镜可文生，主角及终点镜缺锚点时不能静默文生", () => {
-    assert.equal(compileH3Shot(row, { hasMainCharacter: false }).generation.mode, "T2VA");
-    assert.throws(() => selectH3Mode({ hasMainCharacter: true, firstFrame: " " }), /主角镜/);
+    assert.match(compileH3Shot(row, { hasMainCharacter: false }).prompt, /^integrated_multimodal_description:\n/);
+    for (const nodes of [[], [{ ...frame, id: "other" }], [{ ...frame, type: CanvasNodeType.Text }], [{ ...frame, metadata: { content: " " } }]]) {
+        assert.throws(() => compileH3Shot({ ...row, imageNodeId: "start" }, { ...bound, nodes, hasMainCharacter: true }), /主角镜/);
+    }
+    assert.throws(() => compileH3Shot({ ...row, imageNodeId: "start" }, { nodes: [frame], hasMainCharacter: true }), /主角镜/);
+    assert.equal(selectH3Mode({ hasMainCharacter: true, references }).mode, "I2VA");
     assert.throws(() => selectH3Mode({ hasMainCharacter: false, lastFrame: "end" }), /补首帧/);
 });
 
@@ -28,6 +35,7 @@ test("参考模式保留内部三字段，序列化为六段，引用按类型�
     const result = compileH3Shot(row, { hasMainCharacter: true, references: [...references, ...references] });
     assert.equal(result.generation.workflow_id, "fasth3-omni-r2v-8step");
     assert.equal(Object.keys(result.fields).length, 3);
+    assert.match(result.prompt, /^subject_definitions:\n/);
     assert.deepEqual(result.prompt.match(/^\w+(?=:$)/gm), ["subject_definitions", "summary", "retention_analysis", "detailed_description", "overall_soundscape", "non_diegetic_music"]);
     assert.match(result.prompt, /<Audio 2> reference/);
     assert.match(result.prompt, /<Subject 2> fully_preserved/);
@@ -36,7 +44,7 @@ test("参考模式保留内部三字段，序列化为六段，引用按类型�
 
 test("说话人按首次出现编号，逐字台词与旁白闭嘴约束分开", () => {
     const speech = [{ speaker: "甲", text: "走吧。" }, { speaker: "乙", text: "等等。", voiceover: true }, { speaker: "甲", text: "好。" }];
-    const result = compileH3Shot(row, { hasMainCharacter: true, firstFrame: "start", speech, continuityIn: "低头", music: "钢琴" });
+    const result = compileH3Shot(row, { hasMainCharacter: true, ...bound, speech, continuityIn: "低头", music: "钢琴" });
     assert.deepEqual(result.story, { continuity_in: "低头", continuity_out: "望向门口" });
     assert.match(result.prompt, /甲 \(S1\) says, <d>\[Chinese\] 走吧。<\/d>/);
     assert.match(result.prompt, /乙 \(S2\).*等等。<\/d> All on-screen characters keep their lips completely closed/);
@@ -46,12 +54,16 @@ test("说话人按首次出现编号，逐字台词与旁白闭嘴约束分开",
 });
 
 test("首尾及尾帧提示首句按单镜有效时长格式化", () => {
-    const { fields } = compileH3Shot(row, { hasMainCharacter: false });
+    const { fields, duration_sec } = compileH3Shot({ ...row, audioEffects: "脚步声；无开口" }, { hasMainCharacter: false });
+    assert.equal(duration_sec, 124 / 24);
+    assert.match(fields.integrated_multimodal_description, /5\.17 秒.*画内角色保持闭嘴/);
+    assert.equal(fields.overall_soundscape, "脚步声");
     assert.equal(fields.non_diegetic_music, "N/A");
     for (const mode of ["FL2VA", "L2VA"] as const) {
-        assert.match(serializeH3Prompt(mode, fields, 2.5, [], ""), /^How the reference pictures align.*2\.50-second mark.*\n\nintegrated_multimodal_description:/);
+        assert.match(serializeH3Prompt(mode, fields, h3Duration(3), [], ""), /^How the reference pictures align.*5\.17-second mark.*\n\nintegrated_multimodal_description:/);
+        assert.match(serializeH3Prompt(mode, fields, h3Duration(5.5), [], ""), /^How the reference pictures align.*5\.88-second mark/);
     }
-    assert.throws(() => serializeH3Prompt("I2VA", fields, NaN, [], ""));
+    assert.throws(() => h3Duration(NaN));
 });
 
 test("按累计尝试次数熔断，重点镜用完降级阶梯后保持简化动作", () => {

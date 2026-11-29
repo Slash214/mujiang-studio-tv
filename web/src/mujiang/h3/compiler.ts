@@ -1,12 +1,12 @@
-import { MVP_VIDEO_WORKFLOWS } from "@/mujiang/comfyui/contract";
-import type { StoryboardRow } from "@/types/canvas";
-import { serializeH3Prompt, type H3Reference } from "../../../../plugins/mujiang-comfyui/lib/h3-prompt.mjs";
+import { MVP_VIDEO_WORKFLOWS, resolveVideoUsageSlot } from "@/mujiang/comfyui/contract";
+import type { CanvasNodeData, StoryboardRow } from "@/types/canvas";
+import { h3Duration, serializeH3Prompt, type H3Reference } from "./prompt";
 
 /** Counts include the first generation, as in Shot JSON qc.max_attempts. */
 export function h3QualityPolicy(heroShot = false) {
     return {
         max_attempts: heroShot ? 5 : 3, identity_min: 2, handoff_min: 2, total_min: 10,
-        fallback: ["strengthen_anchors", "split_shot", "simplify_motion"] as const,
+        fallback: heroShot ? ["strengthen_anchors", "split_shot", "simplify_motion"] as const : ["strengthen_anchors", "split_shot"] as const,
     };
 }
 
@@ -19,7 +19,8 @@ export function nextH3Retry(failedAttempts: number, heroShot = false) {
 
 type Media = {
     hasMainCharacter: boolean;
-    firstFrame?: string;
+    videoMetadata?: Parameters<typeof h3Duration>[1];
+    nodes?: readonly Pick<CanvasNodeData, "id" | "type" | "metadata">[];
     lastFrame?: string;
     preciseEnding?: boolean;
     references?: readonly H3Reference[];
@@ -29,12 +30,17 @@ const workflow = Object.fromEntries(MVP_VIDEO_WORKFLOWS.map(item => [item.usageS
 
 export function selectH3Mode(media: Media) {
     const wantsEnd = Boolean(media.lastFrame?.trim() || media.preciseEnding);
-    if (media.firstFrame?.trim()) {
+    const startId = media.videoMetadata?.videoStartFrameNodeId;
+    if (startId && media.nodes?.some(node => node.id === startId && node.type === "image" && node.metadata?.content?.trim())) {
         return { mode: "I2VA", requested: wantsEnd ? "FL2VA" : "I2VA", workflow_id: workflow.video_i2v,
             reason: wantsEnd ? "FL2V 未接入，降级 I2V，以首帧锚定；终点姿态需质检。" : "首帧锚定，使用 IV2。" } as const;
     }
     if (wantsEnd) throw new Error("FL2V 未接入，降级 IV2 需要补首帧。");
-    if (media.references?.length) return { mode: "Ref2VA", requested: "Ref2VA", workflow_id: workflow.video_r2v, reason: "按绑定素材保持参考一致性。" } as const;
+    const images = media.references?.filter(ref => ref.kind === "Subject" || ref.kind === "Picture") ?? [];
+    if (images.some(ref => !ref.description.trim())) throw new Error("参考素材缺少描述");
+    const slot = resolveVideoUsageSlot({ referenceImageCount: images.length });
+    if (slot === "video_i2v") return { mode: "I2VA", requested: "I2VA", workflow_id: workflow[slot], reason: "单张参考图使用 IV2。" } as const;
+    if (slot === "video_r2v") return { mode: "Ref2VA", requested: "Ref2VA", workflow_id: workflow[slot], reason: "按绑定素材保持参考一致性。" } as const;
     if (media.hasMainCharacter) throw new Error("主角镜需要首帧或参考素材。");
     return { mode: "T2VA", requested: "T2VA", workflow_id: workflow.video_t2v, reason: "无角色锚定需求的空镜。" } as const;
 }
@@ -44,8 +50,8 @@ type Row = Pick<StoryboardRow, "shotSize" | "camera" | "plotDescription" | "audi
 type Options = Media & { continuityIn?: string; heroShot?: boolean; speech?: readonly Speech[]; music?: string };
 
 export function compileH3Shot(row: Row, options: Options) {
-    const firstFrame = options.firstFrame?.trim() || row.imageNodeId;
-    const selection = selectH3Mode({ ...options, firstFrame });
+    const selection = selectH3Mode(options);
+    const tier = h3Duration(row.durationSeconds, options.videoMetadata);
     const speakers = new Map<string, number>();
     const speech = (options.speech ?? []).map(line => {
         const speaker = line.speaker.trim();
@@ -61,11 +67,13 @@ export function compileH3Shot(row: Row, options: Options) {
     if (!summary) throw new Error("缺少分镜画面描述");
     const story = { continuity_in: options.continuityIn?.trim() || "", continuity_out: row.continuityOut.trim() };
     const visual = [row.shotSize, row.camera, row.lightingAndAtmosphere, story.continuity_in, row.plotDescription, row.performanceBlocking, row.videoMotionPrompt, story.continuity_out, ...speech].filter(Boolean);
+    const sound = row.audioEffects.split(/[；;]/).map(part => part.trim()).filter(Boolean);
+    if (sound.includes("无开口") && !speech.length) visual.push("画内角色保持闭嘴。");
     const fields = {
-        integrated_multimodal_description: `[Shot 1] ${visual.join(" ")}`,
-        overall_soundscape: row.audioEffects.trim() || "N/A",
+        integrated_multimodal_description: `[Shot 1] 在 ${tier.seconds.toFixed(2)} 秒内依次完成镜内动作。 ${visual.join(" ")}`,
+        overall_soundscape: sound.filter(part => part !== "无开口").join("；") || "N/A",
         non_diegetic_music: options.music?.trim() || "N/A",
     };
-    const prompt = serializeH3Prompt(selection.mode, fields, row.durationSeconds, options.references ?? [], summary);
-    return { fields, prompt, story, generation: { mode: selection.mode, requested_mode: selection.requested, workflow_id: selection.workflow_id, mode_reason: selection.reason }, qc: h3QualityPolicy(options.heroShot) };
+    const prompt = serializeH3Prompt(selection.mode, fields, tier, options.references ?? [], summary);
+    return { duration_sec: tier.seconds, fields, prompt, story, generation: { mode: selection.mode, requested_mode: selection.requested, workflow_id: selection.workflow_id, mode_reason: selection.reason }, qc: h3QualityPolicy(options.heroShot) };
 }
