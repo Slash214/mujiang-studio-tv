@@ -1,96 +1,200 @@
-# 幕匠 ComfyUI 工作流清单
+# 幕匠 ComfyUI 工作流与路线 B 接入说明
 
-本文件整理当前幕匠工作区接入的 **12 个本机 ComfyUI 工作流** 的用途、开启字段、画布字段映射（`source`）与已知限制。
+本文件说明幕匠工作台按**路线 B**（ComfyUI 迁为上游协议插件 `mujiang-comfyui`）接入本机 ComfyUI 的架构、MVP 工作流、M9 时长与分辨率档位、分镜批量路由、离线迁移/修复脚本用法，以及历史工作流对照。
 
 > **事实来源**：
-> - 仓库内模板与代码：`fixtures/workflows/fasth3-omni-r2v-8step.json`、`backend/internal/app/comfyui_local.go`、`backend/internal/app/comfyui_director.go`、`backend/internal/app/comfyui_omni.go`、`backend/internal/provider/workflow/infer.go`、`backend/internal/provider/workflow/mapping.go`、`web/src/lib/canvas/comfyui-field-bindings.ts`、`web/src/lib/canvas/workflow-usage-slot.ts`、`web/src/lib/comfyui-reference-slots.ts`。
-> - 本机运行配置快照：`<LOCAL_CONFIG_DIR>/fasth3-workflow-config.json`、`<LOCAL_CONFIG_DIR>/comfy-object-info.json` 与工作区模型配置接口 `GET /api/workspace/model-config`（不含密钥与本机路径）。
+> - 协议插件与预设：`plugins/mujiang-comfyui/package.json`、`plugins/mujiang-comfyui/presets.json`、`plugins/mujiang-comfyui/provider.mjs`、`plugins/mujiang-comfyui/lib/presets.mjs`、`plugins/mujiang-comfyui/lib/director.mjs`、`plugins/mujiang-comfyui/lib/saved.mjs`、`plugins/mujiang-comfyui/lib/workflow.mjs`、`plugins/mujiang-comfyui/README.md`。
+> - 后端宿主与自动登记：`backend/internal/plugins/bootstrap.go`、`backend/internal/plugins/persist.go`、`backend/internal/protocol/module.go`、`backend/internal/generation/module_provider.go`、`backend/internal/workspace/provider_config.go`、`backend/internal/workspace/mujiang_comfyui.go`、`backend/internal/mujiang/comfyui/`。
+> - 前端设置页与分镜路由：`web/src/mujiang/comfyui/`、`web/src/mujiang/storyboard/video-defaults.ts`、`web/src/pages/settings/index.tsx`、`web/src/pages/canvas/use-canvas-storyboard.ts`、`web/src/components/canvas/canvas-node-prompt-panel-controls.tsx`、`web/src/lib/canvas/canvas-generation-config.ts`。
+> - 离线运维脚本：`scripts/mujiang/migrate-comfyui-nodes.py`、`scripts/mujiang/rebind-local-images.py`、`scripts/mujiang/smoke-jiwang.mjs`。
+> - 历史工作流模板与设计：`fixtures/workflows/fasth3-omni-r2v-8step.json`、`docs/mujiang/设计-M6-M9.md`、`docs/mujiang/CHANGES.md`。
 
 ---
 
-## 一、能力槽位与默认工作流映射
+## 一、路线 B 协议插件接入架构
 
-前端 `resolveWorkflowUsageSlot` / `pickComfyUIWorkflowForSlot`（`web/src/lib/canvas/workflow-usage-slot.ts`）按节点模式、操作类型与连线参考素材数量推断 `usageSlot`，并选取对应默认工作流：
+上游移除内置工作流执行器后，幕匠将本机 ComfyUI 迁为独立协议插件 **`mujiang-comfyui`**（位于 `plugins/mujiang-comfyui/`）：
 
-| 槽位（`usageSlot`） | 中文标签 | 能力 | 当前默认 `workflowId` | 触发条件摘要 |
+1. **源码工作台自动加载**：本地后端启动时，宿主在 `backend/internal/plugins/bootstrap.go` 自动发现同级目录 `plugins/mujiang-comfyui` 并登记模块；`backend/internal/plugins/persist.go` 为其绑定当前工作区的工作流读取函数。
+2. **渠道自动幂等登记**：
+   - 渠道 ID 与 `interfaceType` 均为 **`mujiang-comfyui`**，免密认证（`auth.type = "none"`），默认服务地址 `http://127.0.0.1:8188`。
+   - 插件清单声明能力 `capabilities: ["video"]` 与作用域 `scopes: ["user.custom-channel", "canvas", "creation", "agent"]`，因此画布模型选择器、设置页与 Agent 的 `model.catalog` / 生成单提议统一可见（对应 M6 路线 B 解法）。
+   - 通过 `PUT /api/workspace/model-config`（提交 `{ config, expectedRevision }`）保存启用的 `config.comfyUI`（`enabled: true`、`baseUrl` 非空且含受支持的 MVP 工作流）时，宿主（`provisionMujiangComfyUIChannel`）会**自动幂等创建或增量刷新** `mujiang-comfyui` 渠道的 `baseUrl`、`models` 与 `modelProfiles`（每项声明 `capability: "video"`、`protocol: "mujiang-comfyui"`、`authType: "none"`），且不会覆盖人工修改或复活已撤销的渠道。重新读取 `GET /api/workspace/model-config` 即可使用。
+3. **工作区配置与画布模型名约定**：
+   - 工作区仍沿用 `config.comfyUI.{enabled, baseUrl, workflows, defaultWorkflows}`，每条工作流含 `workflowId`、`title`、`capability`、`usageSlot`、`workflowJson`、`fields`；各槽位默认工作流保存在 `defaultWorkflows[usageSlot]`。
+   - 模型目录中的原始模型 ID 为 `<workflowId>`；画布节点 `metadata.model` 统一写为 **`mujiang-comfyui::<workflowId>`**（`workflowProvider` 为 `"model"`，不再使用旧的 `workflowProvider = "comfyui"` / `comfyUIWorkflowId`）。
+   - 节点级帧数与标量覆盖保存在 `metadata.providerOptions["mujiang-comfyui"]` 下（`frames` 与 `workflowParameters`）。
+4. **与本机 ComfyUI（8188）交互接口**：
+   - 只读 `GET /object_info` 校验工作流节点与内置 `ImageScale` 节点存在性；
+   - 实际生成通过 `POST /upload/image` 上传素材至 `input/beeftv/`、`POST /prompt` 提交图、`GET /history/<taskId>` 与 `GET /queue` 查询进度、`GET /view` 取回产物。
+
+---
+
+## 二、MVP 三个视频工作流与用途槽
+
+路线 B 当前 MVP 白名单包含 **3 个本地 H3 视频工作流**。只有在这份白名单内且已在工作区配置的工作流才会出现在模型目录中并允许提交：
+
+| `workflowId`（原始模型 ID） | 画布模型名 | 用途槽（`usageSlot`） | 节点结构与输入注入方式 | 主要限制 |
 | --- | --- | --- | --- | --- |
-| `image_t2i` | 文生图 | `image` | `Qwen2.1文生图_图生视频高清工作流合集` | 图片节点，无蒙版、无参考图 |
-| `image_ref` | 参考图生图 | `image` | `Qwen2.1-图生图_编辑图` | 图片节点，`generationType=edit` 或有参考图 |
-| `image_edit` | 图片编辑 | `image` | `Qwen2.1-图生图_编辑图` | 图片节点，带蒙版（`hasMask=true`） |
-| `video_t2v` | 文生视频 | `video` | `T2V-文生视频` | 视频节点，无参考图/视频或显式 `t2v` |
-| `video_i2v` | 图生视频 | `video` | `IV2-图生视频` | 视频节点，1 张参考图或显式 `i2v` |
-| `video_fl2v` | 首尾帧生视频 | `video` | `FL2V-首尾帧生视频` | 视频节点，显式 `fl2v` / `first_last_frame` |
-| `video_r2v` | 参考主体生视频 | `video` | `fasth3-omni-r2v-8step` | 视频节点，≥2 张参考图或显式 `r2v` |
-| `video_v2v` | 视频转视频 | `video` | `V2V-视频转视频` | 视频节点，有参考视频无参考图或显式 `v2v` |
-| `video_rv2v` | 参考改视频 | `video` | `RV2V-参考视频改视频` | 视频节点，同时有参考视频与参考图或显式 `rv2v` |
+| `IV2-图生视频` | `mujiang-comfyui::IV2-图生视频` | `video_i2v`（图生视频） | `MiniMaxH3Director`（一采）→ `MiniMaxH3DirectorRefine`（二采）→ `ImageScale` → `CreateVideo` → `SaveVideo`；提示词与首帧由 `lib/director.mjs` 写入 `global_prompt` 与 `timeline_data`（`global.genImage`、`segments[0].genImage`） | 仅支持单段时间轴；遇到多段（顶层 `timeline.segments` 或活动 `batchWorkspaces.i2v.segments` 长度 > 1）提交前拒绝并提示「多段请在导演台里编辑」。 |
+| `T2V-文生视频` | `mujiang-comfyui::T2V-文生视频` | `video_t2v`（文生视频） | 同上（Director `task_type=t2v`）；提示词写入 `global_prompt`、`timeline_data.global.prompt` 与 `segments[0].prompt` | 同上，仅支持单段时间轴；多段拒绝提交。 |
+| `fasth3-omni-r2v-8step` | `mujiang-comfyui::fasth3-omni-r2v-8step` | `video_r2v`（参考主体生视频） | 独立模板 `fixtures/workflows/fasth3-omni-r2v-8step.json`（`MiniMaxH3ReferenceToVideo`，INT8 8 步）；通过 `PrimitiveFloat` + `ComfyMathExpression` 驱动帧数、`ResolutionSelector` 驱动尺寸，外接 `ImageScale` 精确保存 | 强校验：≤9 图、≤3 视频、≤3 音频、总数 ≤12，且**至少 1 图或 1 视频**；空白参考槽位在提交前自动裁剪；`VHS_LoadVideo` 仅取 24fps 画面，不传视频原声。 |
 
-> 说明：在 `web/src/lib/canvas/canvas-generation-config.ts` 中，若节点已显式选定含 `MiniMaxH3ReferenceToVideo` 节点的工作流（即 `fasth3-omni-r2v-8step`），增减参考视频/音频不会触发自动切换到其他视频槽位默认工作流。
+> **说明**：前端设置页「本机生成」支持导入 ComfyUI API Format 工作流、指定各用途槽默认工作流，并在选择默认视频模型时通过同一次 `PUT /api/workspace/model-config`（带 `expectedRevision`）一起保存 `config.videoModel` 与 `config.comfyUI`。
 
 ---
 
-## 二、12 个 ComfyUI 工作流总表
+## 三、M9 时长档位、分辨率与 `presets.json`
 
-### 2.1 图片工作流（4 个 · Qwen Image 2.1 系）
+历史问题 M9（画布设 3 秒 720P 却产出 5.17 秒 `1952×1088` 且无法关音轨）已由 `mujiang-comfyui` 插件在提交前按图结构统一改写并闭环修复。
 
-| # | `workflowId`（标题） | 槽位 / 默认 | 用途与主模型 | 开启的关键字段（时长 / 尺寸 / 参考 / 提示词 / 采样） | 字段映射（`source`） | 已知限制 |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | `Qwen2.1文生图_图生视频高清工作流合集` | `image_t2i`（默认） | Qwen 2.1 文生图（50 步；主采样接 `qwen_image_2.1_bf16`，另含旁支 `int8` UNETLoader） | **提示词**：`469.prompt`、`469.negative_prompt`；**尺寸**：`13.aspect_ratio`（默认 `16:9 (Widescreen)`）、`469.resolution=1024`（`13.megapixels=2` 未开）；**参考**：无；**采样**：`472.batch_size=1`、`474.steps=50`、`474.cfg=1`、`474.seed`（随机）、`sampler=euler`、`scheduler=simple` | `469.prompt <- prompt`（必填）；`13.aspect_ratio` 未设 `source`，依赖后端 `mapping.go` 对同名字段的非 `1:1` 兜底回填 | 1. 图中含未合流的双 UNET 节点且 `steps=50` 较慢；<br>2. `469.prompt` 留有约 1880 字历史示例文本；<br>3. `13.megapixels` 关闭，无法从画布调像素量；<br>4. `SaveImage` 前缀为默认 `ComfyUI`。 |
-| 2 | `Qwen2.1-图生图_编辑图` | `image_edit`（同时为 `image_edit`、`image_ref` 默认） | Qwen 2.1 多图参考/编辑（INT8，40 步） | **提示词**：`478.prompt`、`478.negative_prompt`；**尺寸**：`479.aspect_ratio`、`479.megapixels=2`、`479.multiple=32`、`478.resolution=2048`、`485.switch=false`；**参考图**：6 个 `LoadImage`（`492/518/521/523/524/534`）；**采样**：`484.steps=40`、`484.cfg=1`、`484.seed`（随机）；共开 32 个字段（含大量内部模型/节点字段） | `478.prompt <- prompt`（必填）；`492.image <- referenceImage[0]`（必填）；`518/521/523/524/534.image <- referenceImage[1..5]` | 1. **6 个 `LoadImage` 均含历史示例文件名（非空字符串）**，前端 `prepareComfyUIReferenceSlots` 仅裁剪空字符串槽位，未传入的参考槽位仍会带着旧示例图进图；<br>2. 无蒙版（`mask`）输入，却绑定在 `image_edit` 默认槽位；<br>3. 含两个 `SaveImage`（`530` 与 `547`）及未清理的内部字段暴露。 |
-| 3 | `qwen-image-2.1-official-t2i`（Qwen Image 2.1 官方 · 文生图） | `image_t2i` | 官方精简版 Qwen 2.1 文生图（INT8，25 步） | **提示词**：`459:452.prompt`；**尺寸**：`13.aspect_ratio`（8 种预设枚举）、`13.megapixels=2`（`0.1–4`，步长 `0.1`）；**参考**：无；**采样**：`459:458.seed`（随机）、`459:458.steps=25`（`1–100`）；仅开启 5 个干净业务字段 | `459:452.prompt <- prompt`（必填）；`13.aspect_ratio` 未显式设 `source`（走后端 `aspect_ratio` 兼容回填） | 1. 当前未设为 `image_t2i` 默认（默认仍指向 #1）；<br>2. `negative_prompt`、`batch_size` 关闭，固定单张出图；<br>3. `SaveImageAdvanced` 前缀 `Qwen_image_2.1`（未开）。 |
-| 4 | `qwen-image-2.1-official-edit`（Qwen Image 2.1 官方 · 图片编辑） | `image_ref` | 官方精简版 Qwen 2.1 多图参考编辑（INT8，25 步，最多 10 图） | **提示词**：`474.prompt`（用 `<image1>`…`<image10>` 指代）；**尺寸**：`468.switch=false`（关=按第 1 张图尺寸；开=用 `456.width`/`456.height`，`256–4096` 步长 `32`）、`474.resolution=0`（`0–2048` 步长 `32`，`0` 为保持原图并对齐 32）；**参考图**：10 个空白 `LoadImage`（`101`–`110`）；**采样**：`458.seed`（随机）、`458.steps=25` | `474.prompt <- prompt`（必填）；`101.image <- referenceImage[0]`（必填）；`102..110.image <- referenceImage[1..9]` | 1. 当前未设为 `image_ref` 默认（默认仍指向 #2）；<br>2. 无蒙版重绘（`mask`）输入；<br>3. `456.width`/`456.height` 未设 `source`，需在工作流参数里先开启 `468.switch` 后手动改宽高；<br>4. 空白槽位由前端提交前自动裁剪，不可在 ComfyUI 中空图直接运行。 |
+### 3.1 档位清单接口（`presets.json`）
 
-### 2.2 视频工作流（8 个 · MiniMax H3 Director 系 7 个 + FastH3 Omni 原生 1 个）
+- **接口地址**：`GET /api/plugins/mujiang-comfyui/files/presets.json`（对应源文件 `plugins/mujiang-comfyui/presets.json`）
+- **返回结构**：`fps`、`durations[{ frames, seconds }]`、`resolutions[{ id, width, height }]`、`workflows[{ id, usageSlot }]`。
+- 前端视频节点与设置页均从该接口读取档位。节点选档时合并写入 `metadata.providerOptions["mujiang-comfyui"].frames` 与 `metadata.seconds`（保留完整精确秒数，界面显示保留两位小数），并保留同一命名空间下的其他字段和其他插件选项。
 
-| # | `workflowId`（标题） | 槽位 / 默认 | 用途与主模型 | 开启的关键字段（时长 / 尺寸 / 参考 / 提示词 / 采样） | 字段映射（`source` 与注入方式） | 已知限制 |
-| --- | --- | --- | --- | --- | --- | --- |
-| 5 | `T2V-文生视频` | `video_t2v`（默认） | H3 Director 文生视频（`task_type=t2v`，FL2VA INT8 + Turbo v4 + 人物写实 LoRA + Refine `latent_upscale` 2.0 MP） | **提示词**：`12.global_prompt`；**时长**：未绑画布时长（仅静态暴露 `12.total_frames=496`、`12.frame_rate=24`，`timeline_data.totalFrames=362`）；**尺寸**：未绑画布尺寸（静态 `12.width=864`、`12.height=480`、`18.megapixels=2`）；**参考**：无；**采样**：`12.steps=8`、`12.cfg=1`、`12.seed`（随机）、`18.seed`（随机）、`20.steps=3`；共开 59 个字段（含大量内部字段） | `12.global_prompt <- prompt`（必填）；`comfyui_director.go` 同步写入 `timeline_data.global.prompt` 与 `segments[0].prompt` | 1. **未绑时长与尺寸 `source`**（同 M9 类问题），`timeline_data` 默认 362 帧（约 15s），与节点 `total_frames=496` 不一致；<br>2. 接了 `audio_vae`，默认带音轨；<br>3. 挂有 `h3-realism-people` LoRA（偏真人写实）；<br>4. `SaveVideo` 前缀写死 `video/MiniMaxH3_Director_t2v`。 |
-| 6 | **`IV2-图生视频`** | `video_i2v`（默认） | H3 Director 图生视频（`task_type=i2v`，FL2VA INT8 + Turbo v4 + 人物写实 LoRA + Refine `latent_upscale` 2.0 MP） | **提示词**：`12.global_prompt`；**时长**：**未绑画布时长**（仅静态 `12.total_frames=496`、`timeline_data.totalFrames=124` @24fps）；**尺寸**：**未绑画布尺寸**（静态一采 `864×480` + Refine `18.megapixels=2`、`18.width=1088`、`18.height=720`、`18.aspect_ratio="跟随导演台"`）；**参考图**：不走 `LoadImage`，由后端注入 `timeline_data`；**采样**：一采 8 步、`cfg=1`、`seed` 随机；共开 59 个字段 | `12.global_prompt <- prompt`（必填）；首帧图由 `comfyui_director.go` 注入 `timeline_data.global.genImage` 与 `segments[0].genImage`（绕过 `LoadImage` 槽位校验） | **【重点 · M9】未开启时长与尺寸的画布动态映射**：画布设为 3 秒、720P 时不会生效，实际沿用内置 `totalFrames=124`（**5.17 秒**）和 Refine 2.0 MP（**1952×1088**），且因连了 `audio_vae` 固定带音轨（详见第三节）；<br>【M11】`7.filename_prefix` 写死为 `video/MiniMaxH3_Director_t2v`；<br>【其他】`12.total_frames=496` 与 `timeline_data.totalFrames=124` 冲突；默认挂人物写实 LoRA（强度 1.0）。 |
-| 7 | `dragon-inn-shot01-i2v-no-realism`（龙骨客栈·镜头1准备·无人物写实LoRA） | `video_i2v` | 基于 `IV2-图生视频` 的非写实特化版（将节点 `26`/`27` 人物写实 LoRA 强度置 `0`） | 与 #6 基本相同，差异为：`12.total_frames=124`（与 `timeline_data` 一致）、`12.export_pre_face_refine=false`、人物写实 LoRA `strength_model=0`；共开 59 个字段 | 同 #6（`12.global_prompt <- prompt` + `timeline_data` 首帧注入） | 1. 同样存在 **M9（无时长/尺寸画布映射）** 与 **M11（输出前缀仍为 `_t2v`）**；<br>2. 仅作特定题材试验副本，未作为全局默认。 |
-| 8 | `FL2V-首尾帧生视频` | `video_fl2v`（默认） | H3 Director 首尾帧生视频（`task_type=fl2v`，FL2VA INT8 + FL2V Turbo 4step/8step LoRA + Refine） | **提示词**：`12.global_prompt`；**时长/尺寸**：未绑画布映射（静态 `12.total_frames=124`、`864×480` + Refine `megapixels=2`、`18.skip_fl2v=false`）；**参考图**：走 `timeline_data` 注入；共开 59 个字段 | `12.global_prompt <- prompt`（必填）；`comfyui_director.go` 写入 `global.genImage`（图 1），并在 `segments[0]` 写 `startImage`（图 1）与 `endImage`（图 2） | 1. 同 M9/M11（无时长/尺寸映射、前缀写死 `_t2v`）；<br>2. **模板内 `timeline_data.segments` 为空数组 `[]`**，而 `injectH3DirectorTimeline` 只遍历已有 `segments` 写入 `startImage`/`endImage`，导致第 2 张尾帧图在空 `segments` 下不会被写入；<br>3. `18.skip_fl2v=false`，二采可能轻微拉偏首尾帧。 |
-| 9 | `R2V-参考主体生视频` | `video_r2v` | H3 Director 参考主体生视频（`task_type=r2v`，Ref2VA + FL2VA + Turbo v4 + 人物写实 LoRA + Refine） | **提示词**：`12.global_prompt`（提示词用 `<Picture 1>` 等）；**时长/尺寸**：未绑画布映射（静态 `124` 帧、`864×480` + Refine `2.0 MP`）；**参考图/音频**：走 `timeline_data` 注入；共开 59 个字段 | `12.global_prompt <- prompt`（必填）；`comfyui_director.go` 将参考图写入 `global.refs` / `segments[*].refs`，音频写入 `global.refAudios` / `segments[*].refAudios` | 1. 同 M9/M11；<br>2. 当前 `video_r2v` 默认已切至 #12（FastH3 Omni），本工作流为旧 Director 备选；<br>3. `12.global_prompt` 含默认示例提示词。 |
-| 10 | `V2V-视频转视频` | `video_v2v`（默认） | H3 Director 视频转视频（`task_type=v2v`，Ref2VA + FL2VA + FL2V Turbo LoRA + Refine） | **提示词**：`12.global_prompt`（`<Video 1>`）；**时长/尺寸**：未绑画布映射（静态 `124` 帧、`12.width=864`、`12.height=32` + Refine `2.0 MP`）；**参考视频**：走 `timeline_data` 注入；共开 59 个字段 | `12.global_prompt <- prompt`（必填）；`comfyui_director.go` 将第 1 段参考视频写入 `global.referenceVideo` 与 `timeline.video`，全部参考视频写入 `segments[*].refVideos` | 1. 同 M9/M11；<br>2. `12.height` 默认值为 `32`（需依赖源视频比例或手动修正）；<br>3. 无 `LoadVideo` 槽位校验，依赖 Director 内部时间轴读取。 |
-| 11 | `RV2V-参考视频改视频` | `video_rv2v`（默认） | H3 Director 参考素材改视频（`task_type=rv2v`，Ref2VA + FL2VA + FL2V Turbo LoRA + Refine） | **提示词**：`12.global_prompt`（`<Video 1>` + `<Picture N>`）；**时长/尺寸**：未绑画布映射（静态 `124` 帧、`12.width=864`、`12.height=32` + Refine `2.0 MP`）；**参考图/视频/音频**：走 `timeline_data` 注入；共开 59 个字段 | `12.global_prompt <- prompt`（必填）；`comfyui_director.go` 写入 `global.refs`、`global.referenceVideo`、`timeline.video`、`global.refAudios` 及 `segments[*]` | 1. 同 M9/M11；<br>2. `12.height=32` 且 `timeline_data.segments` 为空数组 `[]`（`editMode=global`）；<br>3. 暴露 59 个含内部参数的字段。 |
-| 12 | `fasth3-omni-r2v-8step`（FastH3 Omni · 多模态参考 · 8步） | `video_r2v`（默认） | 独立模板（`fixtures/workflows/fasth3-omni-r2v-8step.json`），FastH3 Omni INT8 8 步多模态参考生视频，无人物写实/Turbo LoRA | **提示词**：`136.prompt`（`<Picture 1>`/`<Video 1>`/`<Audio 1>`）；**时长**：`132.value`（`5–15` 秒，步长 `1`，默认 `5`，经 `131.ComfyMathExpression` 对齐 `17k+5` 帧）；**尺寸/画幅**：`115.aspect_ratio`（`16:9` / `9:16`）、`115.megapixels=0.8`（未绑 `vquality`）；**参考**：9 图（`200`–`208` `LoadImage`）+ 3 视频（`220`–`222` `VHS_LoadVideo` @24fps）+ 3 音频（`230`–`232` `LoadAudio`），全部可选；**采样**：`123.sampler_name=euler`、`124.scheduler=simple`、`124.steps=8`、`129.noise_seed`（随机）；共开 23 个字段 | **唯一完整绑定的视频工作流**：<br>`136.prompt <- prompt`（必填）<br>`115.aspect_ratio <- aspectRatio`<br>`132.value <- videoSeconds`<br>`200..208.image <- referenceImage[0..8]`<br>`220..222.video <- referenceVideo[0..2]`<br>`230..232.audio <- referenceAudio[0..2]` | 1. 引用上限：≤9 图、≤3 视频、≤3 音频、总数 ≤12，且至少 1 图或 1 视频（`comfyui_omni.go` 强校验）；<br>2. 时长下限 `5s`（不支持 3s），且受 H3 `17k+5` 帧网格约束（5s → 124 帧 ≈ 5.17s）；<br>3. `115.megapixels=0.8` 未绑 `vquality`，无法通过清晰度档位改分辨率；<br>4. `VHS_LoadVideo` 仅取 24fps 画面，不传视频原声（需提取为独立音频槽输入）；参考视频建议 2–15s，超长会被原生节点截取；<br>5. 空白槽位提交前自动裁剪，不可在 ComfyUI 中空素材直跑。 |
+### 3.2 时长档位（24fps · `17k+5` · 124–362 帧）
+
+MiniMax H3 在 **24 fps** 下要求帧数落在 **`17k + 5`** 网格上，训练与合法范围为 **`124`–`362` 帧**（每档递增 17 帧，共 15 档，对应 **`5.17`–`15.08` 秒**）：
+
+- **向上取档与边界钳制**：
+  - 节点显式指定 `providerOptions["mujiang-comfyui"].frames` 时，必须命中 15 个合法帧数档之一；
+  - 传入旧秒数（支持小数，如分镜行秒数或 `videoSeconds`）时，按 `24 fps` **向上归入**最近的 `17k + 5` 合法档位，低于下限归入 `124` 帧，超过上限归入 `362` 帧：
+    - `3` 秒（及任意 `≤ 5.167` 秒）→ **`124` 帧** → **`5.167` 秒**（界面显示 `5.17` 秒）
+    - `5.5` 秒 → **`141` 帧** → **`5.875` 秒**（界面显示 `5.88` 秒）
+    - `6` 秒 → **`158` 帧** → **`6.583` 秒**（界面显示 `6.58` 秒）
+    - `10` 秒 → **`243` 帧** → **`10.125` 秒**（界面显示 `10.13` 秒）
+    - `15` / `20` 秒 → **`362` 帧** → **`15.083` 秒**（界面显示 `15.08` 秒）
+
+完整 15 档对照表（`fps = 24`）：
+
+| 档位序号 | 帧数（`frames`） | 精确秒数（`frames / 24`） | 界面显示（两位小数） |
+| --- | ---: | ---: | ---: |
+| 1（最短档） | 124 | 5.167 | 5.17 秒 |
+| 2 | 141 | 5.875 | 5.88 秒 |
+| 3 | 158 | 6.583 | 6.58 秒 |
+| 4 | 175 | 7.292 | 7.29 秒 |
+| 5 | 192 | 8.000 | 8.00 秒 |
+| 6 | 209 | 8.708 | 8.71 秒 |
+| 7 | 226 | 9.417 | 9.42 秒 |
+| 8 | 243 | 10.125 | 10.13 秒 |
+| 9 | 260 | 10.833 | 10.83 秒 |
+| 10 | 277 | 11.542 | 11.54 秒 |
+| 11 | 294 | 12.250 | 12.25 秒 |
+| 12 | 311 | 12.958 | 12.96 秒 |
+| 13 | 328 | 13.667 | 13.67 秒 |
+| 14 | 345 | 14.375 | 14.38 秒 |
+| 15（最长档） | 362 | 15.083 | 15.08 秒 |
+
+- **图内写入方式**：
+  - **Director（IV2 / T2V）**：同步写入 `MiniMaxH3Director.total_frames`、`frame_rate=24`、`timeline_data.totalFrames`、`durationSec`、`gen.defaultFrameCount`，以及运行时间线 `segments[0]` 和当前模式 `batchWorkspaces[mode].segments[0]` 的 `frameCount`、`length`、`_videoFrameCount`、`durationSec`、`frameRate`。
+  - **FastH3 Omni（R2V）**：将精确 `frames / 24` 写入连接至 `ComfyMathExpression` 的 `PrimitiveFloat.value`，由模板原算式对齐后驱动 `MiniMaxH3ReferenceToVideo.length`。
+- **音轨开关**：节点显式关闭音频（`generateAudio === false`）时，插件移除 `CreateVideo` 的 `audio` 输入；否则保留原音轨连接。
+
+### 3.3 分辨率与画幅（精确成片尺寸）
+
+节点清晰度 `vquality` 取 `720p` 或 `1080p`，画幅 `size` 取 `16:9`（横屏）或 `9:16`（竖屏）：
+
+| 设置档位 | 节点 `megapixels`（`宽×高 / 1024²`） | H3 内部推算尺寸（32 对齐、半格取偶） | 保存入口精确成片尺寸 |
+| --- | ---: | --- | --- |
+| `720p` 横屏（`16:9`） | `0.87890625` | `1280×704` | **`1280×720`** |
+| `720p` 竖屏（`9:16`） | `0.87890625` | `704×1280` | **`720×1280`** |
+| `1080p` 横屏（`16:9`） | `1.9775390625` | `1920×1088` | **`1920×1080`** |
+| `1080p` 竖屏（`9:16`） | `1.9775390625` | `1088×1920` | **`1080×1920`** |
+
+- **两步出片机制**：
+  1. **内部生成尺寸**：Director 同步设置一采 `width/height` 与二采 `MiniMaxH3DirectorRefine.megapixels`；FastH3 Omni 同步设置 `ResolutionSelector` 的 `aspect_ratio`（`16:9 (Widescreen)` / `9:16 (Portrait Widescreen)`）与 `megapixels`。因 H3 内部按 32 像素网格就近对齐（正好半格取偶，如 `720 / 32 = 22.5 → 22 → 704`、`1080 / 32 = 33.75 → 34 → 1088`），720p 内部尺寸为 `1280×704`，1080p 内部尺寸为 `1920×1088`，竖屏交换宽高。
+  2. **精确保存缩放**：提交前插件在选定的 `SaveVideo → CreateVideo.images` 链路前插入 ComfyUI 内置 **`ImageScale`** 节点（标题「幕匠成片尺寸」，参数 `upscale_method = "lanczos"`、`crop = "center"`），将画面缩放到精确目标像素（`1280×720` / `1920×1080` 及对应竖屏）。该节点只处理图像，保留原帧率和音轨连接，重复应用不会堆叠节点；若本机 ComfyUI 缺少 `ImageScale`、保存链路无法识别或存在多个保存目标，提交直接报错。
 
 ---
 
-## 三、重点问题剖析：IV2 未开启时长和尺寸字段（M9）
+## 四、分镜批量路由（对应 M7 / M8）
 
-在《既往》第 1 集实测中，画布视频节点选择 `IV2-图生视频` 并设置为 **3 秒、720P**，实际 5 条成片全部输出 **5.17 秒、1952×1088、带音轨**（见 `docs/mujiang/问题日志.md` M9）。根因涉及配置与后端代码两层：
+分镜表的关键帧批量入口与普通批量「生成视频」入口共用同一套逐行解析、费用预估与入队流程（`web/src/mujiang/storyboard/video-defaults.ts`、`web/src/pages/canvas/use-canvas-storyboard.ts`、`web/src/lib/canvas/canvas-generation-config.ts`）：
 
-1. **字段映射缺失（`fields` 未绑定动态 `source`）**
-   - 查看 `IV2-图生视频` 的 73 个字段，仅有 `12.global_prompt` 设置了 `source: "prompt"`；
-   - 虽然 `12.total_frames`、`12.width`、`12.height`、`18.width`、`18.height`、`18.megapixels`、`18.aspect_ratio` 均为 `enabled: true`，但 **`source` 全部为空**，既没有 `videoSeconds`，也没有 `vquality` / `aspectRatio` / `width` / `height`。
-   - 前端 `workflowVideoCapabilityConfig`（`web/src/lib/model-capabilities.ts`）与后端 `resolveWorkflowFieldValue`（`backend/internal/provider/workflow/mapping.go`）只把画布上的 `seconds`、`vquality`、`size` 写入对应 `source` 的字段，因此画布参数被静默忽略。
-2. **Director 节点的实际生效路径不受普通标量覆盖控制**
-   - **时长（5.17s 来源）**：`MiniMaxH3Director` 的实际分段时长读自 `12.timeline_data` JSON 内的 `totalFrames: 124` 与 `segments[0]`（24 fps 下 `124 / 24 = 5.1667s ≈ 5.17s`，对齐 MiniMax `17k+5` 帧网格）。即使单独覆盖 `12.total_frames`（当前默认还残留 `496`），`comfyui_director.go` 的 `applyComfyUIDirectorCanvasInputs` 也只向 `timeline_data` 注入提示词和参考素材，**没有根据 `input.Config.VideoSeconds` 换算帧数并改写 `total_frames` 与 `timeline_data.totalFrames` / `segments`**。
-   - **分辨率（1952×1088 来源）**：一采画布由 `12.width=864`、`12.height=480` 决定，下游接了 `18.MiniMaxH3DirectorRefine`（`mode=latent_upscale`、`megapixels=2`、`aspect_ratio="跟随导演台"`）。按 `comfy-object-info.json` 的节点定义，`MiniMaxH3DirectorRefine.aspect_ratio` 已废弃，二采始终按一采比例与 `megapixels` 计算输出尺寸并按 32 对齐——`864:480` 在 `2.0 MP` 下即放大至约 `1952×1088`。
-   - **音轨**：`MiniMaxH3Director` 的 `audio_vae` 端口已连接节点 `4`（`minimax_h3_audio_vae_fp32.safetensors`），且无 `videoGenerateAudio` 开关映射，故固定生成音轨。
-3. **同类波及范围**
-   - 全部 **7 个 MiniMax H3 Director 工作流**（#5–#11）共用同一套字段结构与后端注入路径，均存在 M9（无时长/尺寸动态映射）与 M11（`7.SaveVideo.filename_prefix` 写死 `video/MiniMaxH3_Director_t2v`）。
-
----
-
-## 四、后端执行与字段映射机制速查
-
-### 4.1 自动绑定与裁剪链路
-
-| 环节 | 位置 | 作用范围 | 行为摘要 |
-| --- | --- | --- | --- |
-| 前端字段补齐 | `web/src/lib/canvas/comfyui-field-bindings.ts` | 所有本机 ComfyUI 工作流 | 自动识别 `prompt`（优先 `MiniMaxH3Director.global_prompt` → `*TextEncode*.prompt`）、关闭 `CreateVideo`/`SaveVideo`/`SaveImage` 及 `timeline_data`/`task_type` 等噪点字段、开启 `seed`/`noise_seed` 随机；非 Director 工作流自动绑定 `LoadImage`，Omni 工作流额外绑定 `VHS_LoadVideo`、`LoadAudio` 并设为可选。 |
-| Qwen 空图槽裁剪 | `web/src/lib/comfyui-reference-slots.ts` | `comfyui-local-image` | 提交前在副本上删除空字符串（`image === ""`）且超出本次参考图数量的 `LoadImage` 及 `TextEncodeQwenImage21.images.image_*` 连线；非空示例文件名不会被裁剪。 |
-| Omni 多模态裁剪 | `backend/internal/app/comfyui_omni.go` | 含 `MiniMaxH3ReferenceToVideo` 的工作流 | 强校验 ≤9 图 / ≤3 视频 / ≤3 音频 / 总数 ≤12 且至少 1 图或 1 视频；删除未使用的空白加载节点及其 `ref_*` 连线；若空槽含非空示例文件或被非 `ref_*` 端口使用则直接报错。 |
-| Director 时间轴注入 | `backend/internal/app/comfyui_director.go` | 含 `MiniMaxH3Director` 的工作流 | 绕过 `LoadImage`/`LoadVideo` 槽位校验；按 `task_type`（`t2v`/`i2v`/`fl2v`/`r2v`/`v2v`/`rv2v`）把上传后的 ComfyUI 文件名与 `prompt` 写入 `global_prompt` 和 `timeline_data` JSON。 |
-| 原生执行与类型还原 | `backend/internal/app/comfyui_local.go` | 所有 `comfyui-local-*` | 通过 `/upload/image` 上传素材，经 `workflow.NodeInfo` 计算覆盖项并在 `applyComfyUILocalNodeOverrides` 按原 JSON 类型还原 `bool`/`number`（避免 `"false"` 变真值），再走 `/prompt` → `/history/:id` → `/view`。 |
-
-### 4.2 支持的画布动态 `source`（`backend/internal/provider/workflow/mapping.go`）
-
-| `source` 语义键 | 画布来源字段 | 转换与约束 |
+| 节点与分镜行状态 | 提交时使用的模型 | 首帧与操作语义 |
 | --- | --- | --- |
-| `prompt` | 节点提示词 | 必填；未绑定时回退 `workflow.PromptFallback` |
-| `aspectRatio` | 画布 `size` | 遇到 `ResolutionSelector.aspect_ratio` 自动匹配完整枚举标签（如 `"16:9 (Widescreen)"`） |
-| `width` / `height` | 画布 `size`（图片）或 `size` + `vquality`（视频） | 自动拆像素宽高；`ImageResize+` 的 `width`/`height`/`multiple_of` 禁止覆盖 |
-| `vquality` / `resolution` | 视频清晰度（`vquality`）或图片尺寸（`size`） | 若字段声明 `options`，不在枚举内则回退工作流默认值 |
-| `videoSeconds` | 视频时长（`seconds`） | 去掉 `s`/`秒` 后按 `options` 或 `min/max/step` 校验 |
-| `referenceImage` / `referenceVideo` / `referenceAudio` / `mask` | 画布上游连线素材 | 按 `imageOrder`（1 基）或 `sourceIndex`（0 基）映射为上传后的 ComfyUI 文件名 |
-| `randomEnabled: true` | 无（服务端生成） | 自动生成随机整数种子（通常用于 `seed` / `noise_seed`） |
+| **节点已显式选定可用视频模型** | 保留显式选择；但若该节点为**已绑定首帧的幕匠 T2V 节点**（`mujiang-comfyui::T2V-文生视频`），按 **`IV2-图生视频`** 提交 | 优先保留节点已有首帧，再取分镜行绑定的首帧；有首帧时走图生视频（`image_to_video`） |
+| **节点未选模型，且有首帧** | 优先取本机启用的 `video_i2v` 默认工作流（**`IV2-图生视频`**） | 保留首帧绑定并走图生视频；若行已绑定首帧槽但尚无可用图片，提示先准备首帧 |
+| **节点未选模型，且无首帧** | 取工作区默认视频模型；若工作区默认本身是 IV2 且无首帧，则改用 **`T2V-文生视频`** | 新建节点走文生视频（`text_to_video`） |
+
+补充约束：
+- **绝不退回文本模型**：工作区默认视频模型为空时不会回退到通用文本模型 `config.model`；解析不到可用视频模型时阻止入队并提示配置。
+- **不污染节点显式选择**：自动解析出的默认模型仅在费用预估、入队预检与任务执行时生效，不写回节点 `metadata.model`；先建视频节点再绑定首帧时，后续预检和执行会自动切到 IV2。
+- **分镜行秒数同步**：分镜行绑定或修改时长时，同步更新未手动改过的视频节点秒数；用户已手动修改过的节点秒数保留不被覆盖。
+
+---
+
+## 五、离线迁移与图片回绑脚本用法
+
+按《幕匠开发规范》第 4 节要求，两类离线运维脚本均具备 **`dry-run` → `apply` → `rollback`** 完整闭环。**严禁直接在正式数据目录试跑**：必须先复制出位于仓库 `.local/` 下的独立离线副本演练并核对报告，在正式数据执行前需整目录备份、记录备份路径与大小，并确认没有出片任务运行。
+
+> **多脚本回滚顺序**：若依次执行了渠道/节点迁移与图片回绑，回滚须按**相反顺序**执行——先回滚图片回绑，再回滚渠道与画布节点迁移。
+
+### 5.1 渠道与画布节点迁移（`scripts/mujiang/migrate-comfyui-nodes.py`）
+
+用于将旧版画布节点的 `workflowProvider="comfyui"` / `comfyUIWorkflowId` 迁移为路线 B 的 `workflowProvider="model"` / `model="mujiang-comfyui::<workflowId>"`（同时把节点 `workflowParameters` 迁入 `providerOptions["mujiang-comfyui"].workflowParameters`），并复用工作区已有密钥机制与配置修订号，自动登记 `mujiang-comfyui` 渠道及启用的 MVP 视频模型。非 MVP 工作流节点与历史快照保持原样。
+
+- **运行环境**：Python 3、Go 与 CGO 工具链。
+- **副本目录约束**：必须放在 `.local/migration-rehearsal-<日期>` 目录下，且数据库及相关文件为独立副本（不能为软链或硬链）。
+- **计划校验**：`--dry-run` 会在副本内生成 `mujiang-comfyui-plan.json` 摘要；`--apply` 时重新校验副本状态与计划一致，若副本在预演后发生变化或修订号冲突则直接停止。
+- **若副本残留旧版回滚文件（`mujiang-comfyui-originals.json`）**：先运行 `--rollback` 撤销旧迁移，再重新预演新版。
+
+```bash
+# 1. 在独立副本中预演，确认扫描画布数、变更节点数与渠道变更数
+python scripts/mujiang/migrate-comfyui-nodes.py .local/migration-rehearsal-YYYYMMDD --dry-run
+
+# 2. 核对预演结果后应用（会校验与 dry-run 计划一致）
+python scripts/mujiang/migrate-comfyui-nodes.py .local/migration-rehearsal-YYYYMMDD --apply
+
+# 3. 如需撤销，按原修订号与原文回滚画布和渠道
+python scripts/mujiang/migrate-comfyui-nodes.py .local/migration-rehearsal-YYYYMMDD --rollback
+```
+
+### 5.2 浏览器缓存图片回绑（`scripts/mujiang/rebind-local-images.py` · 对应 M13）
+
+用于修复仅保存在浏览器 IndexedDB、后端缺少资源记录的画布图片节点（将 `storageKey` / `content` 回绑或登记为后端 `resource:<id>` / `/api/resources/<id>/file`），确保跨浏览器或跨 origin 打开画布时图片完整显示。
+
+- **运行环境**：Python 3、Pillow（`PIL`）、Go 与 CGO 工具链；离线副本需包含完整的 `resources/` 目录与 `open_ai_canvas.db`。
+- **副本目录约束**：`--workspace` 指向 `.local/` 下任意独立子目录（如 `.local/migration-rehearsal-demo`）。脚本默认拒绝 `.local` 本身、正式开发目录 `.local/project-workbench-debug`、桌面默认数据目录（`%LOCALAPPDATA%` 下）及其子目录；仅当显式同时传入 `--production-target` 与 `--workspace` 且两者一致指向登记的正式工作区绝对路径时才放行正式执行。
+- **基本闭环（`dry-run` → 记录 `planId` → `--plan-id` `apply` → `rollback`）**：
+
+```bash
+# 1. 离线副本预演，记录输出 JSON 中的 planId，并逐项核对匹配与 evidence
+python scripts/mujiang/rebind-local-images.py dry-run \
+  --workspace .local/migration-rehearsal-YYYYMMDD
+
+# 2. 使用预演返回的 planId 执行回绑（planId 过期或工作区变化会拒绝）
+python scripts/mujiang/rebind-local-images.py apply \
+  --workspace .local/migration-rehearsal-YYYYMMDD \
+  --plan-id <planId>
+
+# 3. 如需撤销（仅需指定工作区，撤销画布修改及本次新增的资源记录和副本文件）
+python scripts/mujiang/rebind-local-images.py rollback \
+  --workspace .local/migration-rehearsal-YYYYMMDD
+```
+
+- **可选原图追溯来源**（两组来源互斥：`dry-run` 与 `apply` 必须传入完全一致的来源参数）：
+  1. **ComfyUI 历史首帧追溯**（只读 8188 或只读 input 目录，不修改外部文件）：
+     - `--comfy-view`：只读调用本机 8188 `GET /history/<prompt_id>` 定位保存视频的首帧输入，再通过 `GET /view?type=input&filename=...` 取回字节并核对 SHA-256；
+     - `--comfy-input <input目录>`：直接从本机 ComfyUI `input` 目录只读核对。
+  2. **多来源组合恢复**（可单用或组合，按以下顺序逐节点匹配，已匹配节点跳过后续来源）：
+     - `--asset-library`：按节点标题匹配个人资产库，核对归属、状态、字节数、MIME、宽高与摘要，成功时复用已有资源 ID；
+     - `--source-dir <原图目录>`：递归匹配同名原图（支持带或不带扩展名），唯一匹配且元数据一致时计算 SHA-256 并复用或登记资源；
+     - `--idb-snapshot <快照目录>`：从位于 `.local/` 下且与演练工作区隔离的离线浏览器快照读取 `http_localhost_13000.indexeddb.leveldb` / `.blob`（`infinite-canvas/image_files` 中按完整 `storageKey` 精确读取 Blob 并核验文件头、字节数、尺寸和 SHA-256）。
+
+---
+
+## 六、非 MVP / 历史工作流参考
+
+原工作区中其余 9 个工作流（4 个 Qwen Image 2.1 生图/编图工作流，以及 5 个其他 H3 Director 变体工作流）当前**不在**路线 B `mujiang-comfyui` MVP 白名单内；迁移脚本会原样保留引用这些工作流的旧画布节点，待后续按需分批接入插件：
+
+| 类别 | `workflowId` | 原用途槽 | 现状说明 |
+| --- | --- | --- | --- |
+| 图片（Qwen 2.1） | `Qwen2.1文生图_图生视频高清工作流合集`、`qwen-image-2.1-official-t2i` | `image_t2i` | 非 MVP，暂不出现在 `mujiang-comfyui` 视频插件目录中 |
+| 图片（Qwen 2.1） | `Qwen2.1-图生图_编辑图`、`qwen-image-2.1-official-edit` | `image_ref` / `image_edit` | 同上；其中旧版 6 槽编图含历史示例文件名，待后续图片插件化时清理 |
+| 视频（H3 Director） | `dragon-inn-shot01-i2v-no-realism` | `video_i2v` | 特定题材无人物写实 LoRA 试验版，非 MVP |
+| 视频（H3 Director） | `FL2V-首尾帧生视频` | `video_fl2v` | 首尾帧变体，非 MVP |
+| 视频（H3 Director） | `R2V-参考主体生视频` | `video_r2v` | 旧 Director 参考版（`video_r2v` 已由 `fasth3-omni-r2v-8step` 承接） |
+| 视频（H3 Director） | `V2V-视频转视频`、`RV2V-参考视频改视频` | `video_v2v` / `video_rv2v` | 视频转视频 / 参考改视频变体，非 MVP |

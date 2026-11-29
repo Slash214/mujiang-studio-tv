@@ -1,3 +1,42 @@
+<!-- MUJIANG: 幕匠说明开始 -->
+## 幕匠说明
+
+> **非官方修改版声明**：本仓库（`Slash214/mujiang-studio-tv`）是 [BeefTV](https://github.com/glanderness/BeefTV) 的非官方修改版，不是官方发行版，品牌为「幕匠 Studio TV」，不代表也不暗示 BeefTV 官方背书。本仓库保留上游 [LICENSE](LICENSE)、[NOTICE](NOTICE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，遵守 **BeefTV Source Available License 1.0**（允许自用、私下修改、商用个人作品及免费公开源码；未经上游书面授权禁止售卖软件/安装包、收费部署定制或向他人提供在线服务）。所有对上游文件的改动均登记在 [docs/mujiang/CHANGES.md](docs/mujiang/CHANGES.md)。
+
+### 本机启动
+
+在 Windows 源码环境下运行启动脚本（需准备 Git、Go 1.26+、CGO GCC、Bun、Node.js 24 及本机 ComfyUI）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local.ps1
+```
+
+- 前端工作台：`http://localhost:13000`
+- 本地后端：`http://127.0.0.1:18080`
+- 本机 ComfyUI：`http://127.0.0.1:8188`
+- 开发数据目录：`.local/project-workbench-debug/`（桌面版默认数据目录位于 `%LOCALAPPDATA%` 下，开发调试不混用）
+
+### 幕匠新增与路线 B 能力
+
+- **ComfyUI 协议插件（`mujiang-comfyui`）**：源码工作台启动自动登记本地免密插件，保存启用的 ComfyUI 工作流后由宿主自动幂等登记 `mujiang-comfyui` 渠道；MVP 接入 `IV2-图生视频`（`video_i2v`）、`T2V-文生视频`（`video_t2v`）、`fasth3-omni-r2v-8step`（`video_r2v`），画布模型名统一为 `mujiang-comfyui::<workflowId>`。
+- **M9 时长档位与精确成片尺寸**：24fps、`17k+5` 帧网格（`124–362` 帧，即 `5.17–15.08` 秒，向上取档）；720p 输出精确 `1280×720`（内部 `1280×704` 后经 `ImageScale` Lanczos 缩放裁切），1080p 输出精确 `1920×1080`，竖屏交换宽高；档位清单由 `GET /api/plugins/mujiang-comfyui/files/presets.json` 提供。
+- **分镜批量路由**：分镜表批量生成视频时按首帧自动路由（有首帧走 IV2，无首帧走默认视频模型或 T2V），不回退文本模型。
+- **离线迁移、图片回绑与冒烟验收**：提供 `scripts/mujiang/migrate-comfyui-nodes.py`、`scripts/mujiang/rebind-local-images.py`（均支持 `dry-run` → `apply` → `rollback`，先在 `.local/` 副本演练）及《既往》冒烟脚本 `scripts/mujiang/smoke-jiwang.mjs`（默认 `--profile route-b`）。
+
+### 幕匠文档入口
+
+- [ComfyUI 工作流与路线 B 说明](docs/mujiang/ComfyUI工作流.md)
+- [《既往》冒烟脚本说明](docs/mujiang/冒烟脚本.md)
+- [幕匠开发规范](docs/mujiang/开发规范.md)
+- [改动登记（CHANGES）](docs/mujiang/CHANGES.md)
+- [问题日志](docs/mujiang/问题日志.md)
+- [M6～M9 修复设计](docs/mujiang/设计-M6-M9.md)
+
+> 说明：按 [开发规范第 9 节](docs/mujiang/开发规范.md#9-上游规范在我们这里的适用调整)，本仓库仅维护中文 `README.md` 顶部的「幕匠说明」段，以下正文与 `README.en.md` 均跟随上游保持不动。
+
+---
+<!-- MUJIANG: 幕匠说明结束 -->
+
 [简体中文](README.md) | [English](README.en.md)
 
 # 幕匠 Studio TV
