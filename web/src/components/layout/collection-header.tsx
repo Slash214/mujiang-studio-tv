@@ -13,12 +13,13 @@ export type CollectionHeaderProps<Value extends string> = {
     actions?: ReactNode;
     createItems?: MenuProps["items"];
     primaryAction?: ReactNode;
+} & ({
     tabs: Array<{ value: Value; label: string; count?: number }>;
     value: Value;
     onChange: (value: Value) => void;
     navigationLabel: string;
     trailing?: ReactNode;
-};
+} | { tabs?: never; value?: never; onChange?: never; navigationLabel?: never; trailing?: never });
 
 export function CollectionHeader<Value extends string>({ title, className, search, actions, createItems, primaryAction, tabs, value, onChange, navigationLabel, trailing }: CollectionHeaderProps<Value>) {
     return (
@@ -36,7 +37,7 @@ export function CollectionHeader<Value extends string>({ title, className, searc
                     </div>
                 </div>
             } />
-            <div className="assets-kind-row">
+            {tabs && <div className="assets-kind-row">
                 <nav className="assets-kind-tabs" aria-label={navigationLabel}>
                     {tabs.map((tab) => (
                         <button key={tab.value} type="button" className={cn("assets-kind-tab", value === tab.value && "is-active")}
@@ -47,7 +48,7 @@ export function CollectionHeader<Value extends string>({ title, className, searc
                     ))}
                 </nav>
                 {trailing ? <div className="assets-kind-actions">{trailing}</div> : null}
-            </div>
+            </div>}
         </div>
     );
 }

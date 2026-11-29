@@ -1,6 +1,6 @@
 import { App, Alert, Button, Dropdown, Skeleton, Tooltip } from "antd";
 import { useCallback, useEffect, useState } from "react";
-import { WorkspacePage } from "@/components/layout/workspace-page";
+import { PaginationBar, WorkspacePage } from "@/components/layout/workspace-page";
 import { CollectionHeader } from "@/components/layout/collection-header";
 import { addSkill, deleteSkill, forkSkill, getSkill, likeSkill, listSkills, removeSkill, syncSkill, unlikeSkill, type Skill } from "@/services/api/skills";
 import { getAssistantSettings, isAssistantSettingsUnavailableError, updateAssistantSettings } from "@/services/api/assistant-settings";
@@ -13,13 +13,12 @@ import { Switch } from "@/components/ui/base/switch";
 import { fallbackSkillCategories, skillOrigin } from "./skill-catalog";
 import "./skills.css";
 
-const SKILL_PAGE_SIZE = 20;
-
 export default function LocalSkillsPage() {
     const { message, modal } = App.useApp();
     const [local, setLocal] = useState<Skill[]>([]);
     const [query, setQuery] = useState("");
     const [page, setPage] = useState(1);
+    const [pageSize, setPageSize] = useState(20);
     const [total, setTotal] = useState(0);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -72,15 +71,15 @@ export default function LocalSkillsPage() {
         const timer = setTimeout(() => {
             const clampPage = (nextTotal: number) => {
                 setTotal(nextTotal);
-                const maxPage = Math.max(1, Math.ceil(nextTotal / SKILL_PAGE_SIZE));
+                const maxPage = Math.max(1, Math.ceil(nextTotal / pageSize));
                 if (page > maxPage) { setPage(maxPage); return false; }
                 return true;
             };
-            const work = listSkills({ scope: "mine", page, pageSize: SKILL_PAGE_SIZE, search: query }).then(value => { if (!stale && clampPage(value.totalCount)) setLocal(value.skills); });
+            const work = listSkills({ scope: "mine", page, pageSize, search: query }).then(value => { if (!stale && clampPage(value.totalCount)) setLocal(value.skills); });
             void work.catch(e => { if (!stale) setError(e.message || "暂时无法读取技能"); }).finally(() => { if (!stale) setLoading(false); });
         }, 200);
         return () => { stale = true; clearTimeout(timer); };
-    }, [page, query, revision]);
+    }, [page, pageSize, query, revision]);
     const action = async (work: () => Promise<unknown>, done?: string, failure = "操作未完成", nextStep = "请保留当前内容，稍后重试。") => {
         setBusy(true);
         try { await work(); if (done) { message.success(done); reload(); } } catch (e) { message.error(skillFailureMessage(e, failure, nextStep)); } finally { setBusy(false); }
@@ -114,19 +113,11 @@ export default function LocalSkillsPage() {
             </Tooltip>
         </div>
     );
-    const headerProps = {
-        title: "技能",
-        navigationLabel: "技能分类",
-        tabs: [{ value: "mine", label: "我的技能" }],
-        value: "mine",
-        onChange: () => {},
-        trailing: scriptAutoRunControl,
-    };
     return <WorkspacePage className="local-skills-page collection-page" scroll={false}>
             <CollectionHeader
-                {...headerProps}
+                title="技能"
                 search={{ value: query, placeholder: "搜索技能", onChange: (value) => { setQuery(value); setPage(1); } }}
-                actions={<button type="button" className="assets-header-compact-button" aria-label="刷新技能" title="刷新技能" disabled={loading} aria-busy={loading} onClick={reload}><RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} /></button>}
+                actions={<>{scriptAutoRunControl}<button type="button" className="assets-header-compact-button" aria-label="刷新技能" title="刷新技能" disabled={loading} aria-busy={loading} onClick={reload}><RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} /></button></>}
                 createItems={[
                     { key: "create", label: "创建技能", onClick: () => openEditor() },
                     { key: "import", label: "导入文件", onClick: () => setInstallOpen(true) },
@@ -155,7 +146,13 @@ export default function LocalSkillsPage() {
                 {total === 0 ? <p className="local-skills-empty">没有找到技能。可以创建技能或导入自己的 SKILL.md。</p> : null}
             </>}
             </div>
-            {!loading && !error && (total > SKILL_PAGE_SIZE || page > 1) ? <nav className="local-skills-pagination" aria-label="技能分页"><Button disabled={page <= 1} onClick={() => setPage(n => n - 1)}>上一页</Button><span>第 {page} / {Math.max(1, Math.ceil(total / SKILL_PAGE_SIZE))} 页 · 共 {total} 项</span><Button disabled={page * SKILL_PAGE_SIZE >= total} onClick={() => setPage(n => n + 1)}>下一页</Button></nav> : null}
+            {!loading && !error && <PaginationBar
+                current={page}
+                pageSize={pageSize}
+                total={total}
+                alwaysShow={total > 20}
+                onChange={(nextPage, nextSize) => { setPage(nextPage); setPageSize(nextSize); }}
+            />}
         <SkillDetailModal
             skill={detail}
             loading={false}
