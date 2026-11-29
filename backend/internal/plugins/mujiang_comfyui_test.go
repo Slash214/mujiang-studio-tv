@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -109,8 +110,36 @@ func TestMujiangStartupUpgradesOnlyMissingCapabilities(t *testing.T) {
 		}
 		upgraded := profiles[0].(map[string]any)
 		duration := upgraded["capabilityConfig"].(map[string]any)["video"].(map[string]any)["duration"].(map[string]any)
-		if upgraded["displayName"] != "my title" || duration["continuous"] != true || duration["max"] != 362.0/24 {
+		if upgraded["displayName"] != "my title" || duration["continuous"] != true || duration["max"] != 16.0 || duration["fractionalMin"] != 124.0/24 {
 			t.Fatal("missing duration capability")
 		}
+	}
+}
+
+func TestMujiangLegacyDurationMigration(t *testing.T) {
+	for _, tc := range []struct {
+		name, duration string
+		migrate        bool
+	}{
+		{"previous builtin range", `{"selection":"range","min":1,"max":15,"step":1,"default":6}`, true},
+		{"custom default", `{"selection":"range","min":1,"max":15,"step":1,"default":7}`, false},
+		{"custom fractional max", `{"selection":"range","continuous":true,"min":5.166666666666667,"max":20,"step":0.041666666666666664,"default":8}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var old map[string]any
+			if err := json.Unmarshal([]byte(tc.duration), &old); err != nil {
+				t.Fatal(err)
+			}
+			video := map[string]any{"duration": old, "defaultResolution": "custom"}
+			current := map[string]any{"continuous": true}
+			changed := upgradeMujiangDuration(map[string]any{"video": video}, current)
+			want := old
+			if tc.migrate {
+				want = current
+			}
+			if changed != tc.migrate || !reflect.DeepEqual(video["duration"], want) || video["defaultResolution"] != "custom" {
+				t.Fatalf("changed=%t, video=%v", changed, video)
+			}
+		})
 	}
 }

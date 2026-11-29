@@ -132,22 +132,6 @@ func (s *ProviderConfig) ReadRedactedModelConfig() ([]byte, error) {
 	return json.Marshal(value)
 }
 
-// ReadRedactedStoredModelConfig returns the saved fields and their CAS revision
-// for offline migration. A backup-only snapshot needs repair before migration.
-func (s *ProviderConfig) ReadRedactedStoredModelConfig() (map[string]any, int64, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	document, health, _, err := s.readDocumentWithBackup()
-	if err != nil {
-		return nil, 0, err
-	}
-	if health == ConfigHealthRecovered {
-		return nil, 0, wrapCorruptConfigError("请先恢复模型配置主文件再迁移", nil)
-	}
-	redactSecrets(document.Config)
-	return document.Config, document.Revision, nil
-}
-
 func (s *ProviderConfig) SaveLocalModelConfig(body []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -193,7 +177,7 @@ func (s *ProviderConfig) saveLocalModelConfig(body []byte, existingDocument Prov
 			return existingDocument.Revision, err
 		}
 	}
-	provisionMujiangComfyUIChannel(incoming, existingDocument.Config)
+	provisionMujiangComfyUIChannel(incoming, existingDocument.Config) // MUJIANG: refresh bundled channel
 	revision := existingDocument.Revision
 	if !reflect.DeepEqual(incoming, existingDocument.Config) {
 		revision++

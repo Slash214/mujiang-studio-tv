@@ -104,7 +104,7 @@ test("Director applies legacy fractional seconds, active segment, sizing and aud
     1:{class_type:"MiniMaxH3Director", inputs}, 2:{class_type:"MiniMaxH3DirectorRefine", inputs:{megapixels:2}},
     3:{class_type:"CreateVideo", inputs:{images:["1",0],audio:["5",0]}}, 4:{class_type:"SaveVideo",inputs:{video:["3",0]}},
   }});
-  for (const [seconds,frames] of [[3,124], [5.8,141], [6,158], [100,362]]) {
+  for (const [seconds,frames] of [[3,124], [5.8,141], [6,158], [15.0833,362]]) {
     const {result, graph} = await send({duration:5, extra:{videoSeconds:String(seconds)}, aspectRatio:"9:16",resolution:"720p"});
     assert.equal(result.status, "pending", result.message);
     const timeline = JSON.parse(graph[1].inputs.timeline_data);
@@ -120,6 +120,7 @@ test("Director applies legacy fractional seconds, active segment, sizing and aud
   for (const request of [{providerOptions:{"mujiang-comfyui":{frames:125}}}, {resolution:"4k"}]) {
     assert.equal((await send(request)).result.status,"failed");
   }
+  assert.match((await send({extra:{videoSeconds:"15.5"}})).result.message, /最大档位.*362/);
   original.batchWorkspaces.t2v.segments.push({});
   inputs.timeline_data=JSON.stringify(original);
   const {result,graph}=await send({duration:6});
