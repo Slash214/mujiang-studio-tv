@@ -1,4 +1,4 @@
-import { defaultWorkflowIdForSlot, pluginModelId, readComfyUISettings, resolveVideoUsageSlot, workflowIdFromPluginModel, isPluginModelId } from "@/mujiang/comfyui/contract";
+import { defaultWorkflowIdForSlot, pluginModelId, readComfyUISettings, resolveVideoUsageSlot, workflowIdFromPluginModel, isPluginModelId, type VideoSlotSignals } from "@/mujiang/comfyui/contract";
 import { syncBoundStoryboardTargetsForRows } from "@/lib/canvas/canvas-storyboard-materializer";
 import type { AiConfig } from "@/stores/use-config-store";
 import type { CanvasNodeData, CanvasNodeMetadata, StoryboardRow } from "@/types/canvas";
@@ -35,21 +35,20 @@ export function storyboardGenerationModel(config: AiConfig, node: CanvasNodeData
     return resolveStoryboardVideoModel(config, node) || explicit;
 }
 
-export type ComfyUIVideoSignals = {
-    referenceImageCount?: number;
-    referenceVideoCount?: number;
-    videoEditOperation?: string;
-};
-
 /**
  * 视频节点没选工作流时，下拉框默认显示的本机 ComfyUI 视频工作流。
  * 按上游连线推断用途槽位（连了首帧 → 图生视频），再取该槽位的默认工作流，编码成 mujiang-comfyui::<workflowId>。
  * ComfyUI 未启用、没有地址、或该槽没有工作流时返回空串。
  */
-export function defaultComfyUIVideoOption(config: AiConfig, signals: ComfyUIVideoSignals): string {
+export function defaultComfyUIVideoOption(config: AiConfig, signals: VideoSlotSignals): string {
     const settings = readComfyUISettings(config);
     if (!settings.enabled || !settings.baseUrl.trim()) return "";
-    const slot = resolveVideoUsageSlot(signals);
+    const referenceId = defaultWorkflowIdForSlot(settings, "video_r2v");
+    const fields = settings.workflows.find((item) => item.workflowId === referenceId)?.fields;
+    const supports = (source: string) => fields?.some((field) => field.source === source && field.enabled !== false);
+    const slot = resolveVideoUsageSlot({ ...signals, r2vSupports: signals.r2vSupports ?? {
+        video: supports("referenceVideo"), audio: supports("referenceAudio"),
+    } });
     const workflowId = defaultWorkflowIdForSlot(settings, slot);
     return pluginModelId(workflowId);
 }

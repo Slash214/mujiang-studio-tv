@@ -32,15 +32,8 @@ function capabilityConfigFor(workflow: ComfyWorkflow): ModelCapabilityConfig {
         ...config,
         video: {
             ...config.video,
-            duration: {
-                selection: "range", continuous: true,
-                min: presets.durations[0].seconds, max: presets.durations[presets.durations.length - 1].seconds,
-                default: 8, step: 1 / presets.fps,
-            },
-            ratios: ["16:9", "9:16"],
-            defaultRatio: "16:9",
-            resolutions: presets.resolutions.map(({ id }) => id),
-            defaultResolution: "720p",
+            ...presets.videoCapability,
+            duration: { ...presets.videoCapability.duration, selection: "range" },
             references: {
                 ...config.video.references,
                 maxImages: enabledSourceCount(workflow, "referenceImage"),
