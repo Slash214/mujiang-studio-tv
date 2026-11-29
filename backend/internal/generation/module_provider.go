@@ -156,12 +156,16 @@ func ListModuleProviderModels(ctx context.Context, provider protocol.ModuleProvi
 func moduleHostCall(provider protocol.ModuleProvider, method string, args map[string]any) (pluginhost.Call, error) {
 	// MUJIANG: Polling only needs the upstream task ID, even after a workflow is removed.
 	if provider.WorkspaceOptions != nil && method != "query" {
+		config, ok := args["config"].(map[string]any)
+		if !ok || config == nil {
+			return pluginhost.Call{}, RequestPreparationError{Cause: errors.New("插件调用缺少有效配置")}
+		}
 		request, _ := args["request"].(protocol.GenerationRequest)
 		options, err := provider.WorkspaceOptions(method, request.Model)
 		if err != nil {
 			return pluginhost.Call{}, RequestPreparationError{Cause: err}
 		}
-		args["config"].(map[string]any)["workflows"] = options
+		config["workflows"] = options
 	}
 	if !filepath.IsAbs(provider.Module) {
 		return pluginhost.Call{}, fmt.Errorf("插件 %s 的生成接口没有安装目录", provider.Plugin)

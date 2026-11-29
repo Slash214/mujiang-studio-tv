@@ -3,6 +3,8 @@ package workspace
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 )
 
 // Audio support is the catalog capability intersected with the saved export graph.
@@ -22,8 +24,8 @@ func mujiangWorkflowHasAudio(raw any) bool {
 		return mujiangEditorAudio(graph, nodes)
 	}
 	direct := false
-	for _, raw := range graph {
-		save, _ := raw.(map[string]any)
+	for _, id := range slices.Sorted(maps.Keys(graph)) {
+		save, _ := graph[id].(map[string]any)
 		if save["class_type"] != "SaveVideo" {
 			continue
 		}
