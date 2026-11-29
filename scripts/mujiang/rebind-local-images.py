@@ -24,6 +24,8 @@ from PIL import Image
 
 REPO = Path(__file__).absolute().parents[2]
 ROOT = REPO / ".local" / "migration-rehearsal-images-fix"
+REGISTERED_PRODUCTION = Path("D:/github/BeefTV/.local/project-workbench-debug")
+production_target = None
 DB = ROOT / "open_ai_canvas.db"
 JOURNAL = ROOT / "image-binding-rollback.json"
 ID = re.compile(r"[\w-]{1,128}", re.ASCII)
@@ -77,8 +79,13 @@ def inspect_image(path, *, base=None):
         return digest, info
 
 
+def inventory_command(*operation):
+    target = ["--production-target", str(production_target)] if production_target else [str(ROOT.relative_to(REPO / ".local"))]
+    return ["go", "run", "./cmd/mujiang-image-inventory", *target, *operation]
+
+
 def inventory():
-    result = subprocess.run(["go", "run", "./cmd/mujiang-image-inventory", str(ROOT.relative_to(REPO / ".local"))], cwd=REPO / "backend",
+    result = subprocess.run(inventory_command(), cwd=REPO / "backend",
                             check=True, stdout=subprocess.PIPE)
     records = defaultdict(list)
     for row in json.loads(result.stdout):
@@ -444,7 +451,7 @@ def cleanup_imports(db, receipt, *, remove):
 
 def repo_commit(db, version, receipt, undo):
     db.rollback()  # Discard the canvas preview before handing off the writer lock.
-    command = ["go", "run", "./cmd/mujiang-image-inventory", str(ROOT.relative_to(REPO / ".local")), "mutate"]
+    command = inventory_command("mutate")
     with subprocess.Popen(command, cwd=REPO / "backend", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True, encoding="utf-8") as process:
         if process.stdout.readline().strip() != "locked":
@@ -549,6 +556,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("dry-run", "apply", "rollback"))
     parser.add_argument("--workspace", type=Path, default=ROOT)
+    parser.add_argument("--production-target", type=Path, help="explicitly allow only the registered production workspace")
     parser.add_argument("--plan-id")
     upstream = parser.add_mutually_exclusive_group()
     upstream.add_argument("--comfy-input", type=Path, help="read-only ComfyUI input directory for task history matching")
@@ -562,10 +570,14 @@ if __name__ == "__main__":
     ROOT = args.workspace.absolute()
     local = REPO / ".local"
     rule = "请选择仓库 .local 下的工作区子目录；不能使用 .local 本身、正式目录 .local/project-workbench-debug、默认数据目录及其子目录"
-    if not ROOT.is_relative_to(local) or ROOT == local or ".." in ROOT.parts or ROOT.is_relative_to(local / "project-workbench-debug"):
+    production_target = args.production_target
+    if production_target is not None:
+        if not production_target.is_absolute() or production_target != REGISTERED_PRODUCTION or ROOT != production_target:
+            parser.error("--production-target 和 --workspace 必须同时指向登记的正式工作区绝对路径")
+    elif not ROOT.is_relative_to(local) or ROOT == local or ".." in ROOT.parts or ROOT.is_relative_to(local / "project-workbench-debug"):
         parser.error(rule)
     # Check the desktop runtime's actual default location before creating even the operation lock.
-    check = subprocess.run(["go", "run", "./cmd/mujiang-image-inventory", str(ROOT.relative_to(local)), "validate"], cwd=REPO / "backend")
+    check = subprocess.run(inventory_command("validate"), cwd=REPO / "backend")
     if check.returncode:
         parser.exit(check.returncode)
     DB, JOURNAL = ROOT / "open_ai_canvas.db", ROOT / "image-binding-rollback.json"
