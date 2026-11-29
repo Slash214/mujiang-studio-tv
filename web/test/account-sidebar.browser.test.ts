@@ -32,10 +32,6 @@ let catalogReads = 0;
 let failCatalogReads = 0;
 let blockNextConnectionPoll = false;
 let connectionPollGate = createGate();
-let blockCuratedRemote = false;
-let curatedGate = createGate();
-let failCuratedRemote = false;
-let failNpmSearch = false;
 let balanceCny = "28.50";
 let checkoutCalls: Array<Record<string, unknown>> = [];
 let reconcileStatus = "pending";
@@ -65,11 +61,6 @@ beforeEach(() => {
     blockNextConnectionPoll = false;
     connectionPollGate.release();
     connectionPollGate = createGate();
-    blockCuratedRemote = false;
-    curatedGate.release();
-    curatedGate = createGate();
-    failCuratedRemote = false;
-    failNpmSearch = false;
     balanceCny = "28.50";
     checkoutCalls = [];
     reconcileStatus = "pending";
@@ -241,27 +232,6 @@ beforeAll(async () => {
                 }
                 return ok({ saved: true, revision: 2 });
             }
-            if (path === "/api/plugins/market/curated") {
-                if (url.searchParams.get("cached") === "1") {
-                    return ok({ items: [] });
-                }
-                if (blockCuratedRemote) {
-                    blockCuratedRemote = false;
-                    await curatedGate.enter();
-                }
-                if (failCuratedRemote) {
-                    return Response.json({ code: 502, msg: "测试推荐源暂不可用" }, { status: 502 });
-                }
-                return ok({
-                    items: [{ id: "demo-curated", packageName: "demo-curated", name: "精选演示插件", description: "用于验证冷启动加载态", version: "0.1.0", recommended: true }],
-                });
-            }
-            if (path === "/api/plugins/market/search") {
-                if (failNpmSearch) {
-                    return Response.json({ code: 502, msg: "社区搜索暂不可用" }, { status: 502 });
-                }
-                return ok({ items: [] });
-            }
             if (path === "/api/workspace/network-proxy") {
                 if (req.method === "PUT") {
                     const body = (await req.json()) as { mode?: string };
@@ -304,7 +274,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
     connectionPollGate.release();
-    curatedGate.release();
     topUpInfoGate.release();
     server?.stop(true);
     await browser?.close();
@@ -602,41 +571,6 @@ test("sidebar utility icons show the shared tooltip above the control", async ()
     }
 }, 30000);
 
-test("plugin market keeps loading on empty cache, clears curated error after recovery, and isolates npm search errors", async () => {
-    blockCuratedRemote = true;
-    const page = await browser.newPage({ viewport: { width: 960, height: 760 } });
-    try {
-        await page.goto(new URL("/market", server.url).toString());
-        await curatedGate.entered;
-        await page.getByText("正在读取插件…").waitFor();
-        expect(await page.locator(".plugin-market").innerText()).not.toContain("暂无推荐插件");
-
-        curatedGate.release();
-        await page.getByText("精选演示插件").waitFor();
-
-        failCuratedRemote = true;
-        await page.getByRole("combobox", { name: "安装下载源" }).click();
-        await page.locator(".ant-select-item-option-content").filter({ hasText: /npmjs\.org/ }).click();
-        await page.getByRole("alert").filter({ hasText: "测试推荐源暂不可用" }).waitFor();
-
-        failCuratedRemote = false;
-        await page.getByRole("combobox", { name: "安装下载源" }).click();
-        await page.locator(".ant-select-item-option-content").filter({ hasText: /npmmirror/ }).click();
-        await page.waitForFunction(() => !document.querySelector('[role="alert"]'));
-        expect(await page.locator(".plugin-market").innerText()).toContain("精选演示插件");
-
-        failNpmSearch = true;
-        await page.getByTestId("market-tab-npm").click();
-        await page.getByTestId("market-npm-search-button").click();
-        await page.getByRole("alert").filter({ hasText: "社区搜索暂不可用" }).waitFor();
-
-        await page.getByTestId("market-tab-curated").click();
-        await page.waitForFunction(() => !document.querySelector('[role="alert"]'));
-        expect(await page.locator(".plugin-market").innerText()).toContain("精选演示插件");
-    } finally {
-        await page.close();
-    }
-}, 30000);
 
 test("account balance pane shows live balance, switches CNY/USD methods cleanly, and updates balance after checkout reconciliation", async () => {
     connectionState = "connected";

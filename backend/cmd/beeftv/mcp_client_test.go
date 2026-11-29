@@ -58,8 +58,6 @@ func TestMCPClientLoop(t *testing.T) {
 	excluded := map[string]bool{
 		"canvas.document.patch":       true,
 		"conversation.message.attach": true,
-		"skill.publish.prepare":       true,
-		"skill.publish.status":        true,
 		"skill.script.run":            true,
 	}
 	var expected []operations.Descriptor

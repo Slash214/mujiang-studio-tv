@@ -5,7 +5,6 @@ import { ChevronRight, FlaskConical, Search, Settings2 } from "lucide-react";
 
 import { ModelEditorModal } from "@/components/model-editor-modal";
 import { ModelProtocolBrowser } from "@/components/model-protocol-browser";
-import { builtinPresetForProtocol } from "@/lib/builtin-service-presets";
 import { testChannelModelConnection } from "@/lib/model-connection-test";
 import { ModelCapabilityEditor } from "@/components/model-capability-editor";
 import { type ModelCapabilityChoice } from "@/components/model-protocol-picker";
@@ -296,7 +295,7 @@ export function ChannelModelSettings({
                                     }}
                                 />
                             </section>
-                            {channel.scope !== "system" && activeCapability !== "text" && activeProtocol !== "full-video" && !builtinPresetForProtocol(activeProtocol)?.declaresReferenceMediaTransport && <ReferenceMediaTransportFields value={activeModelProfile?.referenceMediaTransport} onChange={(referenceMediaTransport) => updateProfile(activeModel, { referenceMediaTransport })} />}
+                            {channel.scope !== "system" && activeCapability !== "text" && activeProtocol !== "full-video" && <ReferenceMediaTransportFields value={activeModelProfile?.referenceMediaTransport} onChange={(referenceMediaTransport) => updateProfile(activeModel, { referenceMediaTransport })} />}
                             <section className="space-y-2">
                                 {activeProtocol && !interfaceOpen ? (
                                     <div className="flex min-w-0 items-center justify-between gap-3">

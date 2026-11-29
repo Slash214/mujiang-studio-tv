@@ -1,3 +1,4 @@
+import { PLUGIN_INSTALL_REQUEST_EVENT } from "@/lib/plugins/plugin-host-runtime";
 import { CollectionHeader } from "@/components/layout/collection-header";
 import { WorkspacePage } from "@/components/layout/workspace-page";
 import { App, Button, Modal, Select, Typography } from "antd";
@@ -14,16 +15,13 @@ import { listRegisteredPlugins } from "@/lib/plugins/plugin-registry";
 import "@/lib/plugins/builtin";
 import { isOfficialApplicationPluginId } from "@/lib/plugins/official-applications";
 import { deactivateClientPlugin, syncActiveClientPlugins } from "@/lib/plugins/plugin-client-loader";
-import { PLUGIN_INSTALL_REQUEST_EVENT } from "@/lib/plugins/plugin-host-runtime";
 import type { PluginInstallConfirmRequest, PluginManifest, PluginManifestV2, RegisteredPlugin } from "@/lib/plugins/plugin-types";
 import { usePluginSlot } from "@/lib/plugins/slot-registry";
 import {
-    fetchPluginUpdates,
     installPluginPackage,
     uninstallPlugin,
     updatePluginPackage,
     type BackendPlugin,
-    type PluginUpdateCheck,
 } from "@/services/api/plugins";
 import { setPluginActivation, syncPluginsFromBackend } from "@/services/plugin-sync";
 import { usePluginStore } from "@/stores/use-plugin-store";
@@ -33,9 +31,8 @@ import { workspaceCapabilities } from "@/services/workspace-mode";
 
 import { PLUGIN_PERMISSION_LABELS, PLUGIN_ORIGIN_LABELS, pluginOrigin } from "./plugin-documentation";
 import { PluginDetailsModal } from "./plugin-documentation-modals";
-import { isLocalFolderSource, PluginInstallConfirmModal, pluginUpdateRequest } from "./plugin-install-confirm-modal";
+import { isLocalFolderSource, PluginInstallConfirmModal } from "./plugin-install-confirm-modal";
 import { PluginFieldsConfigForm } from "./plugin-fields-config-form";
-import { PluginUpdateButton } from "./plugin-update-button";
 import "./plugins.css";
 
 const categoryLabels: Record<string, string> = {
@@ -83,7 +80,6 @@ export default function PluginsPage() {
     const [installPendingRequest, setInstallPendingRequest] = useState<PluginInstallConfirmRequest | null>(null);
     const [installing, setInstalling] = useState(false);
     const [updatingPluginId, setUpdatingPluginId] = useState<string | null>(null);
-    const [updateCheck, setUpdateCheck] = useState<PluginUpdateCheck>();
     const [search, setSearch] = useState("");
     const [categoryFilter, setCategoryFilter] = useState("all");
     const [statusFilter, setStatusFilter] = useState<"all" | "enabled" | "disabled">("all");
@@ -94,16 +90,16 @@ export default function PluginsPage() {
         syncActiveClientPlugins();
     }, [builtinPlugins, ensurePlugin]);
 
+
     useEffect(() => {
-        const handleRequest = (event: Event) => {
-            const custom = event as CustomEvent<PluginInstallConfirmRequest>;
-            if (custom.detail) {
-                setInstallPendingRequest(custom.detail);
-                setInstallModalOpen(true);
-            }
+        const openLocalInstall = (event: Event) => {
+            const request = (event as CustomEvent<PluginInstallConfirmRequest>).detail;
+            if (!isLocalFolderSource(request?.source)) return;
+            setInstallPendingRequest(request);
+            setInstallModalOpen(true);
         };
-        window.addEventListener(PLUGIN_INSTALL_REQUEST_EVENT, handleRequest);
-        return () => window.removeEventListener(PLUGIN_INSTALL_REQUEST_EVENT, handleRequest);
+        window.addEventListener(PLUGIN_INSTALL_REQUEST_EVENT, openLocalInstall);
+        return () => window.removeEventListener(PLUGIN_INSTALL_REQUEST_EVENT, openLocalInstall);
     }, []);
 
     const reloadBackendPlugins = async () => {
@@ -119,8 +115,6 @@ export default function PluginsPage() {
         } finally {
             setBackendPluginsLoading(false);
         }
-        // 查新版本要问 npm，慢且可能失败；失败时按钮照旧显示「更新」。
-        fetchPluginUpdates().then(setUpdateCheck, () => setUpdateCheck(undefined));
     };
 
     useEffect(() => {
@@ -236,8 +230,8 @@ export default function PluginsPage() {
         try {
             const installed = await installPluginPackage({ source: request.source, registry: request.registry });
             deactivateClientPlugin(installed.manifest.id);
-            setInstallModalOpen(false);
             setInstallPendingRequest(null);
+            setInstallModalOpen(false);
             message.success(`已安装插件「${installed.manifest.name}」`);
             await reloadBackendPlugins();
         } catch (error) {
@@ -252,11 +246,7 @@ export default function PluginsPage() {
         try {
             const updated = await updatePluginPackage(pluginId);
             deactivateClientPlugin(updated.manifest.id);
-            message.success(
-                isLocalFolderSource(updated.packageSpec)
-                    ? `已从文件夹重新加载插件「${updated.manifest.name}」`
-                    : `插件「${updated.manifest.name}」已更新到 v${updated.manifest.version}`,
-            );
+            message.success(`已从文件夹重新加载插件「${updated.manifest.name}」`);
             await reloadBackendPlugins();
             return true;
         } catch (error) {
@@ -264,31 +254,6 @@ export default function PluginsPage() {
             return false;
         } finally {
             setUpdatingPluginId(null);
-        }
-    };
-
-    // 文件夹里是用户自己的代码，官方内置插件走 SHA-256 校验过的官方源，两者直接更新；其他来源弹确认框。
-    const handleUpdatePlugin = (plugin: BackendPlugin) => {
-        if (isLocalFolderSource(plugin.packageSpec) || plugin.source === "official") {
-            void updateInstalledPlugin(plugin.manifest.id);
-            return;
-        }
-        setInstallPendingRequest(pluginUpdateRequest(plugin, updateCheck));
-        setInstallModalOpen(true);
-    };
-
-    const handleUpdateConfirm = async (request: PluginInstallConfirmRequest) => {
-        const target = backendPlugins.find((plugin) => plugin.packageSpec === request.source || plugin.manifest.id === request.source);
-        if (!target) {
-            message.error("这个插件已经不在了，刷新后再试");
-            return;
-        }
-        setInstalling(true);
-        const updated = await updateInstalledPlugin(target.manifest.id);
-        setInstalling(false);
-        if (updated) {
-            setInstallModalOpen(false);
-            setInstallPendingRequest(null);
         }
     };
 
@@ -326,7 +291,7 @@ export default function PluginsPage() {
                         ]}
                         search={activeCustomSection ? undefined : { value: search, onChange: setSearch, placeholder: "搜索插件名称、描述或作者" }}
                         actions={<button type="button" className="assets-header-compact-button" aria-label="刷新插件" title="刷新插件" disabled={backendPluginsLoading} onClick={() => void reloadBackendPlugins()}><RefreshCw className={backendPluginsLoading ? "size-4 animate-spin" : "size-4"} /></button>}
-                        primaryAction={<button type="button" className="collection-header-create" onClick={() => { setInstallPendingRequest(null); setInstallModalOpen(true); }}>安装</button>}
+                        primaryAction={<button type="button" className="collection-header-create" onClick={() => { setInstallModalOpen(true); }}>安装</button>}
                         trailing={activeCustomSection ? null : <div className="plugins-header-filters">
                             <Select value={statusFilter} options={[{ value: "all", label: "全部状态" }, { value: "enabled", label: "已启用" }, { value: "disabled", label: "已停用" }]} onChange={setStatusFilter} aria-label="按状态筛选" />
                             <Select value={originFilter} options={[{ value: "all", label: "全部来源" }, ...Object.entries(PLUGIN_ORIGIN_LABELS).map(([value, label]) => ({ value, label }))]} onChange={setOriginFilter} aria-label="按来源筛选" />
@@ -346,6 +311,7 @@ export default function PluginsPage() {
                                     pluginStates={pluginStates}
                                     reloadPlugins={reloadBackendPlugins}
                                     requestInstallPlugin={(req) => {
+                                        if (!isLocalFolderSource(req.source)) return;
                                         setInstallPendingRequest(req);
                                         setInstallModalOpen(true);
                                     }}
@@ -400,15 +366,7 @@ export default function PluginsPage() {
                                                                         title={!canToggle ? state?.blockedReason : undefined}
                                                                         onChange={(checked) => void togglePlugin(plugin, checked)}
                                                                     />
-                                                                    {(remote?.source === "package" || updateCheck?.updates.some((item) => item.id === plugin.manifest.id)) && remote?.packageSpec ? (
-                                                                        <PluginUpdateButton
-                                                                            pluginId={plugin.manifest.id}
-                                                                            packageSpec={remote.packageSpec}
-                                                                            check={updateCheck}
-                                                                            loading={updatingPluginId === plugin.manifest.id}
-                                                                            onUpdate={() => handleUpdatePlugin(remote)}
-                                                                        />
-                                                                    ) : null}
+                                                                    {remote?.source === "package" && isLocalFolderSource(remote.packageSpec) && <Button loading={updatingPluginId === plugin.manifest.id} onClick={() => void updateInstalledPlugin(plugin.manifest.id)}>重新加载</Button>}
                                                                     {canConfigure ? (
                                                                         <Button
                                                                             className="plugin-settings-button"
@@ -544,10 +502,10 @@ export default function PluginsPage() {
                             initialRequest={installPendingRequest}
                             loading={installing}
                             onCancel={() => {
-                                setInstallModalOpen(false);
                                 setInstallPendingRequest(null);
+                                setInstallModalOpen(false);
                             }}
-                            onConfirm={(req) => void (req.isUpdate ? handleUpdateConfirm(req) : handleInstallConfirm(req))}
+                            onConfirm={(req) => void handleInstallConfirm(req)}
                         />
                     </div>
                 </div>

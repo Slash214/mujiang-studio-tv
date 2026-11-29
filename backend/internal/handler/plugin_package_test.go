@@ -263,17 +263,6 @@ func TestPluginPackageRoutesAndSkillSyncLifecycle(t *testing.T) {
 		t.Fatalf("POST /api/plugins/story-card/enable status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
-	// 6. GET /api/plugins/market/search returns local package match
-	req = httptest.NewRequest(http.MethodGet, "/api/plugins/market/search?q=story-card", nil)
-	rec = httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /api/plugins/market/search status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), `"story-card"`) {
-		t.Fatalf("expected story-card in market search response: %s", rec.Body.String())
-	}
-
 	// 7. DELETE /api/plugins/:id uninstalls package and removes skills
 	req = httptest.NewRequest(http.MethodDelete, "/api/plugins/story-card", nil)
 	rec = httptest.NewRecorder()

@@ -3,10 +3,8 @@ package skills
 import (
 	"archive/zip"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
+
 	"errors"
 	"fmt"
 	"io"
@@ -23,12 +21,11 @@ import (
 
 	"infinite-canvas/backend/internal/kernel"
 	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/skillhub"
 )
 
 const (
 	// 只防压缩炸弹，不限单个文件大小和文件数：技能标准没有这些限制。
-	maxSkillPackageBytes       = skillhub.MaxPackageBytes
+	maxSkillPackageBytes       = MaxPackageBytes
 	maxSkillPreviewBytes       = 512 << 10
 	SkillPackageUploadMaxBytes = maxSkillPackageBytes + (1 << 20)
 )
@@ -70,14 +67,14 @@ type SkillPackageBundleFile struct {
 }
 
 type SkillPackageBundle struct {
-	SkillID       string                   `json:"skillId"`
-	Name          string                   `json:"name"`
-	Description   string                   `json:"description"`
-	VersionID     string                   `json:"versionId"`
-	Version       string                   `json:"version"`
-	ContentHash   string                   `json:"contentHash"`
-	Files         []SkillPackageBundleFile `json:"files"`
-	MarketRelease *skillhub.Release        `json:"marketRelease,omitempty"`
+	versionPolicyJSON string
+	SkillID           string                   `json:"skillId"`
+	Name              string                   `json:"name"`
+	Description       string                   `json:"description"`
+	VersionID         string                   `json:"versionId"`
+	Version           string                   `json:"version"`
+	ContentHash       string                   `json:"contentHash"`
+	Files             []SkillPackageBundleFile `json:"files"`
 }
 
 type SkillFileSearchResult struct {
@@ -167,15 +164,11 @@ func (s *Service) ensureDefaultAddedBuiltinSkills() error {
 			return err
 		}
 		if state == nil {
-			added := true
-			if existingMarket, mErr := s.repo.MarketSkill(userID, skill.ID); mErr == nil && existingMarket != nil {
-				added = false
-			}
 			state = &model.UserSkillState{
 				ID:                 kernel.NewID(),
 				UserID:             userID,
 				SkillID:            skill.ID,
-				Added:              added,
+				Added:              true,
 				InstalledVersionID: skill.CurrentVersionID,
 				AutoUpdate:         false,
 			}
@@ -360,7 +353,7 @@ func (s *Service) updateSingleMarkdownSkill(skill *model.Skill, req SkillMutatio
 			}
 			archive.Files[f.Path] = b
 		}
-		archive.Metadata.MarketRelease = bundle.MarketRelease
+		archive.Metadata.versionPolicyJSON = bundle.versionPolicyJSON
 		archive, err = finalizeSkillArchive(archive.Files, archive.Metadata)
 		if err != nil {
 			return err
@@ -452,13 +445,7 @@ func (s *Service) addSkillArchiveVersion(skill *model.Skill, archive skillPackag
 	skill.AutoUpdate = autoUpdate
 	skill.LastCheckedAt = &now
 	skill.LastSyncedAt = &now
-	var saveErr error
-	if sourceType == "market" {
-		saveErr = s.repo.AddMarketSkillVersion(skill, version, files)
-	} else {
-		saveErr = s.repo.AddSkillVersion(skill, version, files)
-	}
-	if err := saveErr; err != nil {
+	if err := s.repo.AddSkillVersion(skill, version, files); err != nil {
 		_ = os.Remove(filepath.Join(s.dataDir, "skill-packages", filepath.FromSlash(packageKey)))
 		return err
 	}
@@ -466,14 +453,6 @@ func (s *Service) addSkillArchiveVersion(skill *model.Skill, archive skillPackag
 }
 
 func (s *Service) persistSkillArchive(skillID string, versionID string, archive skillPackageArchive, sourceCommit string) (string, *model.SkillVersion, []model.SkillFile, error) {
-	marketReleaseJSON := ""
-	if archive.Metadata.MarketRelease != nil {
-		data, err := json.Marshal(archive.Metadata.MarketRelease)
-		if err != nil {
-			return "", nil, nil, err
-		}
-		marketReleaseJSON = string(data)
-	}
 	packageKey := path.Join(skillID, versionID+".zip")
 	absolute := filepath.Join(s.dataDir, "skill-packages", filepath.FromSlash(packageKey))
 	if err := os.MkdirAll(filepath.Dir(absolute), 0o750); err != nil {
@@ -503,13 +482,13 @@ func (s *Service) persistSkillArchive(skillID string, versionID string, archive 
 	if err := os.Rename(temporaryPath, absolute); err != nil {
 		return "", nil, nil, err
 	}
-	version := &model.SkillVersion{ID: versionID, SkillID: skillID, ContentHash: archive.ContentHash, EntryPath: "SKILL.md", PackageKey: packageKey, FileCount: len(archive.Files), TotalBytes: archive.TotalBytes, SourceCommit: sourceCommit, MarketReleaseJSON: marketReleaseJSON}
+	version := &model.SkillVersion{ID: versionID, SkillID: skillID, ContentHash: archive.ContentHash, EntryPath: "SKILL.md", PackageKey: packageKey, FileCount: len(archive.Files), TotalBytes: archive.TotalBytes, SourceCommit: sourceCommit, MarketReleaseJSON: archive.Metadata.versionPolicyJSON}
 	paths := sortedSkillPaths(archive.Files)
 	files := make([]model.SkillFile, 0, len(paths))
 	for _, filePath := range paths {
 		content := archive.Files[filePath]
-		digest := sha256.Sum256(content)
-		files = append(files, model.SkillFile{ID: kernel.NewID(), SkillVersionID: versionID, Path: filePath, Kind: skillFileKind(filePath), MimeType: skillFileMime(filePath, content), Size: int64(len(content)), SHA256: hex.EncodeToString(digest[:])})
+
+		files = append(files, model.SkillFile{ID: kernel.NewID(), SkillVersionID: versionID, Path: filePath, Kind: skillFileKind(filePath), MimeType: skillFileMime(filePath, content), Size: int64(len(content)), SHA256: Digest(content)})
 	}
 	return packageKey, version, files, nil
 }
@@ -568,11 +547,7 @@ func (s *Service) SkillPackageBundle(userID string, skillID string) (*SkillPacka
 	if err != nil {
 		return nil, err
 	}
-	bundle := &SkillPackageBundle{SkillID: skill.ID, Name: skill.Name, Description: skill.Description, VersionID: version.ID, Version: version.VersionLabel, ContentHash: version.ContentHash, Files: make([]SkillPackageBundleFile, 0, len(files))}
-	bundle.MarketRelease, err = marketReleaseMetadata(version.MarketReleaseJSON)
-	if err != nil {
-		return nil, err
-	}
+	bundle := &SkillPackageBundle{versionPolicyJSON: version.MarketReleaseJSON, SkillID: skill.ID, Name: skill.Name, Description: skill.Description, VersionID: version.ID, Version: version.VersionLabel, ContentHash: version.ContentHash, Files: make([]SkillPackageBundleFile, 0, len(files))}
 	for _, file := range files {
 		content, err := s.readSkillArchiveEntry(version, file.Path)
 		if err != nil {
@@ -737,4 +712,34 @@ func shortCommit(value string) string {
 		return value
 	}
 	return value[:12]
+}
+
+// ForkSkill creates a private copy of the local package, including referenced files.
+func (s *Service) ForkSkill(user, id string) (*SkillItem, error) {
+	source, e := s.visibleSkill(user, id)
+	if e != nil {
+		return nil, e
+	}
+	bundle, e := s.SkillPackageBundle(user, id)
+	if e != nil {
+		return nil, e
+	}
+	files := map[string][]byte{}
+	for _, f := range bundle.Files {
+		b, e := base64.StdEncoding.DecodeString(f.ContentBase64)
+		if e != nil {
+			return nil, e
+		}
+		files[f.Path] = b
+	}
+	a, e := finalizeSkillArchive(files, parseSkillPackageMetadata(files["SKILL.md"]))
+	if e != nil {
+		return nil, e
+	}
+	a.Metadata.versionPolicyJSON = bundle.versionPolicyJSON
+	name := source.Name
+	if len([]rune(name)) > 72 {
+		name = string([]rune(name)[:72])
+	}
+	return s.createSkillFromArchive(user, a, SkillInstallRequest{Name: name + " · 我的改写", Description: source.Description, Tag: source.Tag, IsPrivate: true}, "markdown", source.SourceURL, "", "", "", false)
 }

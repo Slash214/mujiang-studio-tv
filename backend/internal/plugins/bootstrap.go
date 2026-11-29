@@ -129,13 +129,12 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 	// MUJIANG: A source checkout ships the local provider beside plugin-packages.
 	localName := comfyui.PackageID
 	localDir := filepath.Join(filepath.Dir(officialDir), "plugins", localName)
-	names := BundledBuiltinPluginNames
+	var names []string
 	if _, err := os.Stat(filepath.Join(localDir, "package.json")); err == nil {
-		names = append(append([]string(nil), names...), localName)
+		names = append(names, localName)
 	}
 	for _, builtinName := range withElevenLabsPackage(names, officialDir) { // MUJIANG: discover the audio plugin (#19).
-		pkgRoot, ok := BundledSampleDir(builtinName)
-		pkgRoot, ok = elevenLabsPackageRoot(builtinName, officialDir, pkgRoot, ok) // MUJIANG: resolve source package (#19).
+		pkgRoot, ok := elevenLabsPackageRoot(builtinName, officialDir, "", false) // MUJIANG: resolve source package (#19).
 		if builtinName == localName {
 			pkgRoot, ok = localDir, true
 		}
@@ -155,7 +154,6 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 		}
 		builtInIDs[id] = struct{}{}
 		record := byID[id]
-		pkg, adoptedHot, recordStillValid := c.preferHotUpdatedBuiltinOnBoot(id, record, pkg)
 		for resolvable := range resolvableProviderIDs(pkg.ManifestRaw) {
 			shippedResolvable[resolvable] = id
 		}
@@ -183,7 +181,7 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 			InstalledAt:   now,
 			UpdatedAt:     now,
 		}
-		if !adoptedHot && IsBuiltInSource(record.Source) {
+		if IsBuiltInSource(record.Source) {
 			next.LoadError, next.LoadErrorStage = retainedLoadError(record, next)
 		}
 		if IsBuiltInSource(record.Source) && !record.InstalledAt.IsZero() {
@@ -192,31 +190,13 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 		if IsBuiltInSource(record.Source) && !registryRecordContentChanged(record, next) {
 			next.UpdatedAt = record.UpdatedAt
 		}
-		if recordStillValid {
+		if IsBuiltInSource(record.Source) && record.LoadError == "" && filepath.Clean(record.PackageDir) == filepath.Clean(pkg.RootDir) {
 			if note := deferralFor(record, next, snapshot); note != nil {
 				retained[id] = note
-				c.cleanupBuiltinBlobsOnBoot(id, record.PackageSHA256, !sameCleanDir(record.PackageDir, pkg.RootDir))
 				continue
 			}
 		}
-		c.cleanupBuiltinBlobsOnBoot(id, pkg.SHA256, adoptedHot)
 		byID[id] = next
-	}
-	for id, record := range byID {
-		if _, shipped := builtInIDs[id]; shipped || !IsBuiltInSource(record.Source) || !validCuratedBuiltinID(id) {
-			continue
-		}
-		reconciled, valid := c.reconcileDynamicBuiltinOnBoot(record)
-		if !valid {
-			continue
-		}
-		builtInIDs[id] = struct{}{}
-		for resolvable := range resolvableProviderIDs(reconciled.Raw) {
-			if _, exists := shippedResolvable[resolvable]; !exists {
-				shippedResolvable[resolvable] = id
-			}
-		}
-		byID[id] = reconciled
 	}
 	missing := make([]RegistryRecord, 0, len(byID))
 	for _, record := range byID {

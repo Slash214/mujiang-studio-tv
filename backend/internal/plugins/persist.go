@@ -232,22 +232,20 @@ func (c *Runtime) materializeRecords(stored []RegistryRecord) (map[string]Record
 			packageSHA256 = pluginHash(data)
 		}
 		plugins[metadata.ID] = Record{
-			Raw:             append([]byte(nil), data...),
-			Metadata:        metadata,
-			Source:          storedRecord.Source,
-			FileName:        storedRecord.FileName,
-			PackagePath:     storedRecord.PackagePath,
-			PackageSHA256:   packageSHA256,
-			PackageDir:      storedRecord.PackageDir,
-			PackageSpec:     storedRecord.PackageSpec,
-			SkillDirs:       cloneStringSlice(storedRecord.SkillDirs),
-			SHA256:          packageSHA256,
-			ArchiveSHA256:   strings.ToLower(strings.TrimSpace(storedRecord.ArchiveSHA256)),
-			PartnerPresetID: strings.TrimSpace(storedRecord.PartnerPresetID),
-			InstalledAt:     storedRecord.InstalledAt,
-			UpdatedAt:       storedRecord.UpdatedAt,
-			Status:          StatusInvalid,
-			Error:           strings.TrimSpace(storedRecord.LoadError),
+			Raw:           append([]byte(nil), data...),
+			Metadata:      metadata,
+			Source:        storedRecord.Source,
+			FileName:      storedRecord.FileName,
+			PackagePath:   storedRecord.PackagePath,
+			PackageSHA256: packageSHA256,
+			PackageDir:    storedRecord.PackageDir,
+			PackageSpec:   storedRecord.PackageSpec,
+			SkillDirs:     cloneStringSlice(storedRecord.SkillDirs),
+			SHA256:        packageSHA256,
+			InstalledAt:   storedRecord.InstalledAt,
+			UpdatedAt:     storedRecord.UpdatedAt,
+			Status:        StatusInvalid,
+			Error:         strings.TrimSpace(storedRecord.LoadError),
 		}
 	}
 	registry, err := protocol.NewRegistry()

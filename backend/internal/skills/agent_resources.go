@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -20,7 +21,6 @@ import (
 
 	"infinite-canvas/backend/internal/kernel"
 	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/skillhub"
 )
 
 // Pin is the exact installed package selected by the user for a business round.
@@ -152,11 +152,21 @@ func (s *Service) AgentRequirements(userID string, pin Pin) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	release, err := marketReleaseMetadata(version.MarketReleaseJSON)
-	if err != nil || release == nil {
+	var metadata struct {
+		SkillID      string   `json:"skillId"`
+		ReleaseID    string   `json:"releaseId"`
+		Requirements []string `json:"requirements"`
+	}
+	if version.MarketReleaseJSON == "" {
+		return nil, nil
+	}
+	if err := json.Unmarshal([]byte(version.MarketReleaseJSON), &metadata); err != nil {
 		return nil, err
 	}
-	return release.Requirements, nil
+	if metadata.SkillID == "" || metadata.ReleaseID == "" {
+		return nil, kernel.BadAuthRequest("本地技能版本缺少来源标识")
+	}
+	return metadata.Requirements, nil
 }
 
 func ValidatePin(pin Pin) error {
@@ -206,7 +216,7 @@ func IsSkillScriptPath(filePath string) bool {
 	if err != nil || normalized != filePath {
 		return false
 	}
-	for _, prefix := range []string{skillhub.ScriptsPrefix, skillhub.AltScriptsPrefix} {
+	for _, prefix := range []string{ScriptsPrefix, AltScriptsPrefix} {
 		if strings.HasPrefix(normalized, prefix) {
 			return len(normalized) > len(prefix)
 		}

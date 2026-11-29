@@ -693,9 +693,8 @@ export type PluginInstallConfirmRequest = {
     version?: string;
     description?: string;
     author?: string;
-    /** npm registry chosen in the market: npmmirror or npmjs. */
+    /** Registry used to install local plugin dependencies. */
     registry?: string;
-    isUpdate?: boolean;
 };
 
 export type BeefTVPluginHost = {

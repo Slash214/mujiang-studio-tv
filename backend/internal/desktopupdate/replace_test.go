@@ -255,28 +255,6 @@ func TestUnicodeAndSpacesPathsRoundTrip(t *testing.T) {
 	}
 }
 
-func readBundledPluginManifestDirs(t *testing.T) []string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "bundled-plugin-dirs.txt"))
-	if err != nil {
-		t.Fatalf("read bundled-plugin-dirs.txt: %v", err)
-	}
-	var names []string
-	for _, line := range strings.Split(string(raw), "\n") {
-		if idx := strings.IndexByte(line, '#'); idx >= 0 {
-			line = line[:idx]
-		}
-		line = strings.TrimSpace(line)
-		if line != "" {
-			names = append(names, line)
-		}
-	}
-	if len(names) == 0 {
-		t.Fatal("bundled-plugin-dirs.txt is empty")
-	}
-	return names
-}
-
 func writeBundledPluginFixtures(t *testing.T, bundledRoot string, names []string) {
 	t.Helper()
 	for _, name := range names {
@@ -294,7 +272,7 @@ func writeBundledPluginFixtures(t *testing.T, bundledRoot string, names []string
 }
 
 func TestExtractedLayoutAcceptsBundledPluginsUnderAgentHostOnAllPlatforms(t *testing.T) {
-	names := readBundledPluginManifestDirs(t)
+	names := []string{"example-bundled-plugin"}
 
 	winOld := filepath.Join(t.TempDir(), "win-old")
 	winStaged := filepath.Join(t.TempDir(), "win-staged")
@@ -354,11 +332,11 @@ func TestWindowsLayoutRejectsSubdirectoriesInsidePluginPackages(t *testing.T) {
 	if err := WriteWindowsLayout(staged, "NEW"); err != nil {
 		t.Fatal(err)
 	}
-	badDir := filepath.Join(staged, pluginDirName, "beeftv-plugin-market")
+	badDir := filepath.Join(staged, pluginDirName, "example-bundled-plugin")
 	if err := os.MkdirAll(badDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(badDir, "package.json"), []byte(`{"name":"beeftv-plugin-market"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(badDir, "package.json"), []byte(`{"name":"example-bundled-plugin"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	err := validateExtractedLayout(staged, "windows-amd64")

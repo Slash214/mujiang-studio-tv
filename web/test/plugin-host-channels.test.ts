@@ -529,17 +529,8 @@ describe("plugin host channels capability", () => {
         expect(mock.getPersistedConfig().channels.find((c) => c.id === "manual-collide")?.apiKey).toBe("sk-manual-owner");
     });
 
-    test("blocks official legacyIds, reserved presets, trusted preset fallback, permission gates, and scoped packages", async () => {
+    test("blocks official legacyIds, reserved presets, permission gates, and scoped packages", async () => {
         const fixture = createServerConfigFixture();
-        fixture.channels.push(
-            createModelChannel({
-                id: "channel-random-ll2",
-                name: "用户已建 LL2",
-                baseUrl: "https://api.ll2.cn",
-                apiKey: "sk-old-ll2",
-                models: ["deepseek-v4.1-flash"],
-            }),
-        );
         const mock = installMockBackend(fixture);
         await hydrateModelConfig();
 
@@ -589,26 +580,6 @@ describe("plugin host channels capability", () => {
             models: ["vendor-model"],
         });
         expect(scopedHost.channels?.list()).toHaveLength(1);
-
-        const trustedLL2 = createBeefTVPluginHost("beeftv-plugin-ll2", {
-            apiVersion: PLUGIN_API_VERSION,
-            id: "beeftv-plugin-ll2",
-            name: "LL2",
-            version: "1.0.2",
-            description: "Built-in LL2",
-            trusted: true,
-            permissions: ["settings.write"],
-            contributes: {},
-        });
-        const updated = await trustedLL2.channels?.upsert({
-            id: "ll2",
-            name: "LL2 (DMC)",
-            baseUrl: "https://api.ll2.cn",
-            apiKey: "sk-new-ll2",
-            models: ["MiniMax-H3"],
-        });
-        expect(updated?.id).toBe("channel-random-ll2");
-        expect(mock.getPersistedConfig().channels.find((c) => c.id === "channel-random-ll2")?.apiKey).toBe("sk-new-ll2");
 
         const noPermHost = createBeefTVPluginHost("beeftv-plugin-readonly", {
             apiVersion: PLUGIN_API_VERSION,
@@ -754,9 +725,8 @@ describe("plugin host channels capability", () => {
         expect(rev).toBe(revBeforeFailRefresh);
     });
 
-    test("hydrateLocalModelConfig makes zero writes when Go-sorted JSON profiles need no migration, persists migrated LL2 profiles once, and recoverIfRevisionChanged reloads updated package revisions", async () => {
+    test("hydrateLocalModelConfig makes zero writes when Go-sorted JSON profiles need no migration, and recoverIfRevisionChanged reloads updated package revisions", async () => {
         const { hydrateLocalModelConfig } = await import("../src/components/workspace/workspace-bootstrap-hydrator");
-        const { buildLL2ModelChannel } = await import("../../plugin-packages/beeftv-plugin-ll2/client/index.js");
         const { recoverIfRevisionChanged } = await import("../src/lib/plugins/plugin-client-loader");
         const { usePluginStore } = await import("../src/stores/use-plugin-store");
 
@@ -771,33 +741,14 @@ describe("plugin host channels capability", () => {
             return out as T;
         }
 
-        const cleanLL2 = createModelChannel(buildLL2ModelChannel({ apiKey: "sk-ll2-clean", baseUrl: "https://api.ll2.cn" }) as Partial<AiConfig["channels"][number]>);
         const goSortedCleanConfig = sortKeysDeep({
             ...defaultConfig,
-            channels: [cleanLL2],
+            channels: [createModelChannel({ id: "local-test" })],
         });
         const cleanMock = installMockBackend(goSortedCleanConfig);
         await hydrateLocalModelConfig();
         expect(cleanMock.getWriteCount()).toBe(0);
 
-        // Now hydrate a legacy LL2 channel whose wan3.0-video fell back to newapi -> persists 1 migration write
-        const staleLL2 = createModelChannel({
-            id: "ll2",
-            name: "LL2 (DMC)",
-            baseUrl: "https://api.ll2.cn",
-            apiKey: "sk-ll2-stale",
-            models: ["wan3.0-video"],
-            modelProfiles: [{ model: "wan3.0-video", capability: "video", protocol: "newapi" }],
-        });
-        const staleMock = installMockBackend(sortKeysDeep({ ...defaultConfig, channels: [staleLL2] }));
-        await hydrateLocalModelConfig();
-        expect(staleMock.getWriteCount()).toBe(1);
-        expect(staleMock.getPersistedConfig().channels[0]?.modelProfiles?.[0]?.protocol).toBe("ll2-wan3-video");
-
-        // Subsequent hydrate of the persisted migrated config performs 0 writes
-        const afterMigrateMock = installMockBackend(sortKeysDeep(staleMock.getPersistedConfig()));
-        await hydrateLocalModelConfig();
-        expect(afterMigrateMock.getWriteCount()).toBe(0);
 
         // Package plugin whose old @rev-A failed with 409 reloads @rev-B when backend returns enabled @rev-B
         const oldManifest = {

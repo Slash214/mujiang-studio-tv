@@ -1,23 +1,19 @@
 import React, { useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { App, Button, ConfigProvider, Select } from "antd";
+import { App, Button, ConfigProvider } from "antd";
 import { MemoryRouter } from "react-router";
 import { BeefTVConnectionProvider } from "@/components/layout/beeftv-connection-provider";
 import { WorkspaceSidebarNav } from "@/components/layout/workspace-sidebar-nav";
 import { WorkspaceSidebarAccount } from "@/components/layout/workspace-sidebar-account";
 import { WorkspaceSidebarSocialLinks } from "@/components/layout/workspace-sidebar-social-links";
-import { AppModal } from "@/components/ui/product/app-modal";
 import { getAntThemeConfig, getWorkspaceAntThemeConfig } from "@/lib/app-theme";
 import { applySkinTheme, DEFAULT_CLASSIC_SKIN, duplicateSkinDefinition, type SkinModeTokens } from "@/lib/skin-themes";
-import { PluginCard } from "@/pages/plugins/plugin-card";
 import { normalizePublicAppearance, useAppearanceStore } from "@/stores/use-appearance-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import rawGlobalsCss from "@/styles/globals.css?raw";
 import rawTokensCss from "@/styles/theme-tokens.css?raw";
 import rawTailwindThemeCss from "@/styles/tailwind-theme.css?raw";
 import { inlineLocalCssImports } from "../helpers/app-style-source";
-import { activate } from "../../../plugin-packages/beeftv-plugin-market/client/index.js";
-import type { PluginCenterSectionContribution } from "@/lib/plugins/plugin-types";
 import "@/styles/workspace-product.css";
 import "@/pages/plugins/plugins.css";
 
@@ -48,17 +44,6 @@ const workspaceTheme = getWorkspaceAntThemeConfig();
     useAppearanceStore.getState().setAppearance(normalizePublicAppearance({ activeSkin: custom }));
 };
 
-let MarketSection: PluginCenterSectionContribution["render"] | undefined;
-activate({
-    React,
-    ui: { requestInstallPlugin: () => {} },
-    contribute(_slot: string, contribution: PluginCenterSectionContribution) {
-        MarketSection = contribution.render || contribution.component;
-        return () => {};
-    },
-});
-
-const SimpleMarkdown = ({ source, className }: { source: string; className?: string }) => <div className={className}>{source}</div>;
 
 function Harness() {
     const [collapsed, setCollapsed] = useState(false);
@@ -66,7 +51,6 @@ function Harness() {
     const appearance = useAppearanceStore((state) => state.appearance);
     const dark = activeTheme === "dark";
     const showFullSidebar = new URLSearchParams(location.search).has("utility");
-    const showMarket = location.pathname === "/market";
 
     useLayoutEffect(() => {
         document.documentElement.classList.toggle("dark", dark);
@@ -85,17 +69,7 @@ function Harness() {
                     <MemoryRouter>
                         <BeefTVConnectionProvider>
                             <main className="app-user-workspace app-product-workspace" style={{ padding: 20, width: "100%", maxWidth: 960, boxSizing: "border-box" }}>
-                                {showMarket && MarketSection ? (
-                                    <MarketSection
-                                        pluginId="beeftv-plugin-market"
-                                        Card={PluginCard}
-                                        Button={Button}
-                                        DetailsModal={AppModal}
-                                        Markdown={SimpleMarkdown}
-                                        RegistrySelect={Select}
-                                        installedPlugins={[]}
-                                    />
-                                ) : showFullSidebar ? (
+                                {showFullSidebar ? (
                                     <div style={{ width: 240, height: 680, display: "flex" }}>
                                         <WorkspaceSidebarNav collapsed={collapsed} onNavigate={() => {}} onOpenSearch={() => {}} onExpand={() => setCollapsed(false)} onCollapse={() => setCollapsed(true)} />
                                     </div>

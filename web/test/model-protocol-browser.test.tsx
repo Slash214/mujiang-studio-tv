@@ -64,19 +64,6 @@ const VIDEO_PROTOCOLS: ModelProtocolDefinition[] = [
         enabled: true,
     },
     {
-        value: "ll2-seedance-video",
-        label: "LL2 Seedance 2.0 Video",
-        vendor: "BeefTV",
-        capability: "video",
-        create: "POST /seedance/api/v3/contents/generations/tasks",
-        poll: "GET /seedance/api/v3/contents/generations/tasks/{task_id}",
-        contentType: "application/json",
-        media: "BeefTV · 1.1.1",
-        baseUrl: "https://api.ll2.cn",
-        authType: "bearer",
-        enabled: true,
-    },
-    {
         value: "newapi",
         label: "OpenAI Videos / Sora",
         vendor: "影策 / Open AI Canvas contributors",
@@ -129,21 +116,18 @@ describe("ModelProtocolBrowser grouping and endpoint guidance", () => {
 
         expect(html).toContain("常用与通用兼容");
         expect(html).toContain("官方与厂商专用接口");
-        expect(html).toContain("预置合作渠道专用");
         expect(html).toContain("本地与工作流接口");
 
         // Common / generic protocols must appear before alphabetical vendor protocols like Agnes / Baidu / DashScope.
         const genericIdx = html.indexOf("NewAPI Video Generations Channel 2");
         const openaiVideoIdx = html.indexOf("OpenAI Videos / Sora");
         const agnesIdx = html.indexOf("Agnes Video 2.5 / 2.5 Flash");
-        const ll2Idx = html.indexOf("LL2 Seedance 2.0 Video");
         const autodlIdx = html.indexOf("AutoDL ComfyUI 视频");
 
         expect(genericIdx).toBeGreaterThan(-1);
         expect(openaiVideoIdx).toBeGreaterThan(-1);
         expect(agnesIdx).toBeGreaterThan(genericIdx);
         expect(agnesIdx).toBeGreaterThan(openaiVideoIdx);
-        expect(ll2Idx).toBeGreaterThan(genericIdx);
         expect(autodlIdx).toBeGreaterThan(genericIdx);
 
         // Should replace generic contributor boilerplate in row tags with meaningful host / partner hints.

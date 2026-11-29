@@ -1,6 +1,5 @@
 import { ApiError, http, apiBaseURL, compactApiParams, serializeApiParams, type ApiParams } from "@/services/api/request";
 import { getActiveUserScope } from "@/lib/user-scope";
-import type { MarketRelease } from "./skill-market";
 
 
 let addedSkillsRequest: { scope: string; promise: Promise<{ skills: Skill[] }> } | null = null;
@@ -55,7 +54,6 @@ export type Skill = {
     ownerUid: string;
     effectiveUser: { name: string; avatarUrl: string; uid: string };
     originalSkillId: string | null;
-    marketRelease?: MarketRelease;
     showcaseMedia: SkillShowcaseMedia[];
     addedCount: number;
     isTest: boolean;
@@ -250,4 +248,8 @@ export function likeSkill(id: string) {
 
 export function unlikeSkill(id: string) {
     return http.delete<{ skill: Skill }>(`/skills/${encodeURIComponent(id)}/like`);
+}
+
+export function forkSkill(id: string) {
+    return http.post<{ skill: Skill }>(`/skills/${encodeURIComponent(id)}/fork`).finally(invalidateAddedSkillsCache);
 }

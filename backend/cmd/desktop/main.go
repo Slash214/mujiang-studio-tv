@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"github.com/wailsapp/wails/v2"
 	"log"
 	"os"
 	"path/filepath"
@@ -14,7 +16,6 @@ import (
 	"infinite-canvas/backend/internal/desktopupdate"
 	"infinite-canvas/backend/internal/webviewlock"
 
-	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
@@ -47,11 +48,6 @@ func main() {
 	app := newDesktopApp(dataDir)
 	app.storageRoot = storageRoot
 	app.usePlatformDownloads = true
-	for _, arg := range os.Args[1:] {
-		if strings.HasPrefix(arg, "beeftv:") {
-			app.queueSkillLink(arg)
-		}
-	}
 	err = runDesktopApp(app, wails.Run)
 	if err != nil {
 		log.Fatal(err)
@@ -110,7 +106,6 @@ func desktopAppOptions(app *DesktopApp) *options.App {
 		Height:           960,
 		BackgroundColour: &options.RGBA{R: 13, G: 15, B: 18, A: 255},
 		Mac: &mac.Options{
-			OnUrlOpen: app.queueSkillLink,
 			// WKWebView disables element fullscreen by default, including the
 			// video player's fullscreen control.
 			Preferences: &mac.Preferences{FullscreenEnabled: mac.Enabled},
@@ -134,13 +129,8 @@ func desktopAppOptions(app *DesktopApp) *options.App {
 		Menu:      desktopApplicationMenu(app),
 		OnStartup: app.startup,
 		SingleInstanceLock: &options.SingleInstanceLock{
-			UniqueId: skillInstanceID(app.dataDir),
+			UniqueId: desktopInstanceID(app.dataDir),
 			OnSecondInstanceLaunch: func(data options.SecondInstanceData) {
-				for _, arg := range data.Args {
-					if strings.HasPrefix(arg, "beeftv:") {
-						app.queueSkillLink(arg)
-					}
-				}
 				app.revealWindow()
 			},
 		},
@@ -233,4 +223,8 @@ func configureDesktopTemp(dataDir string) error {
 		}
 	}
 	return nil
+}
+
+func desktopInstanceID(dataDir string) string {
+	return fmt.Sprintf("beeftv-%x", sha256.Sum256([]byte(dataDir)))
 }

@@ -1,0 +1,39 @@
+.local-skills-toggle { display: flex; align-items: center; gap: 8px; }
+.skill-script-autorun { display: inline-flex; align-items: center; gap: 10px; min-height: 28px; }
+.skill-script-autorun-toggle { display: inline-flex; align-items: center; gap: 8px; height: 28px; color: var(--user-ink-muted, var(--muted-foreground)); font-size: var(--fs-caption); line-height: 20px; white-space: nowrap; cursor: pointer; user-select: none; transition: color 150ms ease; }
+.skill-script-autorun-toggle:hover { color: var(--user-ink, var(--foreground)); }
+.skill-script-autorun-toggle:has(:disabled) { cursor: not-allowed; }
+.skill-script-autorun-error { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-caption); line-height: 20px; color: var(--destructive, var(--user-ink-muted)); white-space: nowrap; }
+.skill-script-autorun-retry { padding: 0; border: 0; background: transparent; color: var(--user-ink, var(--foreground)); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font: inherit; }
+.skill-script-autorun-retry:focus-visible { outline: 2px solid var(--user-accent, var(--control-focus-ring)); outline-offset: 2px; border-radius: var(--r-sm); }
+.skill-package-heading { flex: 1; min-width: 0; }
+.skill-package-heading h1 { margin: 0; font-size: var(--fs-title); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; color: var(--user-ink, var(--foreground)); }
+.skill-package-about { margin-top: 12px; font-size: var(--fs-body); line-height: 1.7; color: var(--user-ink-muted, var(--muted-foreground)); max-height: 24dvh; overflow: auto; scrollbar-width: none; }
+.skill-package-about::-webkit-scrollbar { display: none; }
+.skill-package-about summary { width: fit-content; cursor: pointer; }
+.skill-package-about summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.skill-package-about p { margin: 12px 0; max-width: 80ch; overflow-wrap: anywhere; }
+.skill-package-about dl { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 12px 0 0; }
+.skill-package-about dl > div { display: flex; gap: 8px; }
+.skill-package-about dd { margin: 0; color: var(--user-ink, var(--foreground)); }
+.skill-package-modal .skill-package-tree, .skill-package-modal .skill-package-preview-body { scrollbar-width: none; }
+.skill-package-modal .skill-package-tree::-webkit-scrollbar, .skill-package-modal .skill-package-preview-body::-webkit-scrollbar { display: none; }
+.skill-origin-label { padding: 2px 8px; border-radius: var(--r-sm); background: var(--user-surface-hover, var(--muted)); color: var(--user-ink-muted); font-size: var(--fs-caption); line-height: 20px; white-space: nowrap; }
+.local-skills-toggle > span { font-size: var(--fs-caption); color: var(--user-ink-muted); white-space: nowrap; }
+.local-skills-empty { margin: 24px 0; line-height: 1.8; color: var(--user-ink-muted); }
+.local-skills-page > .app-section-page-content { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.local-skills-content { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding-top: 4px; }
+.local-skills-content::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.local-skills-pagination { display: flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 12px; padding-top: 16px; }
+:where(.local-skills-page) .workspace-list-row { display: flex; align-items: center; gap: 24px; padding: 22px 0; border-bottom: 1px solid var(--user-border); }
+:where(.local-skills-page) .workspace-list-row:last-of-type { border-bottom: 0; }
+:where(.local-skills-page) .workspace-list-copy { flex: 1; min-width: 0; }
+:where(.local-skills-page) .workspace-list-copy h2 { font-size: var(--fs-body); line-height: 22px; font-weight: 500; color: var(--user-ink); }
+:where(.local-skills-page) .workspace-list-controls { display: flex; flex-shrink: 0; align-items: center; justify-content: flex-end; gap: 16px; }
+:where(.local-skills-page) .workspace-item-title { padding: 0; color: inherit; text-align: start; cursor: pointer; border-radius: var(--r-sm); }
+:where(.local-skills-page) .workspace-item-title:hover { color: var(--user-ink-muted); }
+:where(.local-skills-page) .workspace-item-title:focus-visible { outline: 2px solid var(--user-accent); outline-offset: 4px; }
+@media (max-width: 640px) {
+    .local-skills-page .workspace-list-row { flex-direction: column; align-items: stretch; gap: 14px; padding: 18px 0; }
+    .local-skills-page .workspace-list-controls { justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
+}

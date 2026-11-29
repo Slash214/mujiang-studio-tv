@@ -16,10 +16,6 @@ export const READ_ONLY_PLUGIN_OPS = new Set([
     "skill.catalog",
     "skill.get",
     "skill.file",
-    "skill.market.search",
-    "skill.market.get",
-    "skill.market.file",
-    "skill.publish.status",
     "project.media.search",
     "project.canvas.search",
 ]);

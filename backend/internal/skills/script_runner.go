@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -445,7 +444,7 @@ func (s *Service) extractVerifiedSkillPackage(version *model.SkillVersion, files
 			return kernel.BadAuthRequest("技能包不能包含软链接或特殊文件")
 		}
 		normPath, err := normalizeSkillPath(entry.Name)
-		if err != nil || normPath != entry.Name {
+		if err != nil || normPath != entry.Name || (version.MarketReleaseJSON != "" && !SafeFilePath(normPath)) {
 			return kernel.BadAuthRequest("技能包文件路径无效")
 		}
 		meta, ok := expected[normPath]
@@ -465,8 +464,8 @@ func (s *Service) extractVerifiedSkillPackage(version *model.SkillVersion, files
 		if total > maxSkillPackageBytes {
 			return errSkillPackageTooLarge()
 		}
-		sum := sha256.Sum256(data)
-		if int64(len(data)) != meta.Size || hex.EncodeToString(sum[:]) != meta.SHA256 {
+
+		if int64(len(data)) != meta.Size || Digest(data) != meta.SHA256 {
 			return kernel.NewAppError(409, "技能文件内容校验失败，请重新选择")
 		}
 		targetPath := filepath.Join(cleanDest, filepath.FromSlash(normPath))

@@ -1,12 +1,8 @@
-import { hasBuiltinChannelProfileUpgrade, subscribeBuiltinPresets, syncBuiltinPresetFromModule } from "@/lib/builtin-service-presets";
 import { createBeefTVPluginHost } from "@/lib/plugins/plugin-host-runtime";
 import { getRegisteredPlugin, listRegisteredPlugins } from "@/lib/plugins/plugin-registry";
 import type { BeefTVPluginHost, PluginManifest, PluginManifestV2 } from "@/lib/plugins/plugin-types";
 import { disposePluginContributions } from "@/lib/plugins/slot-registry";
-import { localWorkspaceConfig } from "@/lib/user-session";
 import { reportPluginLoadError, type BackendPlugin } from "@/services/api/plugins";
-import { getCanonicalModelConfig, mutateModelConfig } from "@/services/model-config-repository";
-import { useConfigStore } from "@/stores/use-config-store";
 import {
     isPluginEffectivelyEnabled,
     onPluginStoreLifecycleChange,
@@ -108,25 +104,6 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, pluginId: string
     });
 }
 
-export function reconcileLocalChannelsAfterPresetSync(): void {
-    const configStore = useConfigStore.getState();
-    if (!hasBuiltinChannelProfileUpgrade(configStore.config?.channels)) {
-        return;
-    }
-    const nextLocal = localWorkspaceConfig(configStore.config);
-    configStore.replaceConfig(nextLocal);
-    if (getCanonicalModelConfig() !== null) {
-        void mutateModelConfig((base) => {
-            const migrated = localWorkspaceConfig(base);
-            return { config: migrated, result: true };
-        })
-            .then(({ config }) => useConfigStore.getState().replaceConfig(localWorkspaceConfig(config)))
-            .catch(() => undefined);
-    }
-}
-
-// 无论合作伙伴模块是在激活当下同步，还是等后端权威目录到达后延迟重放，只要内置预设变化就自动升级已存渠道档案。
-subscribeBuiltinPresets(reconcileLocalChannelsAfterPresetSync);
 
 export function recoverIfRevisionChanged(
     pluginId: string,
@@ -185,9 +162,6 @@ export async function activateClientPluginModule(
             timeoutMs,
             pluginId,
         );
-        if (options?.manifest?.trusted !== false) {
-            syncBuiltinPresetFromModule(pluginId, mod);
-        }
 
         activeCleanups.set(pluginId, () => {
             try {

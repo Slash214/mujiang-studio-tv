@@ -83,11 +83,6 @@ export const DEFERRED_HOST_TOOL_LABELS = new Set([
   'file.export',
   // workspace 技能市场、投稿与底层网关
   'skill.catalog',
-  'skill.market.search',
-  'skill.market.get',
-  'skill.market.file',
-  'skill.publish.prepare',
-  'skill.publish.status',
   'skill.draft',
   'business.list',
   'business.call',

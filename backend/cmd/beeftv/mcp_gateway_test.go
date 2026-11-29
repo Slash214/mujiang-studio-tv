@@ -95,7 +95,7 @@ func businessFixture(t *testing.T) (*httptest.Server, func() []string) {
 				{"id":"canvas.get","category":"canvas","summary":"读画布","readOnly":true,"params":{"type":"object"}},
 				{"id":"canvas.video.extract_frames","category":"media","summary":"视频抽首尾帧","readOnly":false,"params":{"type":"object","properties":{"canvasId":{"type":"string"},"nodeId":{"type":"string"},"preset":{"type":"string"}}}},
 				{"id":"conversation.search","category":"workspace","summary":"搜对话","readOnly":true,"params":{"type":"object"}},
-				{"id":"skill.publish.prepare","category":"workspace","summary":"发技能","readOnly":true,"params":{"type":"object"}}
+				{"id":"conversation.preview","category":"workspace","summary":"发技能","readOnly":true,"params":{"type":"object"}}
 			]}}`))
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/business/tools"):
 			_, _ = w.Write([]byte(`{"code":0,"data":{"tools":[

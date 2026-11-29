@@ -20,12 +20,6 @@ func validateDesktopArgs(args []string) error {
 			i++
 			continue
 		}
-		if strings.HasPrefix(arg, "beeftv:") {
-			if _, err := skillLinkRoute(arg); err != nil {
-				return err
-			}
-			continue
-		}
 		switch arg {
 		case "--harness-attach-only":
 			return fmt.Errorf("--harness-attach-only 需要同时指定 --harness-runtime")

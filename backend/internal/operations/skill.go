@@ -43,6 +43,29 @@ func skillScriptRunParams() json.RawMessage {
 }
 
 func registerSkillOps(r *Registry) {
+	r.Register(Op{ID: "skill.draft", AssistantCanvas: true, Scope: ScopeCanvas, Summary: "保存私人技能草稿（不上传）", Params: json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"},"name":{"type":"string"},"description":{"type":"string"},"instruction":{"type":"string"}},"required":["canvasId","name","description","instruction"],"additionalProperties":false}`), Handler: func(ctx *Context, raw json.RawMessage) (any, error) {
+		var a struct {
+			CanvasID    string `json:"canvasId"`
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			Instruction string `json:"instruction"`
+		}
+		if e := decodeParams(raw, &a); e != nil {
+			return nil, e
+		}
+		p, ok := ctx.Domain.(interface {
+			DraftSkill(string, skills.SkillMutationRequest) (*skills.SkillItem, error)
+		})
+		if !ok {
+			return nil, Unsupported("skill_unavailable", "当前工作区无法保存技能草稿")
+		}
+		if _, e := ctx.Domain.UserCanvasProject(ctx.UserID, a.CanvasID); e != nil {
+			return nil, mapDomainError(e)
+		}
+		v, e := p.DraftSkill(ctx.UserID, skills.SkillMutationRequest{SkillName: a.Name, Description: a.Description, Instruction: a.Instruction, Tag: "others", IsPrivate: true})
+		return v, mapDomainError(e)
+	}})
+
 	r.Register(Op{AssistantCanvas: true, ID: "skill.catalog", Summary: "列出已安装技能", ReadOnly: true, Scope: ScopeWorkspaceRead,
 		Params: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},"q":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"}}}`),
 		Handler: func(ctx *Context, raw json.RawMessage) (any, error) {

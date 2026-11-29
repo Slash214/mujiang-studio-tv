@@ -1,16 +1,14 @@
 import { ChoiceBrowser, type BrowserChoice } from "./choice-browser";
-import { builtinPresetForProtocol } from "@/lib/builtin-service-presets";
 import { cleanChannelBaseUrl, isRawChannelBaseUrl } from "@/lib/channel-url";
 import { STANDARD_PROTOCOLS, type ModelProtocolDefinition, type ProtocolCapability } from "@/lib/model-protocols";
 import { protocolSignatureAuth } from "@/lib/service-credentials";
 
-type ProtocolGroupKey = "matched" | "generic" | "local" | "partner" | "vendor";
+type ProtocolGroupKey = "matched" | "generic" | "local" | "vendor";
 
 const GROUP_META: Record<ProtocolGroupKey, { order: number; label: string; hint: string }> = {
     matched: { order: 0, label: "匹配当前服务地址", hint: "与当前渠道 Base URL 对应" },
     generic: { order: 1, label: "常用与通用兼容", hint: "OpenAI 兼容与中转站首选" },
     local: { order: 2, label: "本地与工作流接口", hint: "本机服务或工作流 API" },
-    partner: { order: 3, label: "预置合作渠道专用", hint: "对应内置合作服务，一般无需改选" },
     vendor: { order: 4, label: "官方与厂商专用接口", hint: "直连平台官方 API 时按厂商选择" },
 };
 
@@ -95,12 +93,6 @@ function matchesChannelBaseUrl(protocol: ModelProtocolDefinition, channelBaseUrl
         }
     }
 
-    if (isLoopbackHost(channelHost.hostname)) return false;
-    const preset = builtinPresetForProtocol(protocol.value);
-    if (preset) {
-        if (preset.hosts.some((host) => host.toLowerCase() === channelHost.hostname)) return true;
-        if (preset.hostSuffixes.some((suffix) => channelHost.hostname.endsWith(suffix.toLowerCase()))) return true;
-    }
     return false;
 }
 
@@ -117,13 +109,10 @@ function protocolGroupKey(protocol: ModelProtocolDefinition, channelBaseUrl?: st
     if (matchesChannelBaseUrl(protocol, channelBaseUrl)) return "matched";
     if (isLocalOrWorkflowProtocol(protocol)) return "local";
     if (isGenericProtocol(protocol)) return "generic";
-    if (builtinPresetForProtocol(protocol.value)) return "partner";
     return "vendor";
 }
 
 function protocolVendorTag(protocol: ModelProtocolDefinition, group: ProtocolGroupKey): string {
-    const preset = builtinPresetForProtocol(protocol.value);
-    if (preset) return preset.name;
     const host = readableHostLabel(protocol.baseUrl);
     if (host) return host;
     const vendor = protocol.vendor?.trim() || "";
@@ -136,8 +125,6 @@ function protocolVendorTag(protocol: ModelProtocolDefinition, group: ProtocolGro
 function protocolDescription(protocol: ModelProtocolDefinition, group: ProtocolGroupKey): string {
     const raw = protocol.description?.trim() || "";
     if (raw && raw !== protocol.label && !/独立请求协议插件[。.]?$/.test(raw)) return raw;
-    const preset = builtinPresetForProtocol(protocol.value);
-    if (preset) return `适用于「${preset.name}」渠道的专用接口。`;
     if (protocol.workflows?.length) return "工作流接口，模型 ID 请填写服务商提供的工作流标识。";
     if (protocol.authType === "none") return "本地服务接口，通常无需填写 API Key。";
     if (protocolSignatureAuth(protocol.value, protocol.authType)) return "官方签名接口，需成对填写 Access Key 与 Secret Key。";
@@ -177,7 +164,7 @@ export function buildProtocolBrowserOptions(
         const endpointPreset = matchingProtocolPreset(protocol, channelBaseUrl);
         const group = endpointPreset ? "matched" : protocolGroupKey(protocol, channelBaseUrl);
         const preferredIndex = preferredOrder.indexOf(protocol.value);
-        const familyKey = builtinPresetForProtocol(protocol.value)?.name || readableHostLabel(protocol.baseUrl) || protocol.label;
+        const familyKey = readableHostLabel(protocol.baseUrl) || protocol.label;
         return { protocol, group, preferredIndex, familyKey, endpointPreset };
     });
 
@@ -196,7 +183,6 @@ export function buildProtocolBrowserOptions(
 
     return ranked.map(({ protocol, group, endpointPreset }) => {
         const meta = GROUP_META[group];
-        const preset = builtinPresetForProtocol(protocol.value);
         const authLabel = protocolAuthLabel(protocol);
         const suggestedBaseUrl = endpointPreset?.baseUrl.trim() || (!isLoopbackPlaceholderBaseUrl(protocol) ? protocol.baseUrl?.trim() : "");
         const details: BrowserChoice["details"] = [
@@ -212,7 +198,6 @@ export function buildProtocolBrowserOptions(
             protocol.value,
             protocol.vendor,
             protocol.baseUrl,
-            preset?.name,
             ...(protocol.presets?.map((item) => item.label) || []),
         ].filter(Boolean);
 

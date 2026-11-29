@@ -274,14 +274,12 @@ export function createBeefTVPluginHost(pluginId: string, manifest?: PluginManife
                 if (!parseHttpOrigin(baseUrl)) {
                     throw new Error("渠道接口地址必须以 http:// 或 https:// 开头");
                 }
-                const [{ BUILTIN_PRESETS }, { MODEL_SERVICE_PRESETS, servicePresetFor }, { withChannels }] = await Promise.all([
-                    import("@/lib/builtin-service-presets"),
+                const [{ MODEL_SERVICE_PRESETS }, { withChannels }] = await Promise.all([
                     import("@/lib/model-service-presets"),
                     import("@/pages/settings/channel-settings-pane"),
                 ]);
                 const presetIds = [
                     ...MODEL_SERVICE_PRESETS.map((item) => item.id),
-                    ...Object.keys(BUILTIN_PRESETS),
                 ];
                 const { config: savedConfig, result: savedChannel } = await mutateModelConfig((base) => {
                     const latest = normalizeConfigSnapshot({ config: base }).config;
@@ -289,10 +287,7 @@ export function createBeefTVPluginHost(pluginId: string, manifest?: PluginManife
                     if (!isTrusted && reserved.has(targetId)) {
                         throw new Error(`插件 ${pluginId} 仅允许写入自身命名空间下的模型渠道`);
                     }
-                    const existing = latest.channels.find((item) => item.id === targetId)
-                        || (isTrusted && allowedPrefix !== "compatible"
-                            ? latest.channels.find((item) => item.scope !== "system" && !item.pinned && !item.credentialRef && servicePresetFor(item) === allowedPrefix)
-                            : undefined);
+                    const existing = latest.channels.find((item) => item.id === targetId);
                     if (existing?.scope === "system" || existing?.pinned || existing?.credentialRef) {
                         throw new Error("不允许覆盖系统内置或受管凭证渠道");
                     }
