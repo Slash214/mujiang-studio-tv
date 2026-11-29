@@ -21,6 +21,11 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 | `web/src/components/layout/workspace-sidebar-social-links.tsx` | 110 | GitHub 入口指向幕匠仓库，地址在 `web/src/mujiang/brand.ts`。 |
 | `web/src/components/ui/aceternity/full-screen-loader.tsx` | 15、44 | 加载画面使用幕匠品牌名、标语和紧凑标识。 |
 | `web/src/lib/model-protocols.ts` | 166 | `wan` 生图模型不要被判成视频。 |
+| `web/src/services/workspace-resource-storage.ts` | 4、14 | M13：幕匠共享工作区使用后端资源库、素材库和文件夹接口。 |
+| `web/test/helpers/localforage-bun-preload.ts` | 5–6 | M13：Bun 测试默认使用上游存储策略，幕匠专项用例显式切换。此配置仅由测试运行器加载。 |
+| `web/src/pages/canvas/use-canvas-upload.ts` | 34–35、242、278、311–319、348 | M13：根据工作区保存策略区分本地缓存、等待后端保存和后端已保存。 |
+| `web/src/pages/canvas/canvas-upload-asset-payload.ts` | 8–9、23 | M13：向画布插入图片、视频或音频前，核对资源引用并处理需要补传的原件。 |
+| `web/src/pages/canvas/use-canvas-upload-dnd.ts` | 13–14、188–192、203、211 | M13：在线地址与素材选择器共用原件读取逻辑。获取失败时保留现有节点，提示重新选择源文件。 |
 | `web/src/stores/use-appearance-store.ts` | 10、130、164 | 默认品牌名、未配置时的图标、工作室标识。常量取自 `web/src/mujiang/brand.ts`。 |
 | `web/src/mujiang/styles/brand.css` | 1 | 幕匠加载画面标识、遮罩和品牌文字。入口是 `application.tsx:6`。 |
 | `web/package.json` | 无法注释 | `dev`、`dev:slim`、`start` 使用 13000 端口。 |

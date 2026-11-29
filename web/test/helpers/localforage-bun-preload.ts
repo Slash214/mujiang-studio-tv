@@ -2,6 +2,9 @@ import { beforeAll, setDefaultTimeout } from "bun:test";
 import localforage from "localforage";
 import "./localforage-bun-memory";
 
+// MUJIANG: (M13) 上游用例使用原有存储策略，幕匠用例显式启用共享工作区。
+process.env.VITE_MUJIANG_SHARED_WORKSPACE = "false";
+
 setDefaultTimeout(30_000);
 
 // Production modules configure the default instance before tests install spies.

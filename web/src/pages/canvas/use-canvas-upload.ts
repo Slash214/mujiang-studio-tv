@@ -31,6 +31,8 @@ import {
 } from "@/lib/canvas/script-document-import";
 import { getDataUrlByteSize } from "@/lib/image-utils";
 import { isLocalRuntimeMode } from "@/lib/runtime-mode";
+import { isMujiangSharedWorkspace } from "@/mujiang/shared-workspace"; // MUJIANG: (M13)
+import { startSharedUploadFeedback } from "@/mujiang/upload-feedback"; // MUJIANG: (M13)
 import { getProjectUnit } from "@/services/api/projects";
 import { http } from "@/services/api/request";
 import { ownedResourceStorageKey, resourceIdFromStorageKey } from "@/services/api/resources";
@@ -237,6 +239,7 @@ export function useCanvasUpload({
         activeUploadsRef.current.add(id);
         pageUi.getState().setUploadProgress(id, undefined);
         const progress = startUploadStatus(replaceId ? "替换文件" : "上传文件", "读取文件信息", domainProjectId ? 4 : 3);
+        const shared = isMujiangSharedWorkspace() ? startSharedUploadFeedback(file.name) : undefined; // MUJIANG: (M13) 可见的文件处理回执。
         let placeholderApplied = false;
         const uploadAttemptId = createFileUploadAttemptId();
         const supportedType = resolveScriptOrUploadNodeType(file, uploadNodeType(file));
@@ -272,7 +275,7 @@ export function useCanvasUpload({
                 progress.update(percent === 100 ? "文件已传输，正在保存与处理" : `已上传 ${percent}%`, 2);
             };
             const localRuntime = isLocalRuntimeMode();
-            progress.update(localRuntime ? "保存文件到本地资源目录" : "上传文件并同步资源", 2);
+            progress.update(shared ? "等待后端保存" : localRuntime ? "保存文件到本地资源目录" : "上传文件并同步资源", 2); // MUJIANG: (M13) 等待后端回执。
             let metadata: CanvasNodeData["metadata"];
             if (placeholder.type === CanvasNodeType.Image) {
                 metadata = imageMetadata(await uploadImage(file, onProgress));
@@ -305,6 +308,15 @@ export function useCanvasUpload({
             const persisted = await persistMediaNode(node, guard.signal);
             if (!guard.alive()) return null;
             const browserFallback = Boolean(metadata.storageKey && !resourceIdFromStorageKey(metadata.storageKey));
+            if (shared) { // MUJIANG: (M13) 只在资源与素材关联均已确认时标记完成。
+                const receipt = shared.finish(metadata.storageKey, persisted);
+                if (!receipt.saved) {
+                    progress.fail(receipt.detail);
+                    return null;
+                }
+                progress.done(receipt.detail);
+                return id;
+            }
             // Keep the mode decision from the start of this upload. Runtime
             // hydration can finish while the file is being processed; reading
             // the global mode again here could produce contradictory local and
@@ -333,6 +345,7 @@ export function useCanvasUpload({
             message.error(details);
             return null;
         } finally {
+            shared?.close(); // MUJIANG: (M13) 关闭未结算回执。
             pageUi.getState().setUploadProgress(id, undefined);
             activeUploadsRef.current.delete(id);
         }
