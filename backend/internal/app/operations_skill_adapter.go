@@ -72,3 +72,7 @@ func (s *Service) checkAgentSkillRequirements(domain *skills.Service, userID str
 	}
 	return nil
 }
+
+func (s *operationSession) DraftSkill(user string, input skills.SkillMutationRequest) (*skills.SkillItem, error) {
+	return skills.New(s.repo, s.service.dataDir, nil).CreateSkill(user, input)
+}

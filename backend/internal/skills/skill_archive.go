@@ -6,7 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"infinite-canvas/backend/internal/kernel"
-	"infinite-canvas/backend/internal/skillhub"
+
 	"io"
 	"os"
 	"path"
@@ -16,11 +16,11 @@ import (
 )
 
 type skillPackageMetadata struct {
-	Name          string
-	TechnicalName string
-	Description   string
-	Version       string
-	MarketRelease *skillhub.Release
+	versionPolicyJSON string
+	Name              string
+	TechnicalName     string
+	Description       string
+	Version           string
 }
 
 func archiveFromMarkdown(data []byte, fallbackName string, fallbackDescription string) (skillPackageArchive, error) {
@@ -210,8 +210,8 @@ func matchSkillSubdirBySkillID(raw map[string][]byte, skillID string) string {
 		if dir != "." && strings.EqualFold(path.Base(dir), skillID) {
 			return dir
 		}
-		parsed := skillhub.ParseSkillMarkdown(raw[filePath])
-		if strings.EqualFold(parsed.TechnicalName, skillID) || strings.EqualFold(parsed.Name, skillID) {
+		parsed := ParseSkillMarkdown(raw[filePath])
+		if strings.EqualFold(SkillName(parsed), skillID) || strings.EqualFold(parsed.Name, skillID) {
 			return dir
 		}
 	}
@@ -270,7 +270,7 @@ func encodeSkillArchive(files map[string][]byte) ([]byte, error) {
 }
 
 func parseSkillPackageMetadata(data []byte) skillPackageMetadata {
-	parsed := skillhub.ParseSkillMarkdown(data)
+	parsed := ParseSkillMarkdown(data)
 	return skillPackageMetadata{
 		Name:          fitRunes(parsed.Name, maxSkillNameRunes),
 		TechnicalName: parsed.TechnicalName,

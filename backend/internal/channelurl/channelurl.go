@@ -12,7 +12,6 @@ const (
 	BeefTVLegacyHost       = "beeftv.app"
 	BeefTVProductionOrigin = "https://" + BeefTVProductionHost
 	BeefTVLegacyOrigin     = "https://" + BeefTVLegacyHost
-	skillHubAPIPath        = "/api/beeftv/skillhub/v1"
 )
 
 // IsBeefTVHost reports whether host is an official BeefTV production host
@@ -60,31 +59,6 @@ func CanonicalBeefTVOrigin(raw string) (string, bool) {
 	default:
 		return "", false
 	}
-}
-
-// IsOfficialSkillHubEndpoint reports whether raw targets the official BeefTV
-// SkillHub v1 API on either beeftv.cn or legacy beeftv.app.
-func IsOfficialSkillHubEndpoint(raw string) bool {
-	parsed, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || parsed.User != nil || parsed.Opaque != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return false
-	}
-	if !strings.EqualFold(parsed.Scheme, "https") {
-		return false
-	}
-	if port := parsed.Port(); port != "" && port != "443" {
-		return false
-	}
-	if !IsBeefTVHost(parsed.Hostname()) {
-		return false
-	}
-	return strings.TrimRight(parsed.Path, "/") == skillHubAPIPath
-}
-
-// SameOfficialSkillHubEndpoint reports whether two SkillHub endpoints both
-// belong to the official BeefTV SkillHub market (beeftv.cn / beeftv.app).
-func SameOfficialSkillHubEndpoint(a, b string) bool {
-	return IsOfficialSkillHubEndpoint(a) && IsOfficialSkillHubEndpoint(b)
 }
 
 var apiPrefixes = []string{"/api/plan/v3", "/api/v3", "/api/v1", "/v1beta", "/v1", "/v2", "/v3", "/v4"}

@@ -376,7 +376,7 @@ func TestPackageRejectsMissingAgentRuntime(t *testing.T) {
 
 func TestPackageWindowsAcceptsBundledPluginsInAgentHostAndRejectsSubdirInPluginPackages(t *testing.T) {
 	bin := writeFakeWindowsBin(t, t.TempDir())
-	for _, dirName := range []string{"beeftv-plugin-market", "beeftv-plugin-ll2"} {
+	for _, dirName := range []string{"example-bundled-plugin", "another-bundled-plugin"} {
 		pkgFile := filepath.Join(bin, "agent-host", "bundled-plugins", dirName, "package.json")
 		if err := os.MkdirAll(filepath.Dir(pkgFile), 0o755); err != nil {
 			t.Fatal(err)
@@ -390,18 +390,18 @@ func TestPackageWindowsAcceptsBundledPluginsInAgentHostAndRejectsSubdirInPluginP
 		t.Fatalf("packageBundle with agent-host/bundled-plugins failed: %v", err)
 	}
 	entries := zipNames(t, out)
-	for _, dirName := range []string{"beeftv-plugin-market", "beeftv-plugin-ll2"} {
+	for _, dirName := range []string{"example-bundled-plugin", "another-bundled-plugin"} {
 		want := "agent-host/bundled-plugins/" + dirName + "/package.json"
 		if !entries[want] {
 			t.Fatalf("missing %s in packaged Windows zip", want)
 		}
 	}
 
-	badSubdirFile := filepath.Join(bin, "plugin-packages", "beeftv-plugin-market", "package.json")
+	badSubdirFile := filepath.Join(bin, "plugin-packages", "example-bundled-plugin", "package.json")
 	if err := os.MkdirAll(filepath.Dir(badSubdirFile), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(badSubdirFile, []byte(`{"name":"beeftv-plugin-market"}`), 0o644); err != nil {
+	if err := os.WriteFile(badSubdirFile, []byte(`{"name":"example-bundled-plugin"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := packageBundle(platformWindowsAMD64, bin, filepath.Join(t.TempDir(), "bad.zip")); err == nil || !strings.Contains(err.Error(), "plugin-packages") {

@@ -1,5 +1,4 @@
 // beeftv 的工作区命令与内置 pi/MCP 共用本地业务操作层，不另开数据库或 worker。
-// skills 子命令直接访问远程技能市场，不要求安装或运行桌面应用。
 package main
 
 import (
@@ -384,9 +383,6 @@ func run(args []string) error {
 		fmt.Println(buildinfo.Current().Version)
 		return nil
 	}
-	if args[0] == "skills" {
-		return runSkills(args[1:])
-	}
 	if args[0] == "diagnostics" {
 		return runDiagnostics(args[1:])
 	}
@@ -452,7 +448,6 @@ func run(args []string) error {
 func usage() {
 	fmt.Fprint(os.Stderr, `beeftv — BeefTV 业务操作命令行（连接正在运行的本地工作区）
 
-  beeftv skills help  （远程技能市场，无需运行桌面应用）
   beeftv diagnostics analyze --file <diagnostics.zip>  （离线分析，无需运行桌面应用）
   beeftv plugin validate|try <插件目录>  （离线检查接口插件、预览将发出的请求，无需运行桌面应用）
   beeftv ops [--read-only] [--json]
@@ -1058,7 +1053,7 @@ func runMCP(c *client, args []string) error {
 }
 
 func isDefaultMCPOperation(id string) bool {
-	return !strings.HasPrefix(id, "conversation.") && !strings.HasPrefix(id, "skill.publish.") && id != "skill.script.run" && id != "canvas.document.patch"
+	return !strings.HasPrefix(id, "conversation.") && id != "skill.script.run" && id != "canvas.document.patch"
 }
 
 func orNone(value string) string {

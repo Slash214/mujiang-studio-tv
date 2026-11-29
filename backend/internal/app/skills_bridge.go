@@ -44,3 +44,5 @@ func (s *Service) EnsureSkillPackages() error {
 func (s *Service) SyncGitHubSkill(userID string, skillID string) (*SkillItem, error) {
 	return s.skillDomain().SyncGitHubSkill(userID, skillID)
 }
+
+func (s *Service) SkillsDomain() *skills.Service { return s.skillDomain() }

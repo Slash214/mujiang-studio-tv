@@ -12,7 +12,6 @@ import type { AssistantAttachment, AssistantGenerationProposal, AssistantSkillSe
 import type { CanvasNodeData } from "@/types/canvas";
 import { listAddedSkills, type Skill } from "@/services/api/skills";
 import { SkillInstallModal } from "@/pages/skills/skill-install-modal";
-import { AssistantPublicationEntry } from "@/pages/skills/assistant-publication-entry";
 import { Link } from "react-router";
 import { attachmentFromCanvasReference, attachmentRangeError, readAssistantInputDraft, saveAssistantInputDraft, uploadAssistantAttachment, type AssistantInputDraft } from "@/services/assistant-attachments";
 import { CanvasAssistantAttachments } from "./canvas-assistant-attachments";
@@ -271,8 +270,8 @@ export function CanvasAssistantSidebar(props: Props) {
                             <span className="canvas-assistant-header-pill-label">设定集</span>
                         </button>
                     </Tooltip>
-                    <Tooltip title="打开技能市场与已安装技能">
-                        <Link to="/skills" className="canvas-assistant-header-pill" aria-label="打开技能市场和我的投稿">
+                    <Tooltip title="打开我的技能">
+                        <Link to="/skills" className="canvas-assistant-header-pill" aria-label="打开我的技能">
                             <Blocks size={13.5} aria-hidden="true" />
                             <span className="canvas-assistant-header-pill-label">技能</span>
                         </Link>
@@ -430,7 +429,6 @@ export function CanvasAssistantSidebar(props: Props) {
                     readOnly={readOnly}
                     onRevoke={() => void assistant.revokeActiveMandate()}
                 />
-                <AssistantPublicationEntry canvasId={assistant.canvasId} turnCount={assistant.turns.length} running={assistant.streaming} />
                 {props.continuation?.notice ? <div className="canvas-assistant-card" aria-label="自动继续状态">
                     <span role="status">{props.continuation.notice}</span>
                     <div className="canvas-assistant-card-actions">

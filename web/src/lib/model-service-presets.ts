@@ -5,20 +5,8 @@ import { inferProtocolCapabilityFromModel, modelProtocolDefinition, modelProtoco
 import { cleanChannelBaseUrl, isRawChannelBaseUrl } from "@/lib/channel-url";
 import { catalogEndpointCapability, type ChannelModelCatalogItem } from "@/lib/channel-model-catalog";
 import { serviceCredentialGuide } from "@/lib/service-credentials";
-import {
-    BUILTIN_PRESETS,
-    COMPATIBLE_CANDIDATES,
-    LL2_CHANNEL_ID,
-    YSDUI_CHANNEL_ID,
-    allKnownBuiltinPresets,
-    builtinPreset,
-    builtinProtocolsAvailable,
-    isBuiltinPartnerLiveAt,
-    subscribeBuiltinPresets,
-    upgradeBuiltinModelProfile,
-} from "@/lib/builtin-service-presets";
 
-export type ModelServicePresetId = "compatible" | "openai" | "gemini" | "ark" | typeof LL2_CHANNEL_ID | typeof YSDUI_CHANNEL_ID | (string & {});
+export type ModelServicePresetId = "compatible" | "openai" | "gemini" | "ark" | (string & {});
 
 export type ModelServicePresetItem = {
     id: ModelServicePresetId;
@@ -45,134 +33,25 @@ const DIRECT_SERVICE_PRESETS: readonly ModelServicePresetItem[] = [
     { id: "ark", name: "火山方舟", subtitle: "文本 · 即梦图片 · Seedance 视频", icon: "Volcengine", baseUrl: "https://ark.cn-beijing.volces.com/api/v3", apiFormat: "openai" },
 ];
 
-function makeBuiltinPresetEntry(id: string): ModelServicePresetItem {
-    return {
-        id,
-        get name() {
-            return builtinPreset(id)?.name ?? id;
-        },
-        get subtitle() {
-            return builtinPreset(id)?.subtitle ?? "多模态算力服务";
-        },
-        get icon() {
-            const raw = builtinPreset(id)?.icon;
-            if (id === LL2_CHANNEL_ID && (!raw || raw === "OpenAI")) return "LL2";
-            return raw ?? "OpenAI";
-        },
-        get baseUrl() {
-            return builtinPreset(id)?.baseUrl ?? "";
-        },
-        get website() {
-            const entry = builtinPreset(id);
-            return entry?.keysUrl ?? entry?.websiteUrl;
-        },
-        apiFormat: "openai",
-    };
-}
 
-function orderedBuiltinPresetIds(): string[] {
-    return Object.entries(BUILTIN_PRESETS)
-        .sort((a, b) => (a[1].order ?? 999) - (b[1].order ?? 999))
-        .map(([id]) => id);
-}
 
-function orderedAllKnownPresetIds(): string[] {
-    return allKnownBuiltinPresets()
-        .sort((a, b) => (a[1].order ?? 999) - (b[1].order ?? 999))
-        .map(([id]) => id);
-}
-
-export const MODEL_SERVICE_PRESETS: ModelServicePresetItem[] = [];
-
-function syncModelServicePresetsArray() {
-    MODEL_SERVICE_PRESETS.splice(
-        0,
-        MODEL_SERVICE_PRESETS.length,
-        COMPATIBLE_PRESET,
-        ...orderedAllKnownPresetIds().map((id) => makeBuiltinPresetEntry(id)),
-        ...DIRECT_SERVICE_PRESETS,
-    );
-}
-syncModelServicePresetsArray();
-subscribeBuiltinPresets(syncModelServicePresetsArray);
-
-/** 返回左侧「合作伙伴」分区展示的在期合作商列表；编辑已存渠道时保留该渠道所属的已到期或已下线合作商。 */
-export function partnerServicePresets(includePresetId?: ModelServicePresetId, nowMs = Date.now()): ModelServicePresetItem[] {
-    const items = orderedBuiltinPresetIds()
-        .filter((id) => {
-            const plugin = BUILTIN_PRESETS[id];
-            if (!plugin || plugin.partner === false) return false;
-            return isBuiltinPartnerLiveAt(plugin, nowMs) || id === includePresetId;
-        })
-        .map((id) => makeBuiltinPresetEntry(id));
-    if (includePresetId && !items.some((item) => item.id === includePresetId)) {
-        const retired = builtinPreset(includePresetId);
-        if (retired && retired.partner !== false) {
-            items.push(makeBuiltinPresetEntry(includePresetId));
-        }
-    }
-    return items;
-}
-
-export function standardServicePresets(): ModelServicePresetItem[] {
-    return [COMPATIBLE_PRESET, ...DIRECT_SERVICE_PRESETS];
-}
-
-export function presetKeysUrl(id: ModelServicePresetId): string | undefined {
-    return builtinPreset(id)?.keysUrl;
-}
-
-export function presetPluginId(id: ModelServicePresetId): string | undefined {
-    return builtinPreset(id)?.pluginId;
-}
-
-export function presetPromoText(id: ModelServicePresetId): string | undefined {
-    return builtinPreset(id)?.promoText;
-}
+export const MODEL_SERVICE_PRESETS = [COMPATIBLE_PRESET, ...DIRECT_SERVICE_PRESETS];
 
 export const CAPABILITY_LABELS: Record<ModelCapability, string> = { text: "文本", image: "图片", video: "视频", audio: "音频" };
 
-/** 预设自带的模型数量；用于设置页说明文案，不再从渠道对象上读。 */
-export function presetModelCount(id: ModelServicePresetId): number {
-    return builtinPreset(id)?.models.length ?? 0;
-}
-
-export function builtinPresetDescription(id: ModelServicePresetId): string {
-    return builtinPreset(id)?.presetDescription ?? "";
-}
-
-export function builtinPresetIntro(id: ModelServicePresetId): string {
-    return builtinPreset(id)?.providerIntro ?? "";
-}
-
-export function isBuiltinPresetService(id: ModelServicePresetId): boolean {
-    return Boolean(builtinPreset(id));
-}
 
 export function isTopazUpscaleChannel(channel: Pick<ModelChannel, "id" | "models">): boolean {
     return channel.id === "fal-topaz-upscale" || channel.models.some(model => model.replace(/^\/+/, "").startsWith("topaz/upscale/"));
 }
 
 export function servicePresetFor(channel: ModelChannel): ModelServicePresetId {
-    if (builtinPreset(channel.id)) return channel.id as ModelServicePresetId;
     try {
         const host = new URL(channel.baseUrl).hostname;
-        for (const [id, plugin] of allKnownBuiltinPresets()) {
-            if (plugin.hosts.includes(host) || plugin.hostSuffixes.some((suffix) => host.endsWith(suffix))) return id as ModelServicePresetId;
-        }
         if (host === "api.openai.com") return "openai";
         if (host === "generativelanguage.googleapis.com") return "gemini";
         if (/^ark\.[a-z0-9-]+\.(?:volces|bytepluses)\.com$/.test(host)) return "ark";
     } catch { /* An unfinished connection has no provider identity yet. */ }
     return "compatible";
-}
-
-export function presetCatalogFor(id: ModelServicePresetId): ChannelModelCatalogItem[] {
-    return (builtinPreset(id)?.models ?? []).map((item) => ({
-        id: item.model,
-        displayName: item.displayName,
-        modelType: item.capability as ModelCapability,
-    }));
 }
 
 // 内置接口自带的服务商预设（DeepSeek、Kimi 等）：同一种接口，只是名字和默认地址不同。
@@ -210,37 +89,8 @@ export function createPluginServiceChannel(service: ModelProtocolDefinition, cha
     };
 }
 
-export function ll2ProtocolsAvailable(protocols: ModelProtocolDefinition[]): boolean {
-    return builtinProtocolsAvailable(LL2_CHANNEL_ID, protocols);
-}
-
-export function ysduiProtocolsAvailable(protocols: ModelProtocolDefinition[]): boolean {
-    return builtinProtocolsAvailable(YSDUI_CHANNEL_ID, protocols);
-}
-
-export function createServicePresetChannel(id: ModelServicePresetId, channelId: string, protocols?: ModelProtocolDefinition[]): ModelChannel {
+export function createServicePresetChannel(id: ModelServicePresetId, channelId: string): ModelChannel {
     const preset = MODEL_SERVICE_PRESETS.find((item) => item.id === id) ?? COMPATIBLE_PRESET;
-    const plugin = builtinPreset(id);
-    if (plugin) {
-        // 新建预设渠道时还没有旧渠道；已有渠道的自定义模型由插件自己的同步流程合并。
-        const built = plugin.buildChannel({ apiKey: "", baseUrl: preset.baseUrl, selectedModels: undefined, existingChannel: undefined });
-        return {
-            ...createModelChannel({ id: channelId, apiFormat: preset.apiFormat }),
-            name: preset.name,
-            baseUrl: preset.baseUrl,
-            models: built.models,
-            modelProfiles: built.modelProfiles.map((profile) => {
-                const definition = protocols?.find((p) => p.value === profile.protocol && p.capability === profile.capability && p.enabled !== false);
-                return {
-                    ...profile,
-                    capability: profile.capability as ModelCapability,
-                    protocol: definition?.value,
-                    authType: definition?.authType,
-                    capabilityConfig: profile.capabilityConfig as NonNullable<ModelChannel["modelProfiles"]>[number]["capabilityConfig"],
-                };
-            }),
-        };
-    }
     return {
         ...createModelChannel({ id: channelId, apiFormat: preset.apiFormat }),
         name: id === "compatible" ? "" : preset.name,
@@ -251,9 +101,7 @@ export function createServicePresetChannel(id: ModelServicePresetId, channelId: 
 // Endpoint metadata is a hint, only resolve to protocols the host actually offers.
 export function serviceModelProfile(channel: ModelChannel, item: ChannelModelCatalogItem, protocols: ModelProtocolDefinition[], explicitCapability?: ModelCapability): NonNullable<ModelChannel["modelProfiles"]>[number] {
     const preset = channel.apiFormat === "gemini" ? "gemini" : servicePresetFor(channel);
-    const plugin = builtinPreset(preset);
-    const rawExisting = channel.modelProfiles?.find((profile) => profile.model === item.id);
-    const existing = rawExisting ? upgradeBuiltinModelProfile(rawExisting, channel) : rawExisting;
+    const existing = channel.modelProfiles?.find((profile) => profile.model === item.id);
     if (existing?.protocol && !explicitCapability) {
         const matching = protocols.filter((p) => p.value === existing.protocol && p.enabled !== false);
         if (matching.some((p) => p.module)) {
@@ -296,37 +144,17 @@ export function serviceModelProfile(channel: ModelChannel, item: ChannelModelCat
         if (usable && (usable.value !== existing.protocol || usable.authType !== existing.authType || repairedCapabilityConfig !== existing.capabilityConfig || inputModalitiesChanged)) {
             return { ...existing, protocol: usable.value, authType: usable.authType, capabilityConfig: repairedCapabilityConfig, ...(nextInputModalities?.length ? { inputModalities: nextInputModalities } : {}) };
         }
-        const currentProtocol = existing.protocol;
-        const fromBuiltin = plugin?.protocolPrefixes.some((prefix) => currentProtocol.startsWith(prefix)) ?? false;
-        if (usable || !fromBuiltin) {
             return inputModalitiesChanged ? { ...existing, ...(nextInputModalities?.length ? { inputModalities: nextInputModalities } : {}) } : existing;
-        }
-    }
-    const presetModel = plugin?.models.find((presetItem) => presetItem.model === item.id);
-    if (presetModel && (!explicitCapability || explicitCapability === presetModel.capability)) {
-        const definition = protocols.find((protocol) => protocol.value === presetModel.protocol && protocol.capability === presetModel.capability && protocol.enabled !== false);
-        return {
-            ...existing,
-            model: presetModel.model,
-            displayName: existing?.displayName || presetModel.displayName,
-            capability: presetModel.capability as ModelCapability,
-            protocol: definition?.value,
-            authType: definition ? definition.authType : existing?.authType,
-            ...("defaultOptions" in presetModel && presetModel.defaultOptions ? { defaultOptions: presetModel.defaultOptions } : {}),
-            capabilityConfig: existing?.capability === presetModel.capability && existing?.capabilityConfig
-                ? existing.capabilityConfig
-                : presetModel.capabilityConfig as NonNullable<ModelChannel["modelProfiles"]>[number]["capabilityConfig"],
-        };
     }
     const fullvideoFull = ["sd-native-full-2.0", "sd-native-full-2.5", "原生不卡人脸-全参2.0", "原生不卡人脸-全参2.5"].includes(item.id);
     const capability = explicitCapability || existing?.capability || item.modelType || catalogEndpointCapability(item) || (fullvideoFull ? "video" : inferProtocolCapabilityFromModel(item.id));
     const baseCandidates: Partial<Record<ModelServicePresetId, Partial<Record<ModelCapability, string>>>> = {
-        compatible: COMPATIBLE_CANDIDATES,
+        compatible: {text:"chat-completion",audio:"openai-audio",image:"openai-image"},
         openai: { text: "openai-response", image: "openai-image", video: "newapi" },
         gemini: { text: "gemini-generate-content", image: "gemini-image", video: "gemini-veo" },
         ark: { text: "chat-completion", image: "volcengine-ark-image", video: "volcengine-ark-video" },
     };
-    const candidates = plugin?.candidates ?? baseCandidates[preset] ?? {};
+    const candidates = baseCandidates[preset] ?? {};
     const presetEndpointOverrides: Record<string, string> = { "openai-video": "newapi", "openai-videos": "newapi", "video-generations-json": "video-generations-json", "volcengine-ark-video": "volcengine-ark-video" };
     const endpoint = item.supportedEndpointTypes
         ?.map((value) => protocolForEndpointHint([value], presetEndpointOverrides))
@@ -386,47 +214,9 @@ export function mergeSavedServiceChannel<T extends Pick<AiConfig, "channels" | "
     latest: T,
     channel: ModelChannel,
 ): { channels: ModelChannel[]; baseConfig: T; mergedChannel: ModelChannel } {
-    const preset = servicePresetFor(channel);
-    const isSinglePreset = isBuiltinPresetService(preset);
-    const exact = latest.channels.find((item) => item.id === channel.id);
-    const existing = exact ?? (isSinglePreset ? latest.channels.find((item) => servicePresetFor(item) === preset) : undefined);
-    const mergedChannel = existing ? { ...channel, id: existing.id } : channel;
-    const removedIds = new Set<string>();
-    if (existing && isSinglePreset) {
-        for (const item of latest.channels) {
-            if (item.id !== existing.id && servicePresetFor(item) === preset) {
-                removedIds.add(item.id);
-            }
-        }
-    }
-    const channels = existing
-        ? latest.channels
-            .filter((item) => !removedIds.has(item.id))
-            .map((item) => item.id === existing.id ? mergedChannel : item)
-        : [...latest.channels, mergedChannel];
-    const allowedModels = new Set(mergedChannel.models);
-    const remapModel = (val?: string) => {
-        if (!val || !existing || removedIds.size === 0) return val || "";
-        for (const removedId of removedIds) {
-            if (val.startsWith(`${removedId}::`)) {
-                const modelName = val.slice(removedId.length + 2);
-                return allowedModels.has(modelName) ? `${existing.id}::${modelName}` : "";
-            }
-        }
-        return val;
-    };
-    const baseConfig = removedIds.size > 0
-        ? {
-            ...latest,
-            model: remapModel(latest.model),
-            imageModel: remapModel(latest.imageModel),
-            videoModel: remapModel(latest.videoModel),
-            textModel: remapModel(latest.textModel),
-            audioModel: remapModel(latest.audioModel),
-            assistantModel: remapModel(latest.assistantModel),
-            mediaReviewModel: remapModel(latest.mediaReviewModel),
-        }
-        : latest;
-    return { channels, baseConfig, mergedChannel };
+    const channels = latest.channels.some(item => item.id === channel.id)
+        ? latest.channels.map(item => item.id === channel.id ? channel : item)
+        : [...latest.channels, channel];
+    return { channels, baseConfig: latest, mergedChannel: channel };
 }
 

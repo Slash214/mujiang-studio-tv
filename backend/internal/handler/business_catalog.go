@@ -44,19 +44,6 @@ func businessRouteAllowed(method, p string) bool {
 	if p == "/resources/:id/media-ticket" || p == "/resources/:id/asset" || strings.HasPrefix(p, "/resources/:id/asset/") {
 		return false
 	}
-	// Public market reads are ordinary discovery. Publishing grants, private
-	// drafts and the two confirmation actions remain on the desktop UI path.
-	if p == "/skills/market" || strings.HasPrefix(p, "/skills/market/") {
-		if method != http.MethodGet {
-			return false
-		}
-		switch p {
-		case "/skills/market/search", "/skills/market/public", "/skills/market/catalog", "/skills/market/releases/:skillId/:releaseId", "/skills/market/versions/:skillId":
-			return true
-		default:
-			return false
-		}
-	}
 	for _, prefix := range []string{"/assets", "/asset-folders", "/resources", "/canvas-projects", "/canvas-folders", "/canvas-workflows", "/canvas-workflow-runs", "/canvas-workflow-operations", "/projects", "/project-folders", "/voice-profiles", "/style-profiles", "/tasks", "/timeline", "/depth-captures", "/creation-runs", "/creation-conversations", "/skills", "/plugins", "/settings/prompt-templates"} {
 		if p == prefix || strings.HasPrefix(p, prefix+"/") {
 			return true

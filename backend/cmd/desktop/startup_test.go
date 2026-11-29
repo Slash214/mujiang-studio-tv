@@ -26,7 +26,6 @@ func TestSecondLaunchReachesWailsWhilePrimaryOwnsWorkspace(t *testing.T) {
 	t.Cleanup(func() { primary.stop(context.Background()) })
 	primaryOptions := desktopAppOptions(primary)
 	secondary := newDesktopApp(primary.dataDir)
-	link := "beeftv://skills/install?id=official-interview-outline&version=official-interview-outline-1.0.0"
 	enteredWails := false
 	err := runDesktopApp(secondary, func(opts *options.App) error {
 		enteredWails = true
@@ -38,16 +37,13 @@ func TestSecondLaunchReachesWailsWhilePrimaryOwnsWorkspace(t *testing.T) {
 		}
 		// Wails forwards these arguments and exits the second process without
 		// calling its OnStartup. Exercise our actual receiver with the real lock held.
-		primaryOptions.SingleInstanceLock.OnSecondInstanceLaunch(options.SecondInstanceData{Args: []string{"--data-dir=" + primary.dataDir, link}})
+		primaryOptions.SingleInstanceLock.OnSecondInstanceLaunch(options.SecondInstanceData{Args: []string{"--data-dir=" + primary.dataDir}})
 		return nil
 	})
 	if err != nil || !enteredWails {
 		t.Fatalf("second launch could not reach Wails: %v", err)
 	}
-	if got := primary.ConsumeSkillLink(); got != "/skills?releaseId=official-interview-outline-1.0.0&skillId=official-interview-outline" {
-		t.Fatalf("primary did not receive exact-version preview: %q", got)
-	}
-	if secondary.runtime() != nil || secondary.ConsumeSkillLink() != "" {
+	if secondary.runtime() != nil {
 		t.Fatal("second launch opened a runtime or consumed the primary's link")
 	}
 	if primary.runtime() == nil {

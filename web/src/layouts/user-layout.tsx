@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Button, ConfigProvider } from "antd";
 
@@ -20,13 +20,7 @@ import { useWorkspaceButtonFeedback } from "@/hooks/use-workspace-button-feedbac
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { notifyExternalCanvasEvent } from "@/services/canvas-external-writes";
 import { hydrateLocalCanvasProjectsFromBackend, openLocalCanvasProjectFromBackend, refreshLocalCanvasProjectIfChanged } from "@/services/local-workspace-repository";
-import {
-    getBuiltinPresetsVersion,
-    nextActivePartnerWindowDelayMs,
-    notifyPartnerWindowBoundaryCrossed,
-    subscribeBuiltinPresets,
-} from "@/lib/builtin-service-presets";
-import { syncPartnerCatalogFromBackend, syncPluginsFromBackend } from "@/services/plugin-sync";
+import { syncPluginsFromBackend } from "@/services/plugin-sync";
 import "@/styles/workspace-product.css";
 
 const workspaceTheme = getWorkspaceAntThemeConfig();
@@ -54,7 +48,6 @@ export default function UserLayout({ children }: { children: ReactNode }) {
         publishEmbeddedContext({ route: pathname, selectedNodeIds: [] });
     }, [pathname]);
 
-    const partnerPresetsRev = useSyncExternalStore(subscribeBuiltinPresets, getBuiltinPresetsVersion, getBuiltinPresetsVersion);
 
     useEffect(() => {
         let lastSyncedAt = Date.now();
@@ -62,15 +55,9 @@ export default function UserLayout({ children }: { children: ReactNode }) {
             lastSyncedAt = Date.now();
             // A failed read keeps the plugins remembered in this browser.
             void syncPluginsFromBackend().catch(() => undefined);
-            void syncPartnerCatalogFromBackend().catch(() => undefined);
-        };
-        const runPartnerSync = () => {
-            lastSyncedAt = Date.now();
-            void syncPartnerCatalogFromBackend().catch(() => undefined);
         };
         runFullSync();
         const initialUpdateTimer = window.setTimeout(runFullSync, 75_000);
-        const partnerPeriodicTimer = window.setInterval(runPartnerSync, 15 * 60_000);
         const periodicTimer = window.setInterval(runFullSync, 6 * 60 * 60_000);
         const onVisibleOrFocus = () => {
             if (document.hidden || Date.now() - lastSyncedAt < 60_000) return;
@@ -79,21 +66,11 @@ export default function UserLayout({ children }: { children: ReactNode }) {
         const unsubscribeResume = subscribeWorkspaceResume(onVisibleOrFocus);
         return () => {
             window.clearTimeout(initialUpdateTimer);
-            window.clearInterval(partnerPeriodicTimer);
             window.clearInterval(periodicTimer);
             unsubscribeResume();
         };
     }, []);
 
-    useEffect(() => {
-        const boundaryDelay = nextActivePartnerWindowDelayMs();
-        if (boundaryDelay === null) return;
-        const timer = window.setTimeout(() => {
-            notifyPartnerWindowBoundaryCrossed();
-            void syncPartnerCatalogFromBackend().catch(() => undefined);
-        }, boundaryDelay);
-        return () => window.clearTimeout(timer);
-    }, [partnerPresetsRev]);
 
     useEffect(() => {
         const refreshProjects = () => {

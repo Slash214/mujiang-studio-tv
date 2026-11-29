@@ -59,7 +59,6 @@ test("plugin host treats canvas.nodes.get and task.wait as read-only and gates o
     await expect(readOnlyHost.ops.call("canvas.generation.propose", { canvasId: "canvas-a" })).rejects.toThrow("缺少执行操作 canvas.generation.propose 的权限");
     await expect(readOnlyHost.ops.call("task.cancel", { taskId: "t1" })).rejects.toThrow("缺少执行操作 task.cancel 的权限");
     await expect(readOnlyHost.ops.call("skill.draft", { name: "x" })).rejects.toThrow("缺少执行操作 skill.draft 的权限");
-    await expect(readOnlyHost.ops.call("skill.publish.prepare", { skillId: "s1" })).rejects.toThrow("缺少执行操作 skill.publish.prepare 的权限");
 
     await readOnlyHost.ops.call("task.get", { taskId: "t1" });
     await readOnlyHost.ops.call("task.wait", { taskId: "t1" });
@@ -92,7 +91,6 @@ test("plugin host treats canvas.nodes.get and task.wait as read-only and gates o
         contributes: {},
     });
     await skillWriteHost.ops.call("skill.draft", { name: "story-helper" });
-    await skillWriteHost.ops.call("skill.publish.prepare", { skillId: "s1" });
     await skillWriteHost.ops.call("canvas.timeline.update", { canvasId: "canvas-a" });
     await expect(skillWriteHost.ops.call("canvas.node.delete", { canvasId: "canvas-a", nodeId: "n1" })).rejects.toThrow(
         "缺少执行操作 canvas.node.delete 的权限",

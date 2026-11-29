@@ -1,9 +1,11 @@
 {
   "name": "beeftv-skills",
   "version": "0.1.0",
-  "description": "配合 BeefTV 桌面版操作画布，查询技能，并协助作者整理投稿。",
-  "author": { "name": "BeefTV", "url": "https://beeftv.cn" },
+  "description": "操作本地画布、编写分镜提示词、审片与时间线交付。",
+  "author": {
+    "name": "BeefTV",
+    "url": "https://beeftv.cn"
+  },
   "homepage": "https://beeftv.cn",
-  "skills": "./skills/",
-  "mcpServers": "./mcp.claude.json"
+  "skills": "./skills/"
 }

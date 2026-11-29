@@ -10,7 +10,7 @@ import (
 	"infinite-canvas/backend/internal/database"
 	"infinite-canvas/backend/internal/kernel"
 	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/skillhub"
+
 	"infinite-canvas/backend/internal/skills"
 )
 
@@ -25,7 +25,7 @@ func TestSkillRequirementsRejectUnconfiguredMediaBeforeExecution(t *testing.T) {
 		t.Fatal("text skill required media configuration", err)
 	}
 	for _, requirement := range []string{"model.video", "model.audio", "model.image", "unknown.capability"} {
-		raw, _ := json.Marshal(skillhub.Release{Metadata: skillhub.Metadata{SkillID: "reviewed", Requirements: []string{requirement}}, ReleaseID: "r_1"})
+		raw, _ := json.Marshal(map[string]any{"skillId": "reviewed", "releaseId": "r_1", "requirements": []string{requirement}})
 		if err := s.Database().Model(&model.SkillVersion{}).Where("id = ?", pin.VersionID).Update("market_release_json", string(raw)).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -66,7 +66,7 @@ func TestSkillRequirementsGuardContextAndFileEntrypointsWithoutDroppingRecovery(
 	fresh := change
 	fresh.RequestID, fresh.ExpectedRevision = "fresh", applied.Revision
 	for _, requirement := range []string{"model.video", "model.audio", "model.image", "unknown.capability"} {
-		raw, _ := json.Marshal(skillhub.Release{Metadata: skillhub.Metadata{SkillID: "reviewed", Requirements: []string{requirement}}, ReleaseID: "r_1"})
+		raw, _ := json.Marshal(map[string]any{"skillId": "reviewed", "releaseId": "r_1", "requirements": []string{requirement}})
 		if err := s.Database().Model(&model.SkillVersion{}).Where("id = ?", pin.VersionID).Update("market_release_json", string(raw)).Error; err != nil {
 			t.Fatal(err)
 		}

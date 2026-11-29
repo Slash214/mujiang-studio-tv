@@ -345,18 +345,6 @@ func TestBuiltinSeedSkillsIncludeLuckyPlusOnePackagesAndAuxiliaryFiles(t *testin
 		if detail.FileCount < tc.minFiles {
 			t.Fatalf("%s FileCount = %d, want >= %d", tc.skillID, detail.FileCount, tc.minFiles)
 		}
-		releaseID := tc.skillID + "-" + tc.version
-		rel, err := svc.MarketRelease(context.Background(), tc.skillID, releaseID)
-		if err != nil {
-			t.Fatalf("MarketRelease(%s, %s): %v", tc.skillID, releaseID, err)
-		}
-		if rel.Author != "lucky加一" || len(rel.Files) < tc.minFiles {
-			t.Fatalf("MarketRelease(%s) = %+v", tc.skillID, rel)
-		}
-		chunk, err := svc.MarketFile(context.Background(), tc.skillID, releaseID, "SKILL.md", 0, 4096)
-		if err != nil || !strings.Contains(chunk.Content, "lucky加一") {
-			t.Fatalf("MarketFile(%s, SKILL.md) = %+v, err=%v", tc.skillID, chunk, err)
-		}
 		pin := Pin{SkillID: detail.SkillID, VersionID: detail.VersionID, ContentHash: detail.ContentHash}
 		pins = append(pins, pin)
 

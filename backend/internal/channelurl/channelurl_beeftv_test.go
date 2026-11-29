@@ -33,10 +33,4 @@ func TestCanonicalBeefTVOriginAndSkillHubEquivalence(t *testing.T) {
 		}
 	}
 
-	if !SameOfficialSkillHubEndpoint("https://beeftv.app/api/beeftv/skillhub/v1", "https://beeftv.cn/api/beeftv/skillhub/v1") {
-		t.Fatal("expected beeftv.app and beeftv.cn SkillHub endpoints to be equivalent")
-	}
-	if SameOfficialSkillHubEndpoint("https://evil.example/api/beeftv/skillhub/v1", "https://beeftv.cn/api/beeftv/skillhub/v1") {
-		t.Fatal("unexpected equivalence for non-official SkillHub endpoint")
-	}
 }

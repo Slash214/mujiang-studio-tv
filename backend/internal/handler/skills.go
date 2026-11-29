@@ -19,14 +19,26 @@ type skillSyncs interface {
 	SyncGitHubSkill(userID string, skillID string) (*skills.SkillItem, error)
 }
 
-// RegisterDesktopSkillRoutes registers local, market, and GitHub skill routes
+// RegisterDesktopSkillRoutes registers local and GitHub skill routes
 // for the desktop workspace API.
 func RegisterDesktopSkillRoutes(r *gin.RouterGroup, owners workspaceOwners, domain *skills.Service) {
-	registerSkillMarketRoutes(r, owners, domain)
 	registerSkillRoutes(r, owners, domain, domain, true)
 }
 
 func registerSkillRoutes(r *gin.RouterGroup, owners workspaceOwners, skillsDomain *skills.Service, syncs skillSyncs, includeRemote bool) {
+	r.POST("/skills/:id/fork", func(c *gin.Context) {
+		user, err := currentUser(c, owners)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		skill, err := skillsDomain.ForkSkill(user.ID, c.Param("id"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"skill": skill})
+	})
 	r.POST("/skills/install", func(c *gin.Context) {
 		user, err := currentUser(c, owners)
 		if err != nil {

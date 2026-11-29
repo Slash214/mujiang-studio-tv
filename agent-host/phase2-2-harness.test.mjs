@@ -225,7 +225,7 @@ describe('Phase 2.2: Pi tool_search, codemode, pi-mcp, plugin fields & scanned P
           },
           {
             name: 'skill_market_search',
-            label: 'skill.market.search',
+            label: 'skill.catalog',
             readOnly: true,
             replay: 'safe',
             description: 'Search remote skill marketplace',

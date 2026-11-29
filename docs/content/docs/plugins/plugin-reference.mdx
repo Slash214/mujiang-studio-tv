@@ -14,9 +14,8 @@ description: 插件的 package.json 字段、权限、界面挂点、宿主事�
 | 字段 | 用途 |
 | --- | --- |
 | `name` | 插件 ID，全小写加连字符。约定以 `beeftv-plugin-` 开头 |
-| `version` | 版本号。BeefTV 只比较 `x.y.z` 三段数字，写成别的形式不会提示更新 |
+| `version` | 插件版本号 |
 | `description`、`author` | 显示在插件中心 |
-| `keywords` | 写上 `"beeftv-plugin"`，才能被插件市场的 npm 搜索发现 |
 | `dependencies` | BeefTV 安装插件时用自带的 npm 一起装好 |
 | `pi.extensions` | 创作助手工具的入口文件 |
 | `pi.skills` | 技能所在的目录 |
@@ -83,7 +82,7 @@ BeefTV 不在独立 JS 沙箱里隔离插件代码（插件运行在同一页面
 | `generation.run` | 调用 `host.ai.createApprovedToolRunner` 及 `canvas.generation.submit` / `regenerate` 付费生成 |
 | `ai.text` | 调用 `host.ai.getTextModelConfig` 和 `host.ai.text.requestToolResponse` |
 | `media.read` | 读取输入媒体（`host.media` 只读方法、`/api/resources/:id/file` 及外部媒体 `fetchBlob`） |
-| `skill.write` | 创建或修改草稿技能及准备技能投稿（`skill.draft`、`skill.publish.prepare` 等） |
+| `skill.write` | 创建或修改草稿技能（`skill.draft`） |
 | `usage.read` | 读取用量 |
 | `external.open` | 打开外部详情 |
 | `ui.slot` | 挂载界面扩展位 |
@@ -135,7 +134,7 @@ BeefTV 不在独立 JS 沙箱里隔离插件代码（插件运行在同一页面
 | 全局 | `app.sidebar` | `id`、`label`、`path`、`icon` | 工作区左侧导航 |
 | 全局 | `app.command` | `id`、`label`、`shortcut`、`keywords`、`onSelect` | 命令面板（`Cmd/Ctrl+K`）的命令 |
 | 全局 | `app.settings` | `id`、`title`、`render` | 插件中心里这个插件的设置内容 |
-| 全局 | `pluginCenter.section` | `id`、`label`、`render` | 插件中心左侧栏目，插件市场就挂在这里 |
+| 全局 | `pluginCenter.section` | `id`、`label`、`render` | 插件中心左侧栏目 |
 | 项目 | `project.view` | `id`、`label`、`render` | 项目详情页的分页 |
 | 助手 | `assistant.toolCard` | `toolName`、`label`、`render` | 助手对话里这个工具结果的卡片 |
 
@@ -214,7 +213,6 @@ BeefTV 不在独立 JS 沙箱里隔离插件代码（插件运行在同一页面
 | `media.review` | 用多模态模型检查片段，可能收费 | 是 |
 | `project.media.search`、`project.canvas.search` | 在当前项目里找媒体或画布 | 是 |
 | `skill.catalog`、`skill.get`、`skill.file` | 读取已安装的技能 | 是 |
-| `skill.market.search`、`skill.market.get`、`skill.market.file` | 读取公共技能市场 | 是 |
 | `conversation.message.attach` | 把任务结果绑定到对话消息 | |
 
 操作目录里，`canvas.generation.submit` 和 `canvas.generation.regenerate` 带 `submitsGeneration: true`，表示执行一次会创建付费生成任务；插件应据此请求用户确认，不要只按工具名判断。

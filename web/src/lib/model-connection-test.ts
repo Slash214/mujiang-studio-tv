@@ -2,7 +2,6 @@ import { runBackendGenerationTask, type BackendGenerationResult } from "@/servic
 import { defaultModelCapabilityConfig } from "@/lib/model-capabilities";
 import { channelHasGenerationCredential, defaultConfig, encodeChannelModel, isBuiltinBeefTVChannel, type ModelCapability, type ModelChannel } from "@/stores/use-config-store";
 import type { ModelProtocol } from "@/lib/model-protocols";
-import { upgradeBuiltinModelProfile } from "@/lib/builtin-service-presets";
 
 export async function testChannelModelConnection(channel: ModelChannel, model: string, capability: ModelCapability, protocol: ModelProtocol, runTask = runBackendGenerationTask) {
     if (!channel.baseUrl.trim()) throw new Error("请先填写 Base URL");
@@ -11,7 +10,7 @@ export async function testChannelModelConnection(channel: ModelChannel, model: s
     }
     const selectedModel = encodeChannelModel(channel.id, model);
     const rawProfile = channel.modelProfiles?.find((item) => item.model === model);
-    const modelProfile = rawProfile ? (upgradeBuiltinModelProfile(rawProfile, channel) as typeof rawProfile) : undefined;
+    const modelProfile = rawProfile;
     const limits = modelProfile?.capabilityConfig || defaultModelCapabilityConfig(protocol, model);
     const duration = limits?.video?.duration;
     const durations = duration?.values?.filter((value) => Number.isFinite(value) && value > 0) || [];

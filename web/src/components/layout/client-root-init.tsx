@@ -13,8 +13,7 @@ import { getActiveUserScope } from "@/lib/user-scope";
 import { confirmDesktopUpdateStartup } from "@/services/desktop-update-startup";
 import { getCanvasHydrationHealth, subscribeCanvasHydrationHealth } from "@/services/canvas-hydration-health";
 import { runStartupEnvironmentCheck } from "@/services/diagnostics/environment-startup";
-import { getDesktopAppBinding, getDesktopBootSnapshot, subscribeDesktopBootSnapshot } from "@/services/desktop-runtime";
-import { appHref } from "@/lib/app-routing";
+import { getDesktopBootSnapshot, subscribeDesktopBootSnapshot } from "@/services/desktop-runtime";
 
 export function ClientRootInit({ children }: { children: ReactNode }) {
     const config = useConfigStore((state) => state.config);
@@ -37,33 +36,6 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
         }
     }, [bootSnapshot.transportMode]);
 
-    useEffect(() => {
-        let stopped = false, pending = false, queued = false;
-        const read = async () => {
-            const consume = getDesktopAppBinding()?.ConsumeSkillLink;
-            if (!consume || !userId) return;
-            if (pending) {
-                queued = true;
-                return;
-            }
-            pending = true;
-            try {
-                const route = await consume();
-                if (route.startsWith("/skills?")) window.location.assign(appHref(route));
-            } finally {
-                pending = false;
-                if (queued && !stopped) {
-                    queued = false;
-                    void read().catch(() => {});
-                }
-            }
-        };
-        const unsub = window.runtime?.EventsOn?.("desktop:skill-link", () => {
-            void read().catch(() => {});
-        });
-        void read().catch(() => {});
-        return () => { stopped = true; unsub?.(); };
-    }, [userId]);
 
     useEffect(() => {
         if (!userId || environmentScope.current === userId) return;
