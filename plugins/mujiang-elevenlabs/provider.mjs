@@ -28,8 +28,9 @@ export async function submit(request, ctx) {
     body: JSON.stringify({ model_id: model, text: request.prompt })
   });
   if (!response.ok) {
-    if (response.status >= 500) throw new Error(`ElevenLabs HTTP ${response.status}`);
-    return { status: "failed", message: `ElevenLabs HTTP ${response.status}` };
+    // A failed result without a task ID authorizes route fallback. After a paid
+    // POST, let the host record submission_unknown instead.
+    throw new Error(`ElevenLabs HTTP ${response.status}`);
   }
   const bytes = Buffer.from(await response.arrayBuffer());
   if (response.headers.get("content-type")?.split(";")[0] !== "audio/mpeg" ||

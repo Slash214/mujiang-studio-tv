@@ -69,5 +69,5 @@ test("拒绝异常音频并保留上游错误状态", async t => {
   const mock = t.mock.method(globalThis, "fetch", () => new Response("html"));
   await assert.rejects(submit(request, {config}), /MP3/);
   mock.mock.mockImplementation(() => new Response(null, {status: 401}));
-  assert.equal((await submit(request, {config})).message, "ElevenLabs HTTP 401");
+  await assert.rejects(submit(request, {config}), /ElevenLabs HTTP 401/);
 });
