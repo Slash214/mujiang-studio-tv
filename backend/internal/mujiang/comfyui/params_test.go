@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -221,5 +222,95 @@ func TestApplyVideoParamsKeepsUnknownGraphs(t *testing.T) {
 	after, _ := json.Marshal(graph)
 	if string(before) != string(after) {
 		t.Fatalf("认不出的结构应保持原样：%s → %s", before, after)
+	}
+}
+
+// IV2 与 T2V 的导出链来自本机导演台模板。节点 12 输出图像、音频和帧率，
+// 二采节点向导演台提供配置；FastH3 使用仓库中的完整 API 图。
+func directorExportGraph(mode string) map[string]any {
+	return map[string]any{
+		"12": map[string]any{"class_type": "MiniMaxH3Director", "inputs": map[string]any{
+			"task_type": mode, "timeline_data": `{"segments":[{}]}`, "width": float64(864), "height": float64(480),
+			"refine": []any{"18", float64(0)},
+		}},
+		"18": map[string]any{"class_type": "MiniMaxH3DirectorRefine", "inputs": map[string]any{"megapixels": float64(2)}},
+		"6": map[string]any{"class_type": "CreateVideo", "inputs": map[string]any{
+			"images": []any{"12", float64(0)}, "audio": []any{"12", float64(1)}, "fps": []any{"12", float64(2)},
+		}},
+		"7": map[string]any{"class_type": "SaveVideo", "inputs": map[string]any{"video": []any{"6", float64(0)}}},
+	}
+}
+
+func TestApplyVideoParamsExactSavedSize(t *testing.T) {
+	body, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "plugins", "mujiang-comfyui", "presets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var presets struct{ Resolutions []struct{ Width, Height int } }
+	if err := json.Unmarshal(body, &presets); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"i2v", "t2v", "r2v"} {
+		t.Run(mode, func(t *testing.T) {
+			graph, saveID, videoID := directorExportGraph(mode), "7", "6"
+			if mode == "r2v" {
+				graph, saveID, videoID = loadFixtureGraph(t, "fasth3-omni-r2v-8step.json"), "92", "130"
+			}
+			_, video := workflowInputs(graph[videoID])
+			image, audio, fps := video["images"], video["audio"], video["fps"]
+			graph["preview"] = map[string]any{"class_type": "PreviewImage", "inputs": map[string]any{"images": image}}
+			before := len(graph)
+			for _, res := range presets.Resolutions {
+				for _, size := range [][2]int{{res.Width, res.Height}, {res.Height, res.Width}} {
+					if err := ApplyVideoParams(graph, VideoParams{Width: size[0], Height: size[1]}); err != nil {
+						t.Fatal(err)
+					}
+					saved, _ := linkedInputs(graph, nodeInput(t, graph, saveID, "video"), 0, "CreateVideo")
+					_, scale := linkedInputs(graph, nodeInput(t, graph, videoID, "images"), 0, "ImageScale")
+					if saved != videoID || scale["width"] != float64(size[0]) || scale["height"] != float64(size[1]) ||
+						scale["upscale_method"] != "lanczos" || scale["crop"] != "center" || !reflect.DeepEqual(scale["image"], image) {
+						t.Fatalf("保存链路未按 %v 写入尺寸，得到 %v", size, scale)
+					}
+					if len(graph) != before+1 || !reflect.DeepEqual(video["fps"], fps) || !reflect.DeepEqual(video["audio"], audio) ||
+						!reflect.DeepEqual(nodeInput(t, graph, "preview", "images"), image) {
+						t.Fatal("多次应用不应增加额外节点或改动音频、帧率和其它消费者")
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestApplyVideoParamsProtectsOutputBranches(t *testing.T) {
+	graph := directorExportGraph("i2v")
+	source := []any{"6", float64(0)}
+	graph["preview"] = map[string]any{"class_type": "PreviewVideo", "inputs": map[string]any{"video": source}}
+	off := false
+	params := VideoParams{Width: 1280, Height: 720, GenerateAudio: &off}
+	if err := ApplyVideoParams(graph, params); err != nil {
+		t.Fatal(err)
+	}
+	id, packed := linkedInputs(graph, nodeInput(t, graph, "7", "video"), 0, "CreateVideo")
+	if id == "" || id == "6" || packed["audio"] != nil || nodeInput(t, graph, "6", "audio") == nil ||
+		!reflect.DeepEqual(nodeInput(t, graph, "preview", "video"), source) || !reflect.DeepEqual(nodeInput(t, graph, "6", "images"), []any{"12", float64(0)}) {
+		t.Fatal("保存分支改动影响了其它视频消费者")
+	}
+	for _, broken := range []struct {
+		id, field string
+		link      any
+	}{
+		{"7", "video", nil}, {"7", "video", []any{"missing", float64(0)}}, {"6", "images", []any{"12", float64(1)}}, {"6", "images", []any{"missing", float64(0)}},
+	} {
+		graph := directorExportGraph("i2v")
+		_, inputs := workflowInputs(graph[broken.id])
+		inputs[broken.field] = broken.link
+		before, _ := json.Marshal(graph)
+		if err := ApplyVideoParams(graph, params); err == nil {
+			t.Fatalf("未报告损坏的 %s.%s", broken.id, broken.field)
+		}
+		after, _ := json.Marshal(graph)
+		if string(before) != string(after) {
+			t.Fatal("保存链路校验失败后工作流发生变更")
+		}
 	}
 }

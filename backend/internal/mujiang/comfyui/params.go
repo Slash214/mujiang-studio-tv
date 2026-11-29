@@ -3,6 +3,8 @@ package comfyui
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"math"
 	"strings"
 )
@@ -42,7 +44,7 @@ func H3FrameCount(seconds float64) int {
 //   - 其它视频节点：字面帧数按 fps 换算成 秒数 × fps + 1，字面尺寸直接改。
 //   - 音轨：GenerateAudio 为 false 时断开合成视频节点的 audio 输入。
 //
-// 认不出的结构保持原样，不报错。
+// 带 SaveVideo 的 H3 完整图在封装前缩放到准确尺寸，保存链路损坏时返回错误。
 func ApplyVideoParams(graph map[string]any, params VideoParams) error {
 	hasSize := params.Width > 0 && params.Height > 0
 	width, height := float64(params.Width), float64(params.Height)
@@ -52,11 +54,14 @@ func ApplyVideoParams(graph map[string]any, params VideoParams) error {
 	frames := float64(H3FrameCount(params.Seconds))
 	timelines := make(map[string]string)
 	var fps float64
+	hasH3 := false
+	var saves []string
 	// 先检查所有时间线，多段被拒绝时整张图仍保持原样。
 	for id, node := range graph {
 		class, inputs := workflowInputs(node)
 		switch class {
 		case "MiniMaxH3Director":
+			hasH3 = true
 			if params.Seconds > 0 || hasSize {
 				raw, err := directorTimeline(inputs, params.Seconds > 0, frames, hasSize, directorWidth, directorHeight)
 				if err != nil {
@@ -66,6 +71,10 @@ func ApplyVideoParams(graph map[string]any, params VideoParams) error {
 					timelines[id] = raw
 				}
 			}
+		case "MiniMaxH3ReferenceToVideo", "MiniMaxH3DirectorRefine":
+			hasH3 = true
+		case "SaveVideo":
+			saves = append(saves, id)
 		case "CreateVideo":
 			rate, _ := inputs["fps"].(float64)
 			if rate > 0 {
@@ -75,6 +84,17 @@ func ApplyVideoParams(graph map[string]any, params VideoParams) error {
 					fps = -1 // 多个输出帧率不一致，保留原始字面帧数。
 				}
 			}
+		}
+	}
+	var finalVideo string
+	if hasSize && hasH3 && len(saves) > 0 {
+		if len(saves) != 1 {
+			return errors.New("多个 SaveVideo，无法确定目标保存分支")
+		}
+		var err error
+		finalVideo, err = scaleSavedImages(graph, saves[0], width, height)
+		if err != nil {
+			return err
 		}
 	}
 	for id, node := range graph {
@@ -121,12 +141,68 @@ func ApplyVideoParams(graph map[string]any, params VideoParams) error {
 				setLiteral(inputs, "height", height)
 			}
 		case "CreateVideo":
-			if params.GenerateAudio != nil && !*params.GenerateAudio {
+			if params.GenerateAudio != nil && !*params.GenerateAudio && (finalVideo == "" || id == finalVideo) {
 				delete(inputs, "audio")
 			}
 		}
 	}
 	return nil
+}
+
+func scaleSavedImages(graph map[string]any, saveID string, width, height float64) (string, error) {
+	_, save := workflowInputs(graph[saveID])
+	videoID, video := linkedInputs(graph, save["video"], 0, "CreateVideo")
+	if videoID == "" {
+		return "", fmt.Errorf("SaveVideo %s 的 video 必须连接 CreateVideo 输出 0", saveID)
+	}
+	// 固定分支 ID 使再次应用时可更新我们插入的节点，不覆盖用户自建节点。
+	scaleID := "mujiang_final_scale_" + saveID
+	original := video["images"]
+	existingID, existing := linkedInputs(graph, original, 0, "ImageScale")
+	if existingID == scaleID {
+		if hasOtherConsumer(graph, scaleID, videoID, "images") || hasOtherConsumer(graph, videoID, saveID, "video") {
+			return "", fmt.Errorf("最终尺寸节点 %s 已被其它分支使用，无法单独调整", scaleID)
+		}
+		original = existing["image"]
+	} else if _, collision := graph[scaleID]; collision {
+		return "", fmt.Errorf("工作流节点 ID %s 已占用", scaleID)
+	}
+	directorID, _ := linkedInputs(graph, original, 0, "MiniMaxH3Director")
+	decodeID, _ := linkedInputs(graph, original, 0, "VAEDecode")
+	if directorID == "" && decodeID == "" {
+		return "", fmt.Errorf("CreateVideo %s 缺少可识别的 H3 图像输出连接", videoID)
+	}
+	// 其它输出也使用该视频时，只为选中的保存分支复制封装节点。
+	if hasOtherConsumer(graph, videoID, saveID, "video") {
+		copyID := "mujiang_final_video_" + saveID
+		if _, collision := graph[copyID]; collision {
+			return "", fmt.Errorf("工作流节点 ID %s 已占用", copyID)
+		}
+		node := maps.Clone(graph[videoID].(map[string]any))
+		video = maps.Clone(video)
+		node["inputs"] = video
+		graph[copyID] = node
+		save["video"] = []any{copyID, float64(0)}
+		videoID = copyID
+	}
+	graph[scaleID] = map[string]any{"class_type": "ImageScale", "inputs": map[string]any{
+		"image": original, "width": width, "height": height, "upscale_method": "lanczos", "crop": "center",
+	}}
+	video["images"] = []any{scaleID, float64(0)}
+	return videoID, nil
+}
+
+func hasOtherConsumer(graph map[string]any, sourceID, consumerID, field string) bool {
+	for id, node := range graph {
+		_, inputs := workflowInputs(node)
+		for key, value := range inputs {
+			link, _ := value.([]any)
+			if len(link) == 2 && link[0] == sourceID && (id != consumerID || key != field) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func workflowInputs(raw any) (string, map[string]any) {
