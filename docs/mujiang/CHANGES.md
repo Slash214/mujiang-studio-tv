@@ -11,6 +11,10 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 | `backend/internal/workspace/provider_config.go` | 工作区模型配置读写 | 第 180 行的保存钩子调用幕匠渠道登记函数；保存启用的 ComfyUI 工作流时，在同一修订内补入幕匠视频渠道。离线迁移复用 `workspace/mujiang_comfyui.go` 的转换，并通过只读接口取得脱敏的已存字段及对应修订号。 |
 | `backend/cmd/server/main.go` | 33、69 | 本机开发会话（13000/18080）读取启动配置，并向代理交接临时凭据。 |
 | `web/index.html` | 7、25 | 幕匠标题、描述、图标和启动画面；同时保留上游的 `<base>` 与 `globals.css` 链接。 |
+| `web/src/components/canvas/canvas-node-prompt-panel-controls.tsx` | 视频节点设置入口 | 幕匠工作流使用插件提供的时长档位与横竖画幅。 |
+| `web/src/pages/settings/index.tsx` | 设置页入口 | 引入本机生成面板并接入页签类型、路由校验和导航。 |
+| `web/src/lib/canvas/canvas-generation-config.ts` | buildGenerationConfig | 队列预检与执行器按首帧重新解析幕匠分镜模型。 |
+| `web/src/pages/canvas/use-canvas-storyboard.ts` | 分镜批量视频与行编辑 | 整段重写两个批量入口，统一逐行预估和入队，避免全局模型覆盖已有选择或清除首帧。 |
 | `web/src/application.tsx` | 6 | 引入幕匠品牌样式。 |
 | `web/vite.config.ts` | 22、105、117 | 本机开发会话、默认代理 18080、禁止读 `.local`。 |
 | `web/src/components/layout/workspace-sidebar-nav.tsx` | 91 | 品牌图不可用时显示“幕”。 |
@@ -30,7 +34,7 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 | `web/dev-desktop-proxy.mjs`、`web/test/dev-desktop-proxy.test.ts` | Vite 开发代理读取本机开发会话。 |
 | `web/src/mujiang/brand.ts` | 幕匠品牌名、图标、GitHub 地址和标语。 |
 | `web/src/mujiang/styles/brand.css` | 见上游文件改动表。 |
-| `web/src/mujiang/storyboard/video-defaults.ts`、`video-defaults.test.ts` | PR #10 的分镜默认值。路线 B 下 `defaultComfyUIVideoOption` 先返回空串，测试保持 skip。 |
+| `web/src/mujiang/storyboard/video-defaults.ts`、`video-defaults.test.ts` | 按节点和首帧选择视频模型，保留编辑过的节点时长。 |
 | `backend/internal/mujiang/comfyui/` | PR #10 的目录、参数和帧数取整草稿，供插件 PR 接着用。 |
 | `scripts/prepare-qwen-image-workflows.mjs` | 准备 Qwen 生图工作流。 |
 | `fixtures/workflows/fasth3-omni-r2v-8step.json` | FastH3 Omni 八步参考生视频模板。 |

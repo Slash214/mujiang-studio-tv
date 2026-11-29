@@ -2,9 +2,16 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { createCanvasNode, createStoryboardRow } from "@/lib/canvas/canvas-project-domain";
-import { defaultComfyUIVideoOption, resolveStoryboardVideoModel, storyboardVideoSecondsPatch } from "@/mujiang/storyboard/video-defaults";
+import { defaultComfyUIVideoOption, resolveStoryboardVideoModel, storyboardVideoNodePatch, storyboardVideoSettings, storyboardVideoSecondsPatch } from "@/mujiang/storyboard/video-defaults";
 import { defaultConfig, type AiConfig } from "@/stores/use-config-store";
-import { CanvasNodeType, type CanvasNodeMetadata } from "@/types/canvas";
+import { CanvasNodeType } from "@/types/canvas";
+
+import { applyComfyChannel } from "../comfyui/channel";
+import { pluginModelId, readComfyUISettings } from "../comfyui/contract";
+import { buildCanvasGenerationRequirements, buildGenerationConfig } from "@/lib/canvas/canvas-generation-config";
+import { buildConfirmedGenerationConfig } from "@/pages/canvas/canvas-assistant-proposal-execution";
+import { prepareBackendGenerationTask } from "@/services/api/generation-task";
+import presets from "../../../../plugins/mujiang-comfyui/presets.json";
 
 function workflow(id: string, usageSlot: string) {
     return { workflowId: id, title: id, kind: "workflow", capability: "video", usageSlot, workflowJson: { "1": { class_type: "SaveVideo", inputs: {} } } };
@@ -40,47 +47,121 @@ function jiwangConfig(): LegacyComfyConfig {
 }
 
 describe("M7 分镜表批量生成视频的模型", () => {
-    test.skip("节点已选 ComfyUI 工作流时用节点自己的工作流", () => {
-        const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { workflowProvider: "comfyui", comfyUIWorkflowId: "iv2" } as unknown as CanvasNodeMetadata);
-        assert.equal(resolveStoryboardVideoModel(jiwangConfig(), node), "comfyui::iv2");
+    test("同一批次逐行使用绑定的首帧和节点模型，没有首帧时使用默认模型", () => {
+        const config = { ...jiwangConfig(), videoModel: "mujiang-comfyui::t2v" };
+        const row = createStoryboardRow(1, { imageNodeId: "row-frame", durationSeconds: 6 });
+        const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { videoStartFrameNodeId: "manual-frame", seconds: "5.875" });
+        assert.deepEqual(storyboardVideoSettings(config, node, row), {
+            model: "mujiang-comfyui::iv2", videoStartFrameNodeId: "manual-frame", videoEditOperation: "image_to_video", seconds: "5.875",
+        });
+        assert.equal(storyboardVideoSettings(config, undefined, row).videoStartFrameNodeId, "row-frame");
+        assert.equal(storyboardVideoSettings(config, { ...node, metadata: { model: "mine::image-video" } }, row).model, "mine::image-video");
+        assert.deepEqual(storyboardVideoSettings(config, undefined, { ...row, imageNodeId: undefined }), {
+            model: config.videoModel, videoStartFrameNodeId: undefined, videoEditOperation: "text_to_video", seconds: "6",
+        });
     });
 
-    test.skip("默认视频模型为空时不退回通用默认模型（文本模型）", () => {
+    test("节点已选 ComfyUI 工作流时用节点自己的工作流", () => {
+        const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { model: "mujiang-comfyui::iv2" });
+        assert.equal(resolveStoryboardVideoModel(jiwangConfig(), node), "mujiang-comfyui::iv2");
+    });
+
+    test("默认视频模型为空时不退回通用默认模型（文本模型）", () => {
         const model = resolveStoryboardVideoModel(jiwangConfig(), undefined);
         assert.notEqual(model, "local-gpt::gpt-6-luna");
-        assert.equal(model.startsWith("comfyui::"), true);
+        assert.equal(model.startsWith("mujiang-comfyui::"), true);
     });
 
-    test.skip("没有任何视频模型时返回空串，由调用方提示去设置", () => {
+    test("没有任何视频模型时返回空串，由调用方提示去设置", () => {
         const config = { ...jiwangConfig(), comfyUI: { ...jiwangConfig().comfyUI, enabled: false } };
         assert.equal(resolveStoryboardVideoModel(config, undefined), "");
     });
 });
 
+describe("分镜预检与执行", () => {
+    const base = jiwangConfig();
+    const config = applyComfyChannel(base, readComfyUISettings(base));
+    const t2v = pluginModelId("t2v");
+    const iv2 = pluginModelId("iv2");
+
+    test("先建视频节点再绑首帧，预检和执行都从 T2V 切到 IV2", () => {
+        const row = createStoryboardRow(1, { durationSeconds: 6 });
+        const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { workflowKind: "shot", ...storyboardVideoNodePatch(undefined, row) });
+        assert.equal(node.metadata?.model, undefined);
+        assert.equal(buildGenerationConfig({ ...config, videoModel: iv2 }, node, "video").model, t2v);
+        for (const model of [undefined, t2v]) {
+            const bound = { ...node, metadata: { ...node.metadata, model, ...storyboardVideoNodePatch(node, { ...row, imageNodeId: "frame" }) } };
+            const confirmed = storyboardVideoSettings(config, bound, row).model;
+            assert.equal(confirmed, iv2);
+            assert.equal(buildGenerationConfig(config, bound, "video").model, iv2);
+            const requirements = buildCanvasGenerationRequirements(config, bound, "video", { imageCount: 1, textCount: 0, videoCount: 0, audioCount: 0, characterCount: 0 });
+            assert.equal(buildConfirmedGenerationConfig(config, bound, "video", requirements, confirmed).model, iv2);
+            assert.equal(bound.metadata.videoStartFrameNodeId, "frame");
+            assert.equal(bound.metadata.model, model);
+        }
+    });
+
+    test("其他渠道显式模型在分镜和普通节点上输出一致", () => {
+        const other = { ...config.channels[0]!, id: "other" };
+        const external = { ...config, channels: [...config.channels, other] };
+        const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { model: "other::t2v", videoStartFrameNodeId: "frame" });
+        const ordinary = buildGenerationConfig(external, node, "video");
+        assert.equal(ordinary.model, "other::t2v");
+        assert.deepEqual(buildGenerationConfig(external, { ...node, metadata: { ...node.metadata, workflowKind: "shot" } }, "video"), ordinary);
+    });
+
+    test("旧节点文本模型跳过，停用插件没有默认工作流", () => {
+        const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { model: base.textModel });
+        assert.equal(resolveStoryboardVideoModel(config, node), t2v);
+        assert.equal(defaultComfyUIVideoOption({ ...base, comfyUI: { ...base.comfyUI, enabled: false } } as AiConfig, { referenceImageCount: 1 }), "");
+    });
+
+    for (const frames of [141, 158, 362]) {
+        const tier = presets.durations.find((entry) => entry.frames === frames)!;
+        test(`节点 ${frames} 帧 → 请求 videoSeconds=${tier.seconds} → 导演台 ${frames} 帧`, async () => {
+            const modulePath = "../../../../plugins/mujiang-comfyui/lib/presets.mjs";
+            const { applyVideoPreset } = await import(modulePath);
+            const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { model: t2v, seconds: String(tier.seconds) });
+            const task = await prepareBackendGenerationTask({ mode: "video", prompt: "probe", config: buildGenerationConfig(config, node, "video") });
+            assert.ok(task.input);
+            const extra = task.input.config as { videoSeconds: string };
+            assert.equal(extra.videoSeconds, String(tier.seconds));
+            const director = { task_type: "t2v", timeline_data: '{"segments":[{}]}', total_frames: 0 };
+            const graph = {
+                1: { class_type: "MiniMaxH3Director", inputs: director },
+                2: { class_type: "CreateVideo", inputs: { images: ["1", 0] } },
+                3: { class_type: "SaveVideo", inputs: { video: ["2", 0] } },
+            };
+            applyVideoPreset(graph, { extra, duration: Math.floor(tier.seconds) }, { usageSlot: "video_t2v" }, ["3"]);
+            assert.equal(director.total_frames, frames);
+        });
+    }
+});
+
 describe("M8 视频节点默认工作流与秒数", () => {
-    test.skip("上游连了首帧图时默认选图生视频工作流", () => {
-        assert.equal(defaultComfyUIVideoOption(jiwangConfig(), { referenceImageCount: 1 }), "comfyui::iv2");
-        assert.equal(defaultComfyUIVideoOption(jiwangConfig(), { videoEditOperation: "image_to_video" }), "comfyui::iv2");
+    test("上游连了首帧图时默认选图生视频工作流", () => {
+        assert.equal(defaultComfyUIVideoOption(jiwangConfig(), { referenceImageCount: 1 }), "mujiang-comfyui::iv2");
+        assert.equal(defaultComfyUIVideoOption(jiwangConfig(), { videoEditOperation: "image_to_video" }), "mujiang-comfyui::iv2");
     });
 
-    test.skip("没有参考图时仍默认文生视频", () => {
-        assert.equal(defaultComfyUIVideoOption(jiwangConfig(), {}), "comfyui::t2v");
+    test("没有参考图时仍默认文生视频", () => {
+        assert.equal(defaultComfyUIVideoOption(jiwangConfig(), {}), "mujiang-comfyui::t2v");
     });
 
-    test.skip("绑定到分镜行的视频节点没写秒数时取行上的秒数", () => {
+    test("绑定到分镜行的视频节点没写秒数时取行上的秒数", () => {
         const row = createStoryboardRow(1, { durationSeconds: 3 });
         const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, {});
         assert.deepEqual(storyboardVideoSecondsPatch(undefined, row, node), { seconds: "3" });
     });
 
-    test.skip("行秒数改动时，节点仍是旧行秒数就跟着改", () => {
+    test("行秒数改动时，节点仍是旧行秒数就跟着改", () => {
         const previous = createStoryboardRow(1, { durationSeconds: 3 });
         const next = { ...previous, durationSeconds: 4 };
         const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { seconds: "3" });
         assert.deepEqual(storyboardVideoSecondsPatch(previous, next, node), { seconds: "4" });
     });
 
-    test.skip("用户手动改过节点秒数时不覆盖", () => {
+    test("用户手动改过节点秒数时不覆盖", () => {
         const previous = createStoryboardRow(1, { durationSeconds: 3 });
         const next = { ...previous, durationSeconds: 4 };
         const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { seconds: "5" });
