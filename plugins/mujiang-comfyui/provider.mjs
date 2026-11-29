@@ -1,6 +1,6 @@
 import { missingNodeTypes, needsObjectInfo, prepareWorkflow } from "./lib/workflow.mjs";
 import { prepareSavedPrompt } from "./lib/saved.mjs";
-import { presets, applyVideoPreset } from "./lib/presets.mjs";
+import { presets, applyVideoPreset, resolutionPreset } from "./lib/presets.mjs";
 const OBJECT_INFO_TTL = 5 * 60 * 1000;
 // 任务既不在队列也不在历史里，连续查到这么多次就当丢了（通常是 ComfyUI 重启过）。
 const MISSING_LIMIT = 3;
@@ -138,10 +138,12 @@ async function preparePrompt(request, ctx) {
   const preset = presets.workflows.find(({id}) => id === request.model);
   const saved = preset && ctx.config.workflows?.find(item => item.workflowId === preset.id);
   if (!saved) throw new Error("请选择已配置的幕匠 MVP 视频工作流");
+  const size = resolutionPreset(request);
+  const normalized = {...request, resolution: size.resolution, aspectRatio: size.aspectRatio};
   const raw = typeof saved.workflowJson === "string" ? JSON.parse(saved.workflowJson) : saved.workflowJson;
   const prepared = await prepare(ctx, raw);
-  const ready = await prepareSavedPrompt(prepared, saved.fields ?? [], request, (reference, name) => upload(ctx, reference, name));
-  applyVideoPreset(ready.graph, request, preset, ready.outputs);
+  const ready = await prepareSavedPrompt(prepared, saved.fields ?? [], normalized, (reference, name) => upload(ctx, reference, name));
+  applyVideoPreset(ready.graph, normalized, preset, ready.outputs, size);
   return ready;
 }
 

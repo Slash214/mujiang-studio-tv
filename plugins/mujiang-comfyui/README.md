@@ -47,6 +47,8 @@ python scripts/mujiang/migrate-comfyui-nodes.py .local/migration-rehearsal-<日�
 
 使用包含完整 `resources` 目录和数据库的离线副本。从仓库根目录预演，记录报告里的 `planId`，再将它传给 apply。图片脚本还需要 Pillow。
 
+`--workspace` 可以指向仓库 `.local` 下任意层级的副本，例如 `.local/demo-workbench-20261129`。脚本拒绝正式工作区 `.local/project-workbench-debug`、默认数据目录及它们的子目录。
+
 ```sh
 python scripts/mujiang/rebind-local-images.py dry-run --workspace .local/migration-rehearsal-demo
 python scripts/mujiang/rebind-local-images.py apply --workspace .local/migration-rehearsal-demo --plan-id <planId>

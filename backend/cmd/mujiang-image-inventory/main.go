@@ -20,6 +20,7 @@ import (
 
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/repository"
+	"infinite-canvas/backend/internal/runtimeinfo"
 )
 
 type entry struct {
@@ -28,16 +29,52 @@ type entry struct {
 	Width, Height                   int
 }
 
-func openCopy(write bool) (*gorm.DB, error) {
+const workspaceRule = "请选择仓库 .local 下的工作区子目录；不能使用 .local 本身、正式目录 .local/project-workbench-debug、默认数据目录及其子目录"
+
+func copyDirectory() (string, error) {
 	root, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	if filepath.Base(root) != "backend" || len(os.Args) < 2 || !filepath.IsLocal(os.Args[1]) || filepath.Clean(os.Args[1]) == "." {
+		return "", fmt.Errorf("%s", workspaceRule)
+	}
+	local := filepath.Join(filepath.Dir(root), ".local")
+	dir := filepath.Join(local, os.Args[1])
+	desktop, err := runtimeinfo.DefaultDataDir()
+	if err != nil {
+		return "", err
+	}
+	for _, protected := range []string{filepath.Join(local, "project-workbench-debug"), filepath.Join(root, "data"), desktop} {
+		protected, err = filepath.Abs(protected)
+		if err != nil {
+			return "", err
+		}
+		rel, err := filepath.Rel(protected, dir)
+		if err == nil && filepath.IsLocal(rel) {
+			return "", fmt.Errorf("%s", workspaceRule)
+		}
+		// Also recognize configured locations reached through junctions or alternate names.
+		if info, err := os.Stat(protected); err == nil {
+			for parent := dir; ; parent = filepath.Dir(parent) {
+				if current, err := os.Stat(parent); err == nil && os.SameFile(info, current) {
+					return "", fmt.Errorf("%s", workspaceRule)
+				}
+				if filepath.Dir(parent) == parent {
+					break
+				}
+			}
+		}
+	}
+	return dir, nil
+}
+
+func openCopy(write bool) (*gorm.DB, error) {
+	dir, err := copyDirectory()
 	if err != nil {
 		return nil, err
 	}
-	if filepath.Base(root) != "backend" || len(os.Args) < 2 ||
-		!regexp.MustCompile(`^migration-rehearsal-[a-zA-Z0-9_-]+$`).MatchString(os.Args[1]) {
-		return nil, fmt.Errorf("invalid working copy")
-	}
-	path := filepath.Join(filepath.Dir(root), ".local", os.Args[1], "open_ai_canvas.db")
+	path := filepath.Join(dir, "open_ai_canvas.db")
 	for _, suffix := range []string{"", "-journal", "-wal", "-shm"} {
 		f, err := openRegular(path + suffix)
 		if suffix != "" && os.IsNotExist(err) {
@@ -247,6 +284,10 @@ func mutate(tx *gorm.DB) error {
 }
 
 func run() error {
+	if len(os.Args) == 3 && os.Args[2] == "validate" {
+		_, err := copyDirectory()
+		return err
+	}
 	write := len(os.Args) == 3 && os.Args[2] == "mutate"
 	db, err := openCopy(write)
 	if err != nil {

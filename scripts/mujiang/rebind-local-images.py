@@ -1,4 +1,4 @@
-"""Repair image bindings on a .local/migration-rehearsal-* working copy.
+"""Repair image bindings on a non-production workspace copy under the repository's .local.
 
 Run with Python 3.11+, Pillow, Go and the backend's CGO toolchain.
 Choose --workspace for each invocation. dry-run prints the planId required
@@ -78,7 +78,7 @@ def inspect_image(path, *, base=None):
 
 
 def inventory():
-    result = subprocess.run(["go", "run", "./cmd/mujiang-image-inventory", ROOT.name], cwd=REPO / "backend",
+    result = subprocess.run(["go", "run", "./cmd/mujiang-image-inventory", str(ROOT.relative_to(REPO / ".local"))], cwd=REPO / "backend",
                             check=True, stdout=subprocess.PIPE)
     records = defaultdict(list)
     for row in json.loads(result.stdout):
@@ -420,7 +420,7 @@ def cleanup_imports(db, receipt, *, remove):
 
 def repo_commit(db, version, receipt, undo):
     db.rollback()  # Discard the canvas preview before handing off the writer lock.
-    command = ["go", "run", "./cmd/mujiang-image-inventory", ROOT.name, "mutate"]
+    command = ["go", "run", "./cmd/mujiang-image-inventory", str(ROOT.relative_to(REPO / ".local")), "mutate"]
     with subprocess.Popen(command, cwd=REPO / "backend", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True, encoding="utf-8") as process:
         if process.stdout.readline().strip() != "locked":
@@ -525,7 +525,13 @@ if __name__ == "__main__":
     upstream.add_argument("--comfy-view", action="store_true", help="use the local ComfyUI GET /view input endpoint")
     args = parser.parse_args()
     ROOT = args.workspace.absolute()
-    if ROOT.parent != REPO / ".local" or not re.fullmatch(r"migration-rehearsal-[a-zA-Z0-9_-]+", ROOT.name):
-        parser.error("choose a working copy directly under .local/migration-rehearsal-*")
+    local = REPO / ".local"
+    rule = "请选择仓库 .local 下的工作区子目录；不能使用 .local 本身、正式目录 .local/project-workbench-debug、默认数据目录及其子目录"
+    if not ROOT.is_relative_to(local) or ROOT == local or ".." in ROOT.parts or ROOT.is_relative_to(local / "project-workbench-debug"):
+        parser.error(rule)
+    # Check the desktop runtime's actual default location before creating even the operation lock.
+    check = subprocess.run(["go", "run", "./cmd/mujiang-image-inventory", str(ROOT.relative_to(local)), "validate"], cwd=REPO / "backend")
+    if check.returncode:
+        parser.exit(check.returncode)
     DB, JOURNAL = ROOT / "open_ai_canvas.db", ROOT / "image-binding-rollback.json"
     print(json.dumps(main(args.mode, args.plan_id, args.comfy_input, args.comfy_view), indent=2))

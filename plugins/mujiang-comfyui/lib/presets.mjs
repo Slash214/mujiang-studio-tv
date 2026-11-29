@@ -17,12 +17,23 @@ function durationPreset(request) {
   return presets.durations.find(entry => entry.seconds >= seconds) ?? presets.durations.at(-1);
 }
 
-function resolutionPreset(request) {
-  const resolution = presets.resolutions.find(entry => entry.id === (request.resolution || "720p"));
-  const ratio = request.aspectRatio || "16:9";
-  if (!resolution || !["16:9", "9:16"].includes(ratio)) throw new Error("请选择 720p 或 1080p 以及横屏或竖屏");
+export function resolutionPreset(request) {
+  const rawQuality = request.resolution ?? request.vquality;
+  const rawSize = request.aspectRatio ?? request.size;
+  const quality = String(rawQuality ?? "").trim().toLowerCase() || "720p";
+  const resolution = presets.resolutions.find(entry => entry.id === quality || entry.id === quality + "p");
+  const size = String(rawSize ?? "").trim().toLowerCase() || "16:9";
+  let ratio;
+  if (["16:9", "landscape", "横屏", "16:9 (widescreen)"].includes(size)) ratio = "16:9";
+  else if (["9:16", "portrait", "竖屏", "9:16 (portrait widescreen)"].includes(size)) ratio = "9:16";
+  else {
+    const pixels = /^([1-9]\d{0,5})\s*[x×]\s*([1-9]\d{0,5})$/.exec(size);
+    if (pixels && Number(pixels[1]) !== Number(pixels[2])) ratio = Number(pixels[1]) > Number(pixels[2]) ? "16:9" : "9:16";
+  }
+  if (!resolution || !ratio) throw new Error(`请选择 720p 或 1080p 以及横屏或竖屏（收到分辨率 ${JSON.stringify(rawQuality)}，画幅 ${JSON.stringify(rawSize)}）`);
   const {width, height} = resolution;
   return {
+    resolution: resolution.id, aspectRatio: ratio,
     width: ratio === "16:9" ? width : height,
     height: ratio === "16:9" ? height : width,
     megapixels: width * height / (1024 * 1024),
@@ -108,9 +119,8 @@ function setExportSize(graph, outputs, size, mode) {
   return video;
 }
 
-export function applyVideoPreset(graph, request, preset, outputs) {
+export function applyVideoPreset(graph, request, preset, outputs, size = resolutionPreset(request)) {
   const duration = durationPreset(request);
-  const size = resolutionPreset(request);
   const mode = preset.usageSlot.slice("video_".length);
   const nodes = Object.values(graph);
   if (mode === "r2v") {

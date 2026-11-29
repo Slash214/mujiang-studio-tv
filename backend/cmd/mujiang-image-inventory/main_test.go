@@ -96,9 +96,9 @@ func TestRegistrationRollbackPreservesObjectAndExistingRow(t *testing.T) {
 	}
 }
 
-func TestDatedCopyUsesSameDirectoryGuard(t *testing.T) {
+func TestDemoCopyUsesSameDirectoryGuard(t *testing.T) {
 	root := t.TempDir()
-	name := "migration-rehearsal-20261129"
+	name := "demo-workbench-20261129"
 	work := filepath.Join(root, "backend")
 	dir := filepath.Join(root, ".local", name)
 	for _, path := range []string{work, dir} {
@@ -127,5 +127,17 @@ func TestDatedCopyUsesSameDirectoryGuard(t *testing.T) {
 	os.Args[1] = "../" + name
 	if _, err := openCopy(true); err == nil {
 		t.Fatal("traversal accepted")
+	}
+	t.Setenv("BEEFTV_DATA_DIR", filepath.Join(root, ".local", "desktop-default"))
+	for _, name := range []string{".", "../backend/data", "project-workbench-debug", "project-workbench-debug/nested", "desktop-default", "desktop-default/nested"} {
+		os.Args[1] = name
+		if _, err := copyDirectory(); err == nil {
+			t.Fatalf("protected location accepted: %s", name)
+		}
+	}
+	os.Args[1] = filepath.Join("演示副本", "second copy")
+	want := filepath.Join(root, ".local", os.Args[1])
+	if got, err := copyDirectory(); err != nil || got != want {
+		t.Fatalf("nested copy: got %q, %v", got, err)
 	}
 }
