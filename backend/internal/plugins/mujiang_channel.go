@@ -69,6 +69,12 @@ func (c *Runtime) upgradeMujiangChannel() error {
 					continue
 				}
 				if capability, exists := profile["capabilityConfig"]; exists {
+					config, _ := capability.(map[string]any)
+					video, _ := config["video"].(map[string]any)
+					if _, exists := video["generateAudio"]; video != nil && !exists {
+						video["generateAudio"] = catalog.Video["generateAudio"]
+						changed = true
+					}
 					if upgradeMujiangDuration(capability, catalog.Video["duration"]) {
 						changed = true
 					}

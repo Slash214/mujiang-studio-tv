@@ -89,3 +89,5 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 幕匠新增代码在 `plugins/mujiang-comfyui/`、`backend/internal/mujiang/comfyui/`、`backend/internal/plugins/mujiang_comfyui_test.go` 和 `scripts/mujiang/migrate-comfyui-nodes.py`。
 
 渠道登记在 `backend/internal/workspace/mujiang_comfyui.go`，测试在同目录的 `mujiang_comfyui_test.go`。能力升级在 `backend/internal/plugins/mujiang_channel.go`。三档时长的任务提交与插件工作流验证在 `backend/internal/bootstrap/mujiang_video_test.go`。
+
+图中成片音轨的能力判定在 `backend/internal/workspace/mujiang_audio.go`。任务提交测试使用 `backend/internal/bootstrap/testdata/mujiang-audio-client.ts` 从工作区配置构建新画布节点请求。

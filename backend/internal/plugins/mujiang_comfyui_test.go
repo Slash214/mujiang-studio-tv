@@ -143,3 +143,44 @@ func TestMujiangLegacyDurationMigration(t *testing.T) {
 		})
 	}
 }
+
+func TestMujiangStartupAudioCapabilities(t *testing.T) {
+	root, err := filepath.Abs("../../../plugin-packages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CANVAS_OFFICIAL_PLUGIN_DIR", root)
+	dir := t.TempDir()
+	store, err := workspace.NewProviderConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := `{"comfyUI":{"enabled":true,"baseUrl":"http://fixture.invalid","workflows":[
+        {"workflowId":"T2V-文生视频","workflowJson":{"out":{"class_type":"SaveVideo","inputs":{"video":["v",0]}},"v":{"class_type":"CreateVideo","inputs":{"audio":["a",1]}},"a":{"class_type":"MiniMaxH3Director"}}},
+        {"workflowId":"IV2-图生视频","workflowJson":{"out":{"class_type":"SaveVideo","inputs":{"video":["v",0]}},"v":{"class_type":"CreateVideo","inputs":{}},"unused":{"class_type":"CreateVideo","inputs":{"audio":["a",0]}}}},
+        {"workflowId":"fasth3-omni-r2v-8step"}]},
+        "channels":[{"id":"mujiang-comfyui","interfaceType":"mujiang-comfyui","modelProfiles":[
+        {"model":"T2V-文生视频","protocol":"mujiang-comfyui","capability":"video","capabilityConfig":{"video":{}}},
+        {"model":"IV2-图生视频","protocol":"mujiang-comfyui","capability":"video"},
+        {"model":"fasth3-omni-r2v-8step","protocol":"mujiang-comfyui","capability":"video","capabilityConfig":{"video":{"generateAudio":{"supported":true,"default":false}}}}]}]}`
+	if _, err := store.SaveLocalModelConfigRevision([]byte(cfg), 0); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := NewRuntime(dir); err != nil {
+			t.Fatal(err)
+		}
+		cfg, rev, err := store.ReadRedactedStoredModelConfig()
+		if rev != 2 || err != nil {
+			t.Fatalf("revision %d: %v", rev, err)
+		}
+		profiles := cfg["channels"].([]any)[0].(map[string]any)["modelProfiles"].([]any)
+		for i, p := range profiles {
+			audio := p.(map[string]any)["capabilityConfig"].(map[string]any)["video"].(map[string]any)["generateAudio"]
+			want := map[string]any{"supported": i != 1, "default": i == 0}
+			if !reflect.DeepEqual(want, audio) {
+				t.Fatalf("profile %d: %v", i, audio)
+			}
+		}
+	}
+}
