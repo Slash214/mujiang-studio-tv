@@ -3,8 +3,11 @@ import argparse
 from collections import Counter
 import hashlib
 import json
+import os
 from pathlib import Path
 import sqlite3
+import subprocess
+import tempfile
 
 
 def digest(value):
@@ -50,7 +53,7 @@ def migrate(db, channel, workflow_ids):
             if meta.get("workflowParameters"):
                 options = meta.setdefault("providerOptions", {}).setdefault("mujiang-comfyui", {})
                 if "workflowParameters" in options and options["workflowParameters"] != meta["workflowParameters"]:
-                    raise ValueError("Conflicting workflow parameters on node " + node["id"])
+                    raise ValueError("Conflicting workflow parameters on a canvas node")
                 options["workflowParameters"] = meta.pop("workflowParameters")
         if nodes:
             updated = json.dumps(doc, ensure_ascii=False, separators=(",", ":"))
@@ -66,6 +69,50 @@ def migrate(db, channel, workflow_ids):
     return changes, report
 
 
+def write_plan(path, value):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as file:
+        tmp = Path(file.name)
+        try:
+            json.dump(value, file)
+            file.flush()
+            os.fsync(file.fileno())
+        except BaseException:
+            file.close()
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def legacy_rollback(db, backup):
+    entries = json.loads(backup.read_text(encoding="utf-8"))
+    restored = 0
+    for item in entries:
+        current = db.execute("SELECT payload_json,revision FROM canvas_projects WHERE id=?",
+                             (item["id"],)).fetchone()
+        if current == (item["before"], item["revision"]):
+            continue
+        if not current or digest(current[0]) != item["afterHash"] or current[1] != item["revision"] + 1:
+            raise ValueError("Legacy rollback conflict")
+        db.execute("UPDATE canvas_projects SET payload_json=?,revision=? WHERE id=?",
+                   (item["before"], item["revision"], item["id"]))
+        restored += 1
+    return restored
+
+
+def companion(root, op, request=None):
+    cmd = ["go", "run", "./cmd/mujiang-config-migration", str(root), op]
+    result = subprocess.run(cmd, cwd=PRESETS.parents[2] / "backend", capture_output=True,
+                            input=json.dumps(request or {}).encode())
+    if result.returncode:
+        if b"migration conflict" in result.stderr:
+            raise ValueError("Migration conflict; inspect the offline copy")
+        raise ValueError("Offline helper failed; check the Go/CGO toolchain and rehearsal files")
+    return json.loads(result.stdout)
+
+
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
@@ -77,44 +124,53 @@ def run():
     root = args.directory.resolve(strict=True)
     if root.parent.name != ".local" or not root.name.startswith("migration-rehearsal-"):
         parser.error("Use an offline copy in .local/migration-rehearsal-<date>")
-    if not args.channel.strip() or "::" in args.channel:
-        parser.error("Invalid channel ID")
-    path = (root / "open_ai_canvas.db").resolve(strict=True)
-    if path.parent != root or path.stat().st_nlink > 1:
+    if args.channel != "mujiang-comfyui":
+        parser.error("The plugin channel ID is mujiang-comfyui")
+    path = root / "open_ai_canvas.db"
+    if path.is_symlink() or not path.is_file() or path.stat().st_nlink > 1:
         parser.error("Database must be an independent file inside the rehearsal")
     plan = root / "mujiang-comfyui-plan.json"
     backup = root / "mujiang-comfyui-originals.json"
-    uri = path.as_uri() + ("?mode=ro" if args.dry_run else "?mode=rw")
-    with sqlite3.connect(uri, uri=True) as db:
-        db.execute("BEGIN" if args.dry_run else "BEGIN IMMEDIATE")
-        if args.rollback:
-            entries = json.loads(backup.read_text(encoding="utf-8"))
-            for item in entries:
-                current = db.execute("SELECT payload_json,revision FROM canvas_projects WHERE id=?",
-                                     (item["id"],)).fetchone()
-                if not current or digest(current[0]) != item["afterHash"] or current[1] != item["revision"] + 1:
-                    raise ValueError("Canvas changed after migration, rollback cancelled")
-                db.execute("UPDATE canvas_projects SET payload_json=?,revision=? WHERE id=?",
-                           (item["before"], item["revision"], item["id"]))
-            print(json.dumps({"restoredCanvases": len(entries)}))
-            return
-        changes, report = migrate(db, args.channel.strip(), preset_workflows())
-        if args.dry_run:
-            plan.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        elif changes:
-            if json.loads(plan.read_text(encoding="utf-8")) != report:
-                raise ValueError("Workspace changed since dry run")
-            originals = [{"id": c, "before": old, "afterHash": digest(new), "revision": rev}
-                         for c, old, new, rev, _ in changes]
-            if backup.exists():
-                if json.loads(backup.read_text(encoding="utf-8")) != originals:
-                    raise ValueError("Existing rollback file belongs to another migration")
-            else:
-                with backup.open("x", encoding="utf-8") as file:
-                    json.dump(originals, file, ensure_ascii=False)
-            for canvas, _, new, rev, _ in changes:
-                db.execute("UPDATE canvas_projects SET payload_json=?,revision=? WHERE id=?", (new, rev + 1, canvas))
-        print(json.dumps(report, ensure_ascii=True))
+    for file in (backup, plan, root / ".settings-key", root / "local-model-config.json",
+                 root / "local-model-config.json.bak", Path(str(path) + "-wal"), Path(str(path) + "-shm"),
+                 Path(str(path) + "-journal")):
+        if file.is_symlink() or file.exists() and (not file.is_file() or file.stat().st_nlink > 1):
+            parser.error("Expected independent rehearsal files")
+    if backup.exists():
+        if not args.rollback:
+            parser.error("Roll back the legacy migration before creating a channel plan")
+        with sqlite3.connect(path.as_uri() + "?mode=rw", uri=True) as db:
+            db.execute("BEGIN IMMEDIATE")
+            restored = legacy_rollback(db, backup)
+        backup.unlink()
+        print(json.dumps({"restoredCanvases": restored, "removedChannels": 0}))
+        return
+    state = None if args.rollback else companion(root, "inspect")
+    if args.rollback or args.apply and state["Phase"] not in ("", "rolled"):
+        action = "rollback" if args.rollback else "apply"
+        result = companion(root, action)
+        print(json.dumps({"phase": result["Phase"], "changedCanvases": result["ChangedCanvases"],
+                          "changedChannels": result["ChangedChannels"]}))
+        return
+    config = state["Config"]
+    workflows = preset_workflows().intersection(config["Models"])
+    with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
+        changes, report = migrate(db, args.channel, workflows)
+    counts = {key: report[key] for key in ("scannedCanvases", "changedCanvases", "changedNodes", "skippedNodes")}
+    counts.update(registeredModels=len(workflows), createChannels=int(config["Create"]),
+                  updateChannels=int(not config["Create"] and config["BeforeHash"] != config["AfterHash"]))
+    # The public plan contains no user-defined IDs, parameters, endpoints, or documents.
+    check = {"config": config, "counts": counts, "canvasesHash": digest(json.dumps(report["canvases"]))}
+    if args.dry_run:
+        write_plan(plan, check)
+    else:
+        if json.loads(plan.read_text(encoding="utf-8")) != check:
+            raise ValueError("Workspace changed since dry run")
+        rows = [{"ID": c, "Revision": rev, "BeforeHash": digest(old), "After": new}
+                for c, old, new, rev, _ in changes]
+        result = companion(root, "apply", {"Config": config, "Rows": rows})
+        counts["changedChannels"] = result["ChangedChannels"]
+    print(json.dumps(counts))
 
 
 if __name__ == "__main__":
