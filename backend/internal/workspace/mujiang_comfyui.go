@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"reflect"
-	"slices"
 	"strings"
 )
 
@@ -18,20 +17,8 @@ func MujiangComfyUIChannel(config map[string]any) map[string]any {
 	}
 	workflows, _ := comfy["workflows"].([]any)
 	var models, profiles []any
-	for _, raw := range workflows {
-		workflow, _ := raw.(map[string]any)
-		id, _ := workflow["workflowId"].(string)
-		switch id {
-		case "IV2-图生视频", "T2V-文生视频", "fasth3-omni-r2v-8step":
-		default:
-			continue
-		}
-		if capability := workflow["capability"]; capability != nil && capability != "" && capability != "video" {
-			continue
-		}
-		if slices.Contains(models, any(id)) {
-			continue
-		}
+	for _, workflow := range MujiangVideoWorkflows(workflows) {
+		id := workflow["workflowId"].(string)
 		displayName, _ := workflow["title"].(string)
 		if strings.TrimSpace(displayName) == "" {
 			displayName = id
@@ -50,6 +37,30 @@ func MujiangComfyUIChannel(config map[string]any) map[string]any {
 		"name": "幕匠 ComfyUI", "enabled": true, "scope": "user", "apiFormat": "openai",
 		"baseUrl": baseURL, "apiKey": "", "models": models, "modelProfiles": profiles,
 	}
+}
+
+// MujiangVideoWorkflows selects the first eligible entry for each preset in saved order.
+func MujiangVideoWorkflows(workflows []any) []map[string]any {
+	seen := map[string]bool{}
+	var selected []map[string]any
+	for _, raw := range workflows {
+		workflow, _ := raw.(map[string]any)
+		id, _ := workflow["workflowId"].(string)
+		switch id {
+		case "IV2-图生视频", "T2V-文生视频", "fasth3-omni-r2v-8step":
+		default:
+			continue
+		}
+		if capability := workflow["capability"]; capability != nil && capability != "" && capability != "video" {
+			continue
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		selected = append(selected, workflow)
+	}
+	return selected
 }
 
 func provisionMujiangComfyUIChannel(incoming, previous map[string]any) {

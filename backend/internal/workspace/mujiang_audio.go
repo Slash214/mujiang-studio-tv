@@ -1,17 +1,27 @@
 package workspace
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // Audio support is the catalog capability intersected with the saved export graph.
 // A missing graph has unknown capabilities. Save (API Format) workflows expose
 // links directly. Editor exports keep links on the named input sockets.
-func mujiangWorkflowHasAudio(graph map[string]any) bool {
+func mujiangWorkflowHasAudio(raw any) bool {
+	graph, _ := raw.(map[string]any)
+	if encoded, ok := raw.(string); ok {
+		if err := json.Unmarshal([]byte(encoded), &graph); err != nil {
+			return true
+		}
+	}
 	if len(graph) == 0 {
 		return true
 	}
 	if nodes, ok := graph["nodes"].([]any); ok {
 		return mujiangEditorAudio(graph, nodes)
 	}
+	direct := false
 	for _, raw := range graph {
 		save, _ := raw.(map[string]any)
 		if save["class_type"] != "SaveVideo" {
@@ -21,14 +31,15 @@ func mujiangWorkflowHasAudio(graph map[string]any) bool {
 		videoID := mujiangLinkSource(inputs["video"])
 		video, _ := graph[videoID].(map[string]any)
 		if video["class_type"] != "CreateVideo" {
-			continue
+			return true
 		}
+		direct = true
 		inputs, _ = video["inputs"].(map[string]any)
 		if id := mujiangLinkSource(inputs["audio"]); id != "" && graph[id] != nil {
 			return true
 		}
 	}
-	return false
+	return !direct
 }
 
 func mujiangLinkSource(link any) string {
@@ -92,11 +103,9 @@ func restrictMujiangAudioToWorkflow(config map[string]any) {
 	comfy, _ := config["comfyUI"].(map[string]any)
 	workflows, _ := comfy["workflows"].([]any)
 	silent := map[string]bool{}
-	for _, raw := range workflows {
-		wf, _ := raw.(map[string]any)
+	for _, wf := range MujiangVideoWorkflows(workflows) {
 		id, _ := wf["workflowId"].(string)
-		graph, _ := wf["workflowJson"].(map[string]any)
-		silent[id] = !mujiangWorkflowHasAudio(graph)
+		silent[id] = !mujiangWorkflowHasAudio(wf["workflowJson"])
 	}
 	channels, _ := config["channels"].([]any)
 	for _, raw := range channels {
