@@ -121,6 +121,33 @@ test("说话人复用角色卡外观与编号，缺描述仅提醒一次，台�
     assert.deepEqual(compileH3Shot({ ...row, audioEffects: "无开口" }, { hasMainCharacter: false }).warnings, []);
 });
 
+test("常见描述性词语无提示，同字段的否定动作仍可定位", () => {
+    const describe = (plotDescription: string) => compileH3Shot({ ...row, plotDescription }, { hasMainCharacter: false });
+    for (const word of ["不远", "不断", "不同", "不久", "不由", "不禁", "不住", "不少", "不过", "别墅"]) {
+        assert.deepEqual(describe(word).warnings, []);
+    }
+    for (const cue of ["没躲", "没抬", "不动", "别停"]) {
+        const { warnings } = describe("不远处的别墅门前，" + cue);
+        assert.equal(warnings.length, 1);
+        assert.ok(warnings[0].includes(cue.startsWith("没") ? cue : cue[0]));
+    }
+});
+
+test("对白外观取首句且每次标注最多 20 字", () => {
+    const speaker = "金簪";
+    const speech = [{ speaker, text: "来了。" }, { speaker, text: "坐。" }];
+    for (const [description, expected] of [
+        ["红衣持烟斗的女子。身后是院墙。", "红衣持烟斗的女子"],
+        ["红衣持烟斗的女子".repeat(4), Array.from("红衣持烟斗的女子".repeat(4)).slice(0, 20).join("")],
+    ]) {
+        const characters = [{ characterName: speaker, characterDescription: description }];
+        const { prompt, warnings } = compileH3Shot({ ...row, characters }, { ...bound, hasMainCharacter: true, speech });
+        assert.deepEqual(warnings, []);
+        assert.equal(prompt.split(expected + " 金簪 (S1)").length - 1, 2);
+        assert.ok(!prompt.includes(description));
+    }
+});
+
 test("按累计尝试次数熔断，重点镜用完降级阶梯后保持简化动作", () => {
     assert.deepEqual([1, 2, 3].map(n => nextH3Retry(n)), ["strengthen_anchors", "split_shot", null]);
     assert.deepEqual([1, 2, 3, 4, 5, 6].map(n => nextH3Retry(n, true)), ["strengthen_anchors", "split_shot", "simplify_motion", "simplify_motion", null, null]);

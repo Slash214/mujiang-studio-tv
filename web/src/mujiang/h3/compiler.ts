@@ -58,7 +58,8 @@ export function compileH3Shot(row: Row, options: Options) {
         videoMotionPrompt: row.videoMotionPrompt, continuity_out: story.continuity_out };
     const warnings: string[] = [];
     const checkVisual = (field: string, value?: string) => {
-        const negative = value?.replace(/[分特区识鉴告个性类级差景]别/g, " ").match(/不要|没有|禁止|避免|不|勿|别|\b(?:no|not|without|don['’]t|avoid)\b/i);
+        const description = value?.replace(/不(?:远|断|同|久|由|禁|住|少|过)|别墅|[分特区识鉴告个性类级差景]别/g, " ");
+        const negative = description?.match(/不要|没[有躲动走跑看说抬低转眨笑哭开闭拿伸举放停退进碰出现]|禁止|避免|不|勿|别|\b(?:no|not|without|don['’]t|avoid)\b/i);
         if (negative) warnings.push(`${field} 含“${negative[0]}”，建议改成正向描述，写清希望画面中出现的内容。`);
     };
     for (const [field, value] of Object.entries(visualFields)) checkVisual(field, value);
@@ -68,7 +69,9 @@ export function compileH3Shot(row: Row, options: Options) {
         const language = line.language?.trim() || "Chinese";
         if (!speaker || !line.text.trim() || /[<>]/.test(line.text + speaker) || /[<>\[\]\r\n]/.test(language)) throw new Error("对白需要说话人、语言和逐字台词");
         if (!speakers.has(speaker)) {
-            const appearance = row.characters?.find(card => card.characterName.trim() === speaker)?.characterDescription?.trim();
+            const description = row.characters?.find(card => card.characterName.trim() === speaker)?.characterDescription;
+            const firstSentence = description?.trim().split(/[。！？.!?\r\n]/, 1)[0] ?? "";
+            const appearance = Array.from(firstSentence).slice(0, 20).join("").trim();
             if (appearance) checkVisual(`${speaker}角色卡`, appearance);
             else warnings.push(`说话人“${speaker}”缺少角色卡外观描述，已使用名字标注。`);
             const name = appearance ? `${appearance} ${speaker}` : speaker;
