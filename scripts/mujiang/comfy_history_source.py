@@ -109,7 +109,7 @@ def input_file(root, name):
                 return None
     except FileNotFoundError:
         return None
-    return {"status": "matched", "path": str(path), "sha256": digest, "evidence": "comfy-task-loadimage"}
+    return {"status": "matched", "path": str(path), "sha256": digest, "evidence": "comfy-task-first-frame"}
 
 
 def bindings(db, canvas, owner, node_id, task_id, operation):

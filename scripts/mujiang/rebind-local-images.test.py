@@ -125,7 +125,7 @@ class SafetyTest(unittest.TestCase):
             rebind.Image.new("RGB", (9, 5), "blue").save(src)
             raw = src.read_bytes()
             sha = hashlib.sha256(raw).hexdigest()
-            item = dict(status="matched", evidence="comfy-task-loadimage", path=str(src), sha256=sha)
+            item = dict(status="matched", evidence="comfy-task-first-frame", path=str(src), sha256=sha)
             inspect = lambda data, size, shape: rebind.external_source(data, folder, size, shape, set())
             self.assertEqual(inspect(item, len(raw), ("image/png", 9, 5)), (src, sha))
             for altered, size, shape in [
@@ -150,7 +150,7 @@ class SafetyTest(unittest.TestCase):
             rebind.Image.new("RGB", (4, 5), "green").save(src)
             raw = src.read_bytes()
             digest = hashlib.sha256(raw).hexdigest()
-            matched = dict(status="matched", evidence="comfy-task-loadimage", path=str(src), sha256=digest)
+            matched = dict(status="matched", evidence="comfy-task-first-frame", path=str(src), sha256=digest)
             mapping = {("c", "image1"): matched,
                        ("c", "image2"): dict(status="unresolved", reason="conflicting-task-input-content")}
             def history(conn, root):
