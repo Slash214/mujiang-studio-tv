@@ -8,7 +8,7 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 | --- | --- | --- |
 | `.github/workflows/publish-images.yml` | 25 | fork 不发布镜像。 |
 | `backend/cmd/desktop/app.go` | 176 | 桌面端打开幕匠仓库。 |
-| `backend/internal/workspace/provider_config.go` | 工作区模型配置保存 | 保存启用的 ComfyUI 工作流时，在同一修订内补入幕匠视频渠道。转换函数位于 `workspace/mujiang_comfyui.go`，离线迁移复用同一格式。 |
+| `backend/internal/workspace/provider_config.go` | 工作区模型配置读写 | 保存启用的 ComfyUI 工作流时，在同一修订内补入幕匠视频渠道。离线迁移复用 `workspace/mujiang_comfyui.go` 的转换，并通过只读接口取得脱敏的已存字段及对应修订号。 |
 | `backend/cmd/server/main.go` | 33、69 | 本机开发会话（13000/18080）读取启动配置，并向代理交接临时凭据。 |
 | `web/index.html` | 7、25 | 幕匠标题、描述、图标和启动画面；同时保留上游的 `<base>` 与 `globals.css` 链接。 |
 | `web/src/application.tsx` | 6 | 引入幕匠品牌样式。 |
