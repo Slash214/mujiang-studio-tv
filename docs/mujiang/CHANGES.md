@@ -63,7 +63,6 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 - `web/src/lib/canvas/canvas-workflow.ts`
 - `web/src/lib/generation-workflow-execution.ts`
 - `web/src/lib/plugins/builtin/workflows.ts`
-- `web/src/lib/canvas/comfyui-field-bindings.ts`
 - `web/src/lib/canvas/comfyui-model-option.ts`
 - `web/src/lib/canvas/workflow-usage-slot.ts`
 - `web/src/lib/comfyui-reference-slots.ts`
@@ -74,7 +73,7 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 - `web/test/comfyui-upstream-integration.test.tsx`
 - `web/test/workflow-usage-slot.test.ts`
 
-设置页的本机生成分区、用途槽位 store、字段绑定和参考槽由插件 PR 在 `web/src/mujiang/` 重做。
+设置 local-gen 分区移交 #11/plugin-web。用途槽位 store、字段绑定和参考槽由插件 PR 在 `web/src/mujiang/` 重做。
 
 ## 本机 ComfyUI 协议插件（路线 B）
 

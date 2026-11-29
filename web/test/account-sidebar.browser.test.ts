@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { chromium, type Browser } from "playwright";
+import { MUJIANG_BRAND_NAME, MUJIANG_GITHUB_URL } from "@/mujiang/brand";
 import { createModelChannel, defaultConfig } from "@/stores/use-config-store";
 import { readAppGlobalsSource } from "./helpers/app-styles";
 
@@ -540,10 +541,10 @@ test("social links show matching tooltips above the icons without changing their
 
         const website = page.getByRole("link", { name: "打开 BeefTV 官网" });
         const officialX = page.getByRole("link", { name: "打开官方X账号" });
-        const github = page.getByRole("link", { name: "打开 BeefTV GitHub 仓库" });
+        const github = page.getByRole("link", { name: `打开${MUJIANG_BRAND_NAME} GitHub 仓库` });
         for (const [link, label, href] of [
             [website, "BeefTV 官网", "https://beeftv.cn/"],
-            [github, "点点 star", "https://github.com/glanderness/BeefTV"],
+            [github, "点点 star", MUJIANG_GITHUB_URL],
             [officialX, "官方X账号", "https://x.com/beefnoode"],
         ] as const) {
             expect(await link.getAttribute("href")).toBe(href);
