@@ -46,27 +46,42 @@ export function selectH3Mode(media: Media) {
 }
 
 type Speech = { speaker: string; text: string; voiceover?: boolean; language?: string };
-type Row = Pick<StoryboardRow, "shotSize" | "camera" | "plotDescription" | "audioEffects" | "continuityOut" | "durationSeconds" | "dialogue" | "imageNodeId"> & Partial<Pick<StoryboardRow, "videoMotionPrompt" | "lightingAndAtmosphere" | "performanceBlocking">>;
+type Row = Pick<StoryboardRow, "shotSize" | "camera" | "plotDescription" | "audioEffects" | "continuityOut" | "durationSeconds" | "dialogue" | "imageNodeId"> & Partial<Pick<StoryboardRow, "videoMotionPrompt" | "lightingAndAtmosphere" | "performanceBlocking" | "characters">>;
 type Options = Media & { continuityIn?: string; heroShot?: boolean; speech?: readonly Speech[]; music?: string };
 
 export function compileH3Shot(row: Row, options: Options) {
     const selection = selectH3Mode(options);
     const tier = h3Duration(row.durationSeconds, options.videoMetadata);
-    const speakers = new Map<string, number>();
+    const story = { continuity_in: options.continuityIn?.trim() || "", continuity_out: row.continuityOut.trim() };
+    const visualFields = { shotSize: row.shotSize, camera: row.camera, lightingAndAtmosphere: row.lightingAndAtmosphere,
+        continuity_in: story.continuity_in, plotDescription: row.plotDescription, performanceBlocking: row.performanceBlocking,
+        videoMotionPrompt: row.videoMotionPrompt, continuity_out: story.continuity_out };
+    const warnings: string[] = [];
+    const checkVisual = (field: string, value?: string) => {
+        const negative = value?.match(/不要|没有|禁止|避免|不|勿|(?<![分特区识鉴告个性类级差景])别|\b(?:no|not|without|don['’]t|avoid)\b/i);
+        if (negative) warnings.push(`${field} 含“${negative[0]}”，建议改成正向描述，写清希望画面中出现的内容。`);
+    };
+    for (const [field, value] of Object.entries(visualFields)) checkVisual(field, value);
+    const speakers = new Map<string, string>();
     const speech = (options.speech ?? []).map(line => {
         const speaker = line.speaker.trim();
         const language = line.language?.trim() || "Chinese";
         if (!speaker || !line.text.trim() || /[<>]/.test(line.text + speaker) || /[<>\[\]\r\n]/.test(language)) throw new Error("对白需要说话人、语言和逐字台词");
-        if (!speakers.has(speaker)) speakers.set(speaker, speakers.size + 1);
+        if (!speakers.has(speaker)) {
+            const appearance = row.characters?.find(card => card.characterName.trim() === speaker)?.characterDescription?.trim();
+            if (appearance) checkVisual(`${speaker}角色卡`, appearance);
+            else warnings.push(`说话人“${speaker}”缺少角色卡外观描述，已使用名字标注。`);
+            const name = appearance ? `${appearance} ${speaker}` : speaker;
+            speakers.set(speaker, `${name} (S${speakers.size + 1})`);
+        }
         const quoted = `<d>[${language}] ${line.text}</d>`;
         const action = line.voiceover ? `says in an off-screen voiceover: ${quoted} All on-screen characters keep their lips completely closed during the voiceover.` : `says, ${quoted}`;
-        return `${speaker} (S${speakers.get(speaker)}) ${action}`;
+        return `${speakers.get(speaker)} ${action}`;
     });
     if (row.dialogue.trim() && !speech.length) throw new Error("请为分镜台词绑定说话人及画外音属性");
     const summary = row.plotDescription.trim() || row.videoMotionPrompt?.trim();
     if (!summary) throw new Error("缺少分镜画面描述");
-    const story = { continuity_in: options.continuityIn?.trim() || "", continuity_out: row.continuityOut.trim() };
-    const visual = [row.shotSize, row.camera, row.lightingAndAtmosphere, story.continuity_in, row.plotDescription, row.performanceBlocking, row.videoMotionPrompt, story.continuity_out, ...speech].filter(Boolean);
+    const visual = [...Object.values(visualFields), ...speech].filter(Boolean);
     const sound = row.audioEffects.split(/[；;]/).map(part => part.trim()).filter(Boolean);
     if (sound.includes("无开口") && !speech.length) visual.push("画内角色保持闭嘴。");
     const fields = {
@@ -75,5 +90,5 @@ export function compileH3Shot(row: Row, options: Options) {
         non_diegetic_music: options.music?.trim() || "N/A",
     };
     const prompt = serializeH3Prompt(selection.mode, fields, tier, selection.references, summary);
-    return { duration_sec: tier.seconds, fields, prompt, story, references: selection.references, generation: { mode: selection.mode, requested_mode: selection.requested, workflow_id: selection.workflow_id, mode_reason: selection.reason }, qc: h3QualityPolicy(options.heroShot) };
+    return { duration_sec: tier.seconds, fields, prompt, story, warnings, references: selection.references, generation: { mode: selection.mode, requested_mode: selection.requested, workflow_id: selection.workflow_id, mode_reason: selection.reason }, qc: h3QualityPolicy(options.heroShot) };
 }

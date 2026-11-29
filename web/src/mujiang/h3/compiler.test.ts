@@ -96,6 +96,31 @@ test("首尾及尾帧提示首句按单镜有效时长格式化", () => {
     assert.throws(() => h3Duration(NaN));
 });
 
+test("视觉字段逐项提示正向改写，保留原句并继续编译", () => {
+    const result = compileH3Shot({
+        ...row, shotSize: "不要全景", camera: "避免摇镜", lightingAndAtmosphere: "没有蓝光", plotDescription: "别转身",
+        performanceBlocking: "勿抬手", videoMotionPrompt: "WITHOUT a pan", continuityOut: "not facing left",
+    }, { hasMainCharacter: false, continuityIn: "禁止移动" });
+    assert.equal(result.warnings.length, 8);
+    for (const field of ["shotSize", "camera", "lightingAndAtmosphere", "plotDescription", "performanceBlocking", "videoMotionPrompt", "continuity_in", "continuity_out"]) {
+        assert.ok(result.warnings.some(warning => warning.startsWith(field) && warning.includes("正向描述")));
+    }
+    assert.match(result.prompt, /没有蓝光/);
+    for (const cue of ["不动", "no zoom", "don't pan", "don’t pan", "avoid panning"]) {
+        assert.equal(compileH3Shot({ ...row, camera: cue }, { hasMainCharacter: false }).warnings.length, 1);
+    }
+});
+
+test("说话人复用角色卡外观与编号，缺描述仅提醒一次，台词及生成的闭嘴指令不参与视觉扫描", () => {
+    const characters = [{ characterName: "金簪", characterDescription: "红衣持烟斗的女子" }, { characterName: "萧然", characterDescription: " " }];
+    const speech = [{ speaker: "金簪", text: "不要走。", voiceover: true }, { speaker: "萧然", text: "好。" }, { speaker: "萧然", text: "等等。" }];
+    const result = compileH3Shot({ ...row, characters, camera: "notice the doorway", shotSize: "分别取景" }, { hasMainCharacter: true, ...bound, speech });
+    assert.match(result.prompt, /红衣持烟斗的女子 金簪 \(S1\) says in an off-screen voiceover: <d>\[Chinese\] 不要走。<\/d>/);
+    assert.equal(result.prompt.match(/萧然 \(S2\)/g)?.length, 2);
+    assert.deepEqual(result.warnings, ["说话人“萧然”缺少角色卡外观描述，已使用名字标注。"]);
+    assert.deepEqual(compileH3Shot({ ...row, audioEffects: "无开口" }, { hasMainCharacter: false }).warnings, []);
+});
+
 test("按累计尝试次数熔断，重点镜用完降级阶梯后保持简化动作", () => {
     assert.deepEqual([1, 2, 3].map(n => nextH3Retry(n)), ["strengthen_anchors", "split_shot", null]);
     assert.deepEqual([1, 2, 3, 4, 5, 6].map(n => nextH3Retry(n, true)), ["strengthen_anchors", "split_shot", "simplify_motion", "simplify_motion", null, null]);
