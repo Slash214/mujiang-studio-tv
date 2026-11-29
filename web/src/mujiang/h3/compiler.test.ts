@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compileH3Shot, nextH3Retry, selectH3Mode } from "./compiler";
 import { CanvasNodeType } from "@/types/canvas";
-import { h3Duration, serializeH3Prompt } from "./prompt";
+import { h3Duration, serializeH3Prompt, type H3Reference } from "./prompt";
 
 const row = { durationSeconds: 3, camera: "固定", shotSize: "近景", plotDescription: "她抬头。", audioEffects: "脚步声", dialogue: "", continuityOut: "望向门口" };
 const references = [{ kind: "Subject", description: "人物立绘" }, { kind: "Audio", description: "人物音色" }] as const;
@@ -27,8 +27,38 @@ test("空镜可文生，主角及终点镜缺锚点时不能静默文生", () =>
         assert.throws(() => compileH3Shot({ ...row, imageNodeId: "start" }, { ...bound, nodes, hasMainCharacter: true }), /主角镜/);
     }
     assert.throws(() => compileH3Shot({ ...row, imageNodeId: "start" }, { nodes: [frame], hasMainCharacter: true }), /主角镜/);
-    assert.equal(selectH3Mode({ hasMainCharacter: true, references }).mode, "I2VA");
     assert.throws(() => selectH3Mode({ hasMainCharacter: false, lastFrame: "end" }), /补首帧/);
+});
+
+test("无首帧时，Picture 为构图参考，单张 Subject 只锚定身份", () => {
+    const subject = references[0];
+    const picture = { kind: "Picture", description: "构图参考" } as const;
+    const compile = (refs: H3Reference[], supported = false) =>
+        compileH3Shot(row, { hasMainCharacter: true, references: refs, i2vSupportsSubjects: supported });
+    const portrait = compile([subject]);
+    assert.equal(portrait.generation.mode, "Ref2VA");
+    assert.match(portrait.prompt, /^subject_definitions:\n<Subject 1> 人物立绘/);
+    assert.doesNotMatch(portrait.prompt, /0\.00 seconds|fully referenced/);
+    assert.equal(compile([picture]).generation.mode, "I2VA");
+    assert.equal(compile([picture, picture]).generation.mode, "Ref2VA");
+    const mixed = compile([picture, subject]);
+    assert.equal(mixed.generation.mode, "I2VA");
+    assert.match(mixed.generation.mode_reason, /忽略 Subject/);
+    assert.deepEqual(mixed.references, [picture]);
+    assert.deepEqual(compile([picture, subject], true).references, [picture, subject]);
+});
+
+test("纯音视频参考按 R2V 工作流能力选择或报缺素材", () => {
+    const video = { kind: "Video", description: "动作" } as const;
+    const audio = references[1];
+    for (const refs of [[video], [audio], [video, audio]]) {
+        const media = { hasMainCharacter: true, references: refs };
+        assert.throws(() => compileH3Shot(row, media), /补首帧或参考图/);
+        const result = compileH3Shot(row, { ...media, r2vSupports: { audio: true, video: true } });
+        assert.equal(result.generation.mode, "Ref2VA");
+        for (const ref of refs) assert.ok(result.prompt.includes(`<${ref.kind} 1> ${ref.description}`));
+    }
+    assert.throws(() => compileH3Shot(row, { hasMainCharacter: true, references: [video, audio], r2vSupports: { video: true } }), /补首帧或参考图/);
 });
 
 test("参考模式保留内部三字段，序列化为六段，引用按类型编号", () => {

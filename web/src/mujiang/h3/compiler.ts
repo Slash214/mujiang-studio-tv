@@ -1,4 +1,4 @@
-import { MVP_VIDEO_WORKFLOWS, resolveVideoUsageSlot } from "@/mujiang/comfyui/contract";
+import { MVP_VIDEO_WORKFLOWS, resolveVideoUsage, type VideoSlotSignals } from "@/mujiang/comfyui/contract";
 import type { CanvasNodeData, StoryboardRow } from "@/types/canvas";
 import { h3Duration, serializeH3Prompt, type H3Reference } from "./prompt";
 
@@ -17,7 +17,7 @@ export function nextH3Retry(failedAttempts: number, heroShot = false) {
     return policy.fallback[Math.min(failedAttempts, policy.fallback.length) - 1];
 }
 
-type Media = {
+type Media = Pick<VideoSlotSignals, "i2vSupportsSubjects" | "r2vSupports"> & {
     hasMainCharacter: boolean;
     videoMetadata?: Parameters<typeof h3Duration>[1];
     nodes?: readonly Pick<CanvasNodeData, "id" | "type" | "metadata">[];
@@ -31,18 +31,18 @@ const workflow = Object.fromEntries(MVP_VIDEO_WORKFLOWS.map(item => [item.usageS
 export function selectH3Mode(media: Media) {
     const wantsEnd = Boolean(media.lastFrame?.trim() || media.preciseEnding);
     const startId = media.videoMetadata?.videoStartFrameNodeId;
-    if (startId && media.nodes?.some(node => node.id === startId && node.type === "image" && node.metadata?.content?.trim())) {
-        return { mode: "I2VA", requested: wantsEnd ? "FL2VA" : "I2VA", workflow_id: workflow.video_i2v,
-            reason: wantsEnd ? "FL2V 未接入，降级 I2V，以首帧锚定；终点姿态需质检。" : "首帧锚定，使用 IV2。" } as const;
-    }
-    if (wantsEnd) throw new Error("FL2V 未接入，降级 IV2 需要补首帧。");
-    const images = media.references?.filter(ref => ref.kind === "Subject" || ref.kind === "Picture") ?? [];
-    if (images.some(ref => !ref.description.trim())) throw new Error("参考素材缺少描述");
-    const slot = resolveVideoUsageSlot({ referenceImageCount: images.length });
-    if (slot === "video_i2v") return { mode: "I2VA", requested: "I2VA", workflow_id: workflow[slot], reason: "单张参考图使用 IV2。" } as const;
-    if (slot === "video_r2v") return { mode: "Ref2VA", requested: "Ref2VA", workflow_id: workflow[slot], reason: "按绑定素材保持参考一致性。" } as const;
-    if (media.hasMainCharacter) throw new Error("主角镜需要首帧或参考素材。");
-    return { mode: "T2VA", requested: "T2VA", workflow_id: workflow.video_t2v, reason: "无角色锚定需求的空镜。" } as const;
+    const hasStartFrame = Boolean(startId && media.nodes?.some(node => node.id === startId && node.type === "image" && node.metadata?.content?.trim()));
+    if (wantsEnd && !hasStartFrame) throw new Error("FL2V 未接入，降级 IV2 需要补首帧。");
+    const { slot, mode_reason, ignoreSubjects } = resolveVideoUsage({
+        references: media.references, hasStartFrame, i2vSupportsSubjects: media.i2vSupportsSubjects, r2vSupports: media.r2vSupports,
+    });
+    if (slot === "video_t2v" && media.hasMainCharacter) throw new Error("主角镜需要首帧或参考素材。");
+    if (slot !== "video_t2v" && slot !== "video_i2v" && slot !== "video_r2v") throw new Error("H3 未接入工作流 " + slot);
+    const mode = ({ video_t2v: "T2VA", video_i2v: "I2VA", video_r2v: "Ref2VA" } as const)[slot];
+    const references = (media.references ?? []).filter(ref => !(ignoreSubjects && ref.kind === "Subject"));
+    if (references.some(ref => !ref.description.trim())) throw new Error("参考素材缺少描述");
+    return { mode, requested: wantsEnd ? "FL2VA" : mode, workflow_id: workflow[slot], references,
+        reason: wantsEnd ? "FL2V 未接入，降级 I2V，终点姿态需质检。" + mode_reason : mode_reason } as const;
 }
 
 type Speech = { speaker: string; text: string; voiceover?: boolean; language?: string };
@@ -74,6 +74,6 @@ export function compileH3Shot(row: Row, options: Options) {
         overall_soundscape: sound.filter(part => part !== "无开口").join("；") || "N/A",
         non_diegetic_music: options.music?.trim() || "N/A",
     };
-    const prompt = serializeH3Prompt(selection.mode, fields, tier, options.references ?? [], summary);
-    return { duration_sec: tier.seconds, fields, prompt, story, generation: { mode: selection.mode, requested_mode: selection.requested, workflow_id: selection.workflow_id, mode_reason: selection.reason }, qc: h3QualityPolicy(options.heroShot) };
+    const prompt = serializeH3Prompt(selection.mode, fields, tier, selection.references, summary);
+    return { duration_sec: tier.seconds, fields, prompt, story, references: selection.references, generation: { mode: selection.mode, requested_mode: selection.requested, workflow_id: selection.workflow_id, mode_reason: selection.reason }, qc: h3QualityPolicy(options.heroShot) };
 }
