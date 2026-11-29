@@ -24,20 +24,6 @@ func (s *Service) WorkflowPluginStatuses() map[string]string {
 	return statuses
 }
 
-func (s *Service) WorkflowPluginStatusesForUser(userID string) (map[string]string, error) {
-	statuses, err := s.pluginDomain().WorkflowStatusesForUser(userID)
-	if err != nil {
-		return nil, err
-	}
-	if s.IsLocalMode() {
-		if statuses == nil {
-			statuses = map[string]string{}
-		}
-		statuses[plugins.WorkflowComfyUILocal] = plugins.StatusEnabled
-	}
-	return statuses, nil
-}
-
 func (s *Service) RequireWorkflowPluginForInterface(interfaceType string) error {
 	if s.IsLocalMode() && isComfyUILocalInterface(interfaceType) {
 		return nil
