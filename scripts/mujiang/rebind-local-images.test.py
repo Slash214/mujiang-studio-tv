@@ -67,7 +67,7 @@ class SafetyTest(unittest.TestCase):
                 CREATE TABLE assets(id,user_id,primary_version_id);
                 CREATE TABLE asset_versions(id,asset_id);
                 CREATE TABLE asset_representations(asset_version_id,resource_id);
-                CREATE TABLE resources(id,user_id,status,kind);
+                CREATE TABLE resources(id,user_id,status,kind,object_key);
             """)
             db.execute("INSERT INTO canvas_projects VALUES ('c','u',?)", (json.dumps(doc),))
             self.assertEqual(rebind.plan(db)[1]["nodes"][0]["evidence"], "unique-size+image-header+owned-ready-record")
@@ -82,6 +82,17 @@ class SafetyTest(unittest.TestCase):
             item = rebind.plan(db)[1]["nodes"][0]
             self.assertEqual((item["outcome"], item["distinctCandidateHashes"], item["readyRecords"]),
                              ("ambiguous", 1, 2))
+            copy.unlink()
+            records.clear()
+            records[key] = []
+            self.assertEqual(rebind.plan(db)[1]["counts"]["ambiguous"], 1)
+            metadata["sha256"] = rebind.inspect_image(path)[0]
+            db.execute("UPDATE canvas_projects SET payload_json=?", (json.dumps(doc),))
+            candidate = rebind.plan(db)[1]
+            self.assertEqual(candidate["counts"]["newResources"], 1)
+            self.assertEqual(candidate["nodes"][0]["registration"]["Key"], key)
+            db.execute("INSERT INTO resources(id,object_key,status) VALUES ('existing',?,'failed')", (key,))
+            self.assertEqual(rebind.plan(db)[1]["counts"]["ambiguous"], 1)
 
     def test_rollback_checks_current_and_original_payload(self):
         original = '{"nodes":[{"metadata":{"storageKey":"image:u:id","content":"blob:previous"}}]}'
@@ -89,8 +100,11 @@ class SafetyTest(unittest.TestCase):
             db.execute("CREATE TABLE canvas_projects (id TEXT PRIMARY KEY, revision INTEGER, payload_json TEXT)")
             db.execute("INSERT INTO canvas_projects VALUES ('c',2,?)", (original,))
         edits = {"c": [dict(index=0, resource="ready", key="image:u:id", content="blob:previous")]}
-        with patch.object(rebind, "plan", return_value=(edits, {})):
-            rebind.main("apply")
+        with patch.object(rebind, "plan", side_effect=lambda _: (edits, {"nodes": []})):
+            plan_id = rebind.main("dry-run")["planId"]
+            with self.assertRaisesRegex(ValueError, "stale"):
+                rebind.main("apply", "wrong-plan")
+            rebind.main("apply", plan_id)
         with closing(sqlite3.connect(rebind.DB)) as db, db:
             db.execute("UPDATE canvas_projects SET revision=4")
         with self.assertRaisesRegex(ValueError, "changed"):

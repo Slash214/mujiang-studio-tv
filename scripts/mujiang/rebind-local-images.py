@@ -1,12 +1,14 @@
-"""Repair image bindings in .local/migration-rehearsal-images-fix only.
+"""Repair image bindings on a .local/migration-rehearsal-* working copy.
 
 Run with Python 3.11+, Pillow, Go and the backend's CGO toolchain.
-Use dry-run, apply or rollback. stdout contains only the evidence report.
+Choose --workspace for each invocation. dry-run prints the planId required
+by apply --plan-id PLAN_ID. rollback consumes the local transaction receipt.
 Run on an offline, exclusively controlled copy with its complete resources tree.
 """
 import argparse
 from collections import defaultdict
 from contextlib import closing, contextmanager
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -74,7 +76,7 @@ def inspect_image(path):
 
 
 def inventory():
-    result = subprocess.run(["go", "run", "./cmd/mujiang-image-inventory"], cwd=REPO / "backend",
+    result = subprocess.run(["go", "run", "./cmd/mujiang-image-inventory", ROOT.name], cwd=REPO / "backend",
                             check=True, stdout=subprocess.PIPE)
     records = defaultdict(list)
     for row in json.loads(result.stdout):
@@ -156,33 +158,44 @@ def plan(db):
             digest, shape = inspect_image(path)
             disk_keys.add(obj)
             rows = [r for r in records[obj] if r["Owner"] == owner and r["Size"] == size and r["Mime"] == shape[0]]
-            candidates.append((digest, shape, rows))
+            candidates.append((digest, shape, rows, obj))
         if not candidates and not by_size[owner, size]:
             outcome = "missing"
         else:
-            viable = [(digest, r["ID"]) for digest, shape, rows in candidates
+            viable = [(digest, r["ID"]) for digest, shape, rows, _ in candidates
                       if shape == (mime, width, height) and (not source or source == {digest}) for r in rows]
             unique_bytes = len(candidates) == 1 and len(by_size[owner, size]) == 1
             independent = len(source) == 1
+            orphan = None
+            if independent and len(candidates) == 1 and not by_size[owner, size]:
+                digest, shape, _, obj = candidates[0]
+                occupied = db.execute("SELECT 1 FROM resources WHERE object_key=? LIMIT 1", (obj,)).fetchone()
+                if not occupied and source == {digest} and shape == (mime, width, height):
+                    rid = hashlib.sha256(json.dumps([owner, obj, digest]).encode()).hexdigest()[:32]
+                    if not db.execute("SELECT 1 FROM resources WHERE id=?", (rid,)).fetchone():
+                        orphan = dict(ID=rid, Owner=owner, Key=obj, Mime=mime, Size=size,
+                                      Width=width, Height=height, SHA256=digest)
+                        viable.append((digest, rid))
             if len(viable) == 1 and (independent or unique_bytes) and by_size[owner, size] <= disk_keys:
                 digest, rid = viable[0]
                 outcome = "matched"
                 item.update(resource=rid, candidateSHA256=digest,
                             evidence="source-sha256" if independent else "unique-size+image-header+owned-ready-record")
                 changes[cid].append(dict(index=idx, resource=rid, key=key, content=content))
+                if orphan:
+                    item["registration"] = orphan
             else:
                 outcome = "ambiguous"
-                item.update(files=len(candidates), distinctCandidateHashes=len({d for d, _, _ in candidates}),
-                            readyRecords=sum(len(rows) for _, _, rows in candidates))
+                item.update(files=len(candidates), distinctCandidateHashes=len({d for d, _, _, _ in candidates}),
+                            readyRecords=sum(len(rows) for _, _, rows, _ in candidates))
         counts[outcome] += 1
         report.append(dict(item, outcome=outcome))
+    counts["newResources"] = len({n["resource"] for n in report if "registration" in n})
     return changes, {"canvases": db.execute("SELECT count(*) FROM canvas_projects").fetchone()[0],
                      "counts": counts, "nodes": report}
 
 
-def rollback(db):
-    guarded(JOURNAL)
-    receipt = json.loads(JOURNAL.read_text("utf-8"))
+def rollback(db, receipt):
     for cid, r in receipt.items():
         now = list(signature(db, cid))
         if now == r["before"]:
@@ -213,12 +226,33 @@ def operation_lock():
         yield
 
 
-def main(mode):
+def main(mode, plan_id=None):
     with operation_lock():
-        return run(mode)
+        return run(mode, plan_id)
 
 
-def run(mode):
+def repo_commit(db, version, receipt, undo):
+    db.rollback()  # Discard the canvas preview before handing off the writer lock.
+    command = ["go", "run", "./cmd/mujiang-image-inventory", ROOT.name, "mutate"]
+    with subprocess.Popen(command, cwd=REPO / "backend", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True, encoding="utf-8") as process:
+        if process.stdout.readline().strip() != "locked":
+            raise RuntimeError("resource transaction failed to acquire writer lock")
+        if db.execute("PRAGMA data_version").fetchone()[0] != version:
+            process.communicate()
+            raise ValueError("database changed during writer handoff")
+        process.communicate(json.dumps(dict(receipt, Undo=undo)))
+        if process.returncode:
+            raise ValueError("resource transaction refused; original state preserved")
+
+
+def stamp(db, changes, result):
+    value = [ROOT.name, guarded(DB).st_dev, guarded(DB).st_ino, changes, result,
+             {cid: signature(db, cid) for cid in changes}]
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def run(mode, plan_id):
     guarded(DB)
     for suffix in ("-wal", "-shm", "-journal"):
         guarded(Path(str(DB) + suffix), optional=True)
@@ -226,13 +260,27 @@ def run(mode):
     with closing(sqlite3.connect(DB.as_uri() + "?mode=rw", uri=True, timeout=0)) as db, db:
         db.create_function("sha", 1, lambda s: hashlib.sha256(s.encode()).hexdigest())
         db.execute("BEGIN IMMEDIATE")
+        version = db.execute("PRAGMA data_version").fetchone()[0]
         if mode == "rollback":
-            result = {"restored": rollback(db)}
-            db.commit()
+            guarded(JOURNAL)
+            receipt = json.loads(JOURNAL.read_text("utf-8"))
+            canvases = receipt["Canvases"]
+            already_before = all(list(signature(db, c)) == r["before"] for c, r in canvases.items())
+            result = {"restored": rollback(db, canvases)}
+            if receipt["Rows"] and not already_before:
+                repo_commit(db, version, receipt, True)
+            elif already_before and any(db.execute("SELECT 1 FROM resources WHERE id=?", (r["ID"],)).fetchone()
+                                        for r in receipt["Rows"]):
+                raise ValueError("canvas restored but registered resource still present")
+            else:
+                db.commit()
             # Another process cannot apply until the receipt has been removed.
             JOURNAL.unlink()
             return result
         changes, result = plan(db)
+        result["planId"] = stamp(db, changes, result)
+        if mode == "apply" and result["planId"] != plan_id:
+            raise ValueError("plan ID missing or stale; run dry-run on this working copy")
         if mode == "apply" and changes:
             receipt = {}
             for cid, edits in changes.items():
@@ -251,11 +299,16 @@ def run(mode):
                 raise ValueError("rollback receipt already exists")
             pending = JOURNAL.with_suffix(".tmp")
             guarded(pending, optional=True)
+            rows = {n["resource"]: n["registration"] for n in result["nodes"] if "registration" in n}
+            transaction = dict(Canvases=receipt, Rows=list(rows.values()),
+                               CreatedAt=datetime.now(timezone.utc).isoformat(), planId=plan_id)
             with pending.open("x", encoding="utf-8") as out:
-                json.dump(receipt, out)
+                json.dump(transaction, out)
                 out.flush()
                 os.fsync(out.fileno())
             os.replace(pending, JOURNAL)
+            if rows:
+                repo_commit(db, version, transaction, False)
             result["applied"] = {cid: [r["before"], r["after"]] for cid, r in receipt.items()}
         return result
 
@@ -263,4 +316,11 @@ def run(mode):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("dry-run", "apply", "rollback"))
-    print(json.dumps(main(parser.parse_args().mode), indent=2))
+    parser.add_argument("--workspace", type=Path, default=ROOT)
+    parser.add_argument("--plan-id")
+    args = parser.parse_args()
+    ROOT = args.workspace.absolute()
+    if ROOT.parent != REPO / ".local" or not re.fullmatch(r"migration-rehearsal-[a-zA-Z0-9_-]+", ROOT.name) or ROOT.name.lower() == "migration-rehearsal-20261129":
+        parser.error("choose a working copy directly under .local/migration-rehearsal-*")
+    DB, JOURNAL = ROOT / "open_ai_canvas.db", ROOT / "image-binding-rollback.json"
+    print(json.dumps(main(args.mode, args.plan_id), indent=2))

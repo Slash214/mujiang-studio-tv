@@ -1,19 +1,24 @@
-// Read the offline image inventory through the resource repository.
-// The caller holds the SQLite transaction and validates the paths before launch.
+// Offline repository companion for scripts/mujiang/rebind-local-images.py.
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"time"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/repository"
 )
 
@@ -22,29 +27,65 @@ type entry struct {
 	Size                 int64
 }
 
-func inventory() error {
+func openCopy(write bool) (*gorm.DB, error) {
 	root, err := os.Getwd()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if filepath.Base(root) != "backend" {
-		return fmt.Errorf("run inside backend via rebind-local-images.py")
+	if filepath.Base(root) != "backend" || len(os.Args) < 2 ||
+		!regexp.MustCompile(`^migration-rehearsal-[a-zA-Z0-9_-]+$`).MatchString(os.Args[1]) || os.Args[1] == "migration-rehearsal-20261129" {
+		return nil, fmt.Errorf("invalid working copy")
 	}
-	path := filepath.Join(filepath.Dir(root), ".local", "migration-rehearsal-images-fix", "open_ai_canvas.db")
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil || !strings.EqualFold(real, path) {
-		return fmt.Errorf("invalid rehearsal database path")
+	path := filepath.Join(filepath.Dir(root), ".local", os.Args[1], "open_ai_canvas.db")
+	for _, suffix := range []string{"", "-journal", "-wal", "-shm"} {
+		f, err := openRegular(path + suffix)
+		if suffix != "" && os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		f.Close()
 	}
 	uri := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/"), RawQuery: "mode=ro&_query_only=1"}
-	db, err := gorm.Open(sqlite.Open(uri.String()), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	if err != nil {
-		return err
+	if write {
+		uri.RawQuery = "mode=rw&_txlock=immediate&_foreign_keys=on&_busy_timeout=0"
 	}
-	conn, err := db.DB()
+	return gorm.Open(sqlite.Open(uri.String()), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+}
+
+func openRegular(name string) (*os.File, error) {
+	abs, err := filepath.Abs(name)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer conn.Close()
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return nil, err
+	}
+	if real != abs {
+		return nil, fmt.Errorf("linked rehearsal path")
+	}
+	info, err := os.Lstat(abs)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("invalid rehearsal file")
+	}
+	f, err := os.Open(abs)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) || !singleLink(f) {
+		f.Close()
+		return nil, fmt.Errorf("linked rehearsal file")
+	}
+	return f, nil
+}
+
+func inventory(db *gorm.DB) error {
 	type identity struct{ ID, UserID string }
 	var ids []identity
 	scope := db.Table("resources").Where("kind = ? AND provider = ? AND status = ?", "image", "local", "ready")
@@ -63,8 +104,155 @@ func inventory() error {
 	return json.NewEncoder(os.Stdout).Encode(items)
 }
 
+type registration struct {
+	ID, Owner, Key, Mime, SHA256 string
+	Size                         int64
+	Width, Height                int
+}
+
+type edit struct {
+	Index                  int
+	Resource, Key, Content string
+}
+
+type canvas struct {
+	Before, After []json.RawMessage
+	Edits         []edit
+}
+
+type request struct {
+	Undo      bool
+	CreatedAt time.Time
+	Rows      []registration
+	Canvases  map[string]canvas
+}
+
+func applyRows(tx *gorm.DB, req request) error {
+	repo := repository.New(tx)
+	for _, r := range req.Rows {
+		if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(r.ID) || !regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(r.Owner) ||
+			path.Clean(r.Key) != r.Key || strings.ContainsAny(r.Key, "\\:") || !strings.HasPrefix(r.Key, "users/"+r.Owner+"/image/") {
+			return fmt.Errorf("invalid object identity")
+		}
+		if req.Undo {
+			var count int64
+			err := tx.Model(&model.Resource{}).Where("id=? AND user_id=? AND object_key=? AND kind='image' AND provider='local' AND status='ready' AND size=? AND mime_type=? AND width=? AND height=? AND created_at=? AND updated_at=?",
+				r.ID, r.Owner, r.Key, r.Size, r.Mime, r.Width, r.Height, req.CreatedAt, req.CreatedAt).Count(&count).Error
+			if err != nil || count != 1 {
+				return fmt.Errorf("created resource changed")
+			}
+			refs, err := repo.ResourceReferenceSnapshot(r.Owner, "", []string{r.ID})
+			if err != nil {
+				return err
+			}
+			if len(refs.Direct)+len(refs.Documents) > 0 {
+				return fmt.Errorf("created resource has subsequent references")
+			}
+			if err := repo.DeleteResource(r.Owner, r.ID); err != nil {
+				return err
+			}
+			continue
+		}
+		obj := filepath.Join("..", ".local", os.Args[1], "resources", filepath.FromSlash(r.Key))
+		f, err := openRegular(obj)
+		if err != nil {
+			return err
+		}
+		h := sha256.New()
+		n, err := io.Copy(h, f)
+		f.Close()
+		if err != nil || n != r.Size || fmt.Sprintf("%x", h.Sum(nil)) != r.SHA256 {
+			return fmt.Errorf("object changed")
+		}
+		var count int64
+		if err := tx.Model(&model.Resource{}).Where("id=? OR object_key=?", r.ID, r.Key).Count(&count).Error; err != nil || count != 0 {
+			return fmt.Errorf("resource identity occupied")
+		}
+		if err := repo.CreateResource(&model.Resource{ID: r.ID, UserID: r.Owner, ObjectKey: r.Key, Kind: "image", Status: model.ResourceStatusReady, Provider: "local", MimeType: r.Mime, Size: r.Size, Width: r.Width, Height: r.Height, CreatedAt: req.CreatedAt, UpdatedAt: req.CreatedAt}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func mutate(tx *gorm.DB) error {
+	// The caller checks data_version on its still-open planning connection once
+	// this immediate transaction owns the writer lock.
+	fmt.Println("locked")
+	var req request
+	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
+		return err
+	}
+	if !req.Undo {
+		if err := applyRows(tx, req); err != nil {
+			return err
+		}
+	}
+	for id, c := range req.Canvases {
+		from, to := c.Before, c.After
+		if req.Undo {
+			from, to = to, from
+		}
+		if len(from) != 2 || len(to) != 2 {
+			return fmt.Errorf("invalid receipt")
+		}
+		var oldRev, newRev int64
+		var oldHash, newHash string
+		if json.Unmarshal(from[0], &oldRev) != nil || json.Unmarshal(to[0], &newRev) != nil || json.Unmarshal(from[1], &oldHash) != nil || json.Unmarshal(to[1], &newHash) != nil {
+			return fmt.Errorf("invalid receipt stamp")
+		}
+		var raw string
+		if err := tx.Raw("SELECT payload_json FROM canvas_projects WHERE id=? AND revision=?", id, oldRev).Row().Scan(&raw); err != nil {
+			return err
+		}
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(raw))) != oldHash {
+			return fmt.Errorf("canvas changed")
+		}
+		for _, e := range c.Edits {
+			p := fmt.Sprintf("$.nodes[%d].metadata.", e.Index)
+			key, content := "resource:"+e.Resource, "/api/resources/"+e.Resource+"/file"
+			if req.Undo {
+				key, content = e.Key, e.Content
+			}
+			if err := tx.Exec("UPDATE canvas_projects SET payload_json=json_replace(payload_json,?,?,?,?) WHERE id=?", p+"storageKey", key, p+"content", content, id).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Exec("UPDATE canvas_projects SET revision=? WHERE id=?", newRev, id).Error; err != nil {
+			return err
+		}
+		if err := tx.Raw("SELECT payload_json FROM canvas_projects WHERE id=?", id).Row().Scan(&raw); err != nil {
+			return err
+		}
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(raw))) != newHash {
+			return fmt.Errorf("canvas result mismatch")
+		}
+	}
+	if req.Undo {
+		return applyRows(tx, req)
+	}
+	return nil
+}
+
+func run() error {
+	write := len(os.Args) == 3 && os.Args[2] == "mutate"
+	db, err := openCopy(write)
+	if err != nil {
+		return err
+	}
+	conn, err := db.DB()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if write {
+		return db.Transaction(mutate)
+	}
+	return inventory(db)
+}
+
 func main() {
-	if err := inventory(); err != nil {
+	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
