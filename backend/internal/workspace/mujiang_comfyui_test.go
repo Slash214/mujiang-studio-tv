@@ -128,3 +128,24 @@ func TestMujiangComfyUIChannelSaveAndRollback(t *testing.T) {
 		}
 	}
 }
+
+func TestMujiangEditorExportAudio(t *testing.T) {
+	var graph map[string]any
+	err := json.Unmarshal([]byte(`{"nodes":[
+        {"id":1,"type":"MiniMaxH3Director"},
+        {"id":2,"type":"CreateVideo","inputs":[{"name":"audio","link":8}]},
+        {"id":3,"type":"SaveVideo","inputs":[{"name":"video","link":9}]},
+        {"id":4,"type":"CreateVideo","inputs":[{"name":"audio","link":8}]}],
+        "links":[[8,1,1,2,0,"AUDIO"],{"id":9,"origin_id":2,"origin_slot":0}]}`), &graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !mujiangWorkflowHasAudio(graph) {
+		t.Fatal("linked export should support audio")
+	}
+	create := graph["nodes"].([]any)[1].(map[string]any)
+	create["inputs"] = []any{}
+	if mujiangWorkflowHasAudio(graph) {
+		t.Fatal("unselected audio branch should not enable audio")
+	}
+}

@@ -1,10 +1,12 @@
 package bootstrap
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -25,7 +27,8 @@ func TestMujiangVideoDurationTaskSubmission(t *testing.T) {
 	}
 	t.Setenv("CANVAS_OFFICIAL_PLUGIN_DIR", root)
 	t.Cleanup(pluginhost.UseCommandForTesting(node, filepath.Join(filepath.Dir(root), "agent-host", "plugin-host.mjs")))
-	frames := make(chan int, 3)
+	frames := make(chan int, 1)
+	audioLinks := make(chan json.RawMessage, 1)
 	comfy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -35,7 +38,8 @@ func TestMujiangVideoDurationTaskSubmission(t *testing.T) {
 			var req struct {
 				Prompt map[string]struct {
 					Inputs struct {
-						Frames int `json:"total_frames"`
+						Frames int             `json:"total_frames"`
+						Audio  json.RawMessage `json:"audio"`
 					}
 				}
 			}
@@ -44,6 +48,7 @@ func TestMujiangVideoDurationTaskSubmission(t *testing.T) {
 				return
 			}
 			frames <- req.Prompt["1"].Inputs.Frames
+			audioLinks <- req.Prompt["2"].Inputs.Audio
 			// End the fixture after capturing the compiled graph, without executing it.
 			http.Error(w, `{"error":"fixture complete"}`, 400)
 		default:
@@ -59,7 +64,7 @@ func TestMujiangVideoDurationTaskSubmission(t *testing.T) {
 	}
 	const model = "T2V-文生视频"
 	const id = workspace.MujiangComfyUIChannelID
-	const workflow = `{"1":{"class_type":"MiniMaxH3Director","inputs":{"task_type":"t2v","timeline_data":"{\"segments\":[{}]}"}},"2":{"class_type":"CreateVideo","inputs":{"images":["1",0]}},"3":{"class_type":"SaveVideo","inputs":{"video":["2",0]}}}`
+	const workflow = `{"1":{"class_type":"MiniMaxH3Director","inputs":{"task_type":"t2v","timeline_data":"{\"segments\":[{}]}"}},"2":{"class_type":"CreateVideo","inputs":{"images":["1",0],"audio":["1",1]}},"3":{"class_type":"SaveVideo","inputs":{"video":["2",0]}}}`
 	const legacyDuration = `{"selection":"range","continuous":true,"min":5.166666666666667,"max":15.083333333333334,"step":0.041666666666666664,"default":8}`
 	config := fmt.Sprintf(`{
         "comfyUI":{"enabled":true,"baseUrl":%[1]q,"workflows":[
@@ -119,6 +124,9 @@ func TestMujiangVideoDurationTaskSubmission(t *testing.T) {
 		workerErr := h.rt.service.ProcessNextTask()
 		select {
 		case got := <-frames:
+			if link := <-audioLinks; string(link) != `["1",1]` {
+				t.Fatalf("missing default audio link: %s", link)
+			}
 			t.Logf("POST /api/tasks %s s: HTTP %d, graph %d frames", tc.seconds, res.Code, got)
 			if got != tc.frames {
 				t.Fatalf("%s s: got %d frames, want %d", tc.seconds, got, tc.frames)
@@ -129,4 +137,55 @@ func TestMujiangVideoDurationTaskSubmission(t *testing.T) {
 			t.Fatalf("plugin never received %s: %v, %s", tc.seconds, workerErr, details.Body.String())
 		}
 	}
+
+	t.Run("fresh canvas node audio", func(t *testing.T) {
+		web := filepath.Join(filepath.Dir(root), "web")
+		if _, err := os.Stat(filepath.Join(web, "node_modules", "zustand")); os.IsNotExist(err) {
+			t.Skip("install web dependencies to run canvas client")
+		}
+		script, err := os.ReadFile("testdata/mujiang-audio-client.ts")
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved := h.desktopUI("GET", "/workspace/model-config", "")
+		if saved.Code != 200 {
+			t.Fatal(saved.Body.String())
+		}
+		cfg, _ := decodeEnvelope(t, saved)
+		data, err := json.Marshal(cfg["config"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("bun", "-e", string(script))
+		cmd.Dir = web
+		cmd.Stdin = bytes.NewReader(data)
+		raw, err := cmd.Output()
+		if err != nil {
+			if e, ok := err.(*exec.ExitError); ok {
+				t.Log(string(e.Stderr))
+			}
+			t.Fatal(err)
+		}
+		var requests []json.RawMessage
+		if err := json.Unmarshal(raw, &requests); err != nil || len(requests) != 2 {
+			t.Fatalf("canvas requests: %s, %v", raw, err)
+		}
+		for i, body := range requests {
+			res := h.desktopUI("POST", "/tasks", string(body))
+			if res.Code != 200 {
+				t.Fatalf("task admission: %d %s", res.Code, res.Body.String())
+			}
+			workerErr := h.rt.service.ProcessNextTask()
+			select {
+			case link := <-audioLinks:
+				<-frames
+				if (i == 0 && string(link) != `["1",1]`) || (i == 1 && link != nil) {
+					t.Fatalf("request %d: audio=%s", i, link)
+				}
+				t.Logf("canvas request %d: HTTP %d, audio=%s", i, res.Code, link)
+			default:
+				t.Fatalf("missing plugin graph: %v", workerErr)
+			}
+		}
+	})
 }

@@ -53,6 +53,7 @@ func MujiangComfyUIChannel(config map[string]any) map[string]any {
 }
 
 func provisionMujiangComfyUIChannel(incoming, previous map[string]any) {
+	restrictMujiangAudioToWorkflow(incoming)
 	next := MujiangComfyUIChannel(incoming)
 	if next == nil {
 		return

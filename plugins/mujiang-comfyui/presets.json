@@ -1,6 +1,7 @@
 {
   "fps": 24,
   "videoCapability": {
+    "generateAudio": { "supported": true, "default": true },
     "duration": { "selection": "range", "continuous": true, "fractionalMin": 5.166666666666667, "min": 6, "max": 16, "step": 1, "default": 8 },
     "ratios": ["16:9", "9:16"],
     "defaultRatio": "16:9",
