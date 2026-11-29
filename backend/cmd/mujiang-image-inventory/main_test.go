@@ -60,6 +60,16 @@ func TestRegistrationRollbackPreservesObjectAndExistingRow(t *testing.T) {
 		t.Fatal("occupied object was re-registered")
 	}
 	req.Undo = true
+	req.Rows[0].Copy = true
+	if err := db.Model(&model.Resource{}).Where("id = ?", "preexisting").Update("playback_object_key", key).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err == nil {
+		t.Fatal("removed an imported record whose file was shared")
+	}
+	if err := db.Model(&model.Resource{}).Where("id = ?", "preexisting").Update("playback_object_key", "").Error; err != nil {
+		t.Fatal(err)
+	}
 	c := model.CanvasProject{ID: "other", UserID: "test", PayloadJSON: `{"nodes":[{"metadata":{"storageKey":"resource:` + r.ID + `"}}]}`}
 	if err := db.Create(&c).Error; err != nil {
 		t.Fatal(err)

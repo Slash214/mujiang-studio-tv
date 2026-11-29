@@ -108,6 +108,7 @@ type registration struct {
 	ID, Owner, Key, Mime, SHA256 string
 	Size                         int64
 	Width, Height                int
+	Copy                         bool
 }
 
 type edit struct {
@@ -136,6 +137,12 @@ func applyRows(tx *gorm.DB, req request) error {
 		}
 		if req.Undo {
 			var count int64
+			if r.Copy {
+				err := tx.Model(&model.Resource{}).Where("id <> ? AND (object_key=? OR playback_object_key=?)", r.ID, r.Key, r.Key).Count(&count).Error
+				if err != nil || count != 0 {
+					return fmt.Errorf("imported object is shared")
+				}
+			}
 			err := tx.Model(&model.Resource{}).Where("id=? AND user_id=? AND object_key=? AND kind='image' AND provider='local' AND status='ready' AND size=? AND mime_type=? AND width=? AND height=? AND created_at=? AND updated_at=?",
 				r.ID, r.Owner, r.Key, r.Size, r.Mime, r.Width, r.Height, req.CreatedAt, req.CreatedAt).Count(&count).Error
 			if err != nil || count != 1 {

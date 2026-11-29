@@ -17,6 +17,7 @@ import re
 import sqlite3
 import stat
 import subprocess
+import uuid
 
 from PIL import Image
 
@@ -29,8 +30,8 @@ HASH = re.compile(r"[a-fA-F0-9]{64}")
 BLOB = re.compile(r"blob:https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?/[a-fA-F0-9-]{36}")
 
 
-def guarded(path, optional=False):
-    if not path.is_relative_to(ROOT) or ".." in path.parts:
+def guarded(path, optional=False, *, base=None):
+    if not path.is_relative_to(base or ROOT) or ".." in path.parts:
         raise ValueError("outside rehearsal")
     for part in (*reversed(path.parents), path):
         try:
@@ -58,18 +59,18 @@ def file_index(directory):
             yield path, s.st_size
 
 
-def inspect_image(path):
-    before = guarded(path)
+def inspect_image(path, *, base=None):
+    before = guarded(path, base=base)
     with path.open("rb") as f:
         opened = os.fstat(f.fileno())
         if not os.path.samestat(before, opened) or opened.st_nlink != 1:
             raise ValueError("image replaced")
-        digest = hashlib.file_digest(f, "sha256").hexdigest()
-        f.seek(0)
         with Image.open(f) as img:
             info = (Image.MIME.get(img.format), *img.size)
             img.verify()
-        after = guarded(path)
+        f.seek(0)
+        digest = hashlib.file_digest(f, "sha256").hexdigest()
+        after = guarded(path, base=base)
         if not os.path.samestat(opened, after) or (opened.st_size, opened.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
             raise ValueError("image changed")
         return digest, info
@@ -112,7 +113,25 @@ def history_hashes(db, cid, owner, nid, key):
             if isinstance(h, str) and HASH.fullmatch(h)}
 
 
-def plan(db):
+def external_source(entry, input_dir, size, shape, hashes):
+    if entry.get("status") != "matched" or entry.get("evidence") != "comfy-task-loadimage":
+        raise ValueError("history-unresolved")
+    path = Path(entry.get("path") or "")
+    digest = entry.get("sha256")
+    if not path.is_absolute() or not isinstance(digest, str) or not HASH.fullmatch(digest):
+        raise ValueError("invalid-source")
+    digest = digest.lower()
+    if hashes and hashes != {digest}:
+        raise ValueError("source-hash-conflict")
+    if guarded(path, base=input_dir).st_size != size:
+        raise ValueError("source-size-conflict")
+    actual, image = inspect_image(path, base=input_dir)
+    if actual != digest or image != shape:
+        raise ValueError("source-content-conflict")
+    return path, digest
+
+
+def plan(db, input_dir=None, mapping=None, imports=None):
     base = ROOT / "resources"
     files = defaultdict(list)
     for path, size in file_index(base):
@@ -149,6 +168,26 @@ def plan(db):
                 raise ValueError("invalid source hash")
             source.add(sha.lower())
         item = {"canvas": cid, "node": nid, "bytes": size}
+        entry = (mapping or {}).get((cid, nid))
+        external = None
+        if entry and entry.get("status") == "unresolved" and entry.get("reason") == "no-explicit-video-task-binding":
+            item["historyReason"] = entry["reason"]
+            entry = None  # No history evidence; evaluate the independent local evidence.
+        if entry is not None:
+            try:
+                external, digest = external_source(entry, input_dir, size, (mime, width, height), source)
+            except (ValueError, OSError, Image.DecompressionBombError) as err:
+                reason = str(err) if type(err) is ValueError else "invalid-source-file"
+                if reason == "history-unresolved":
+                    code = entry.get("reason", "")
+                    if isinstance(code, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", code):
+                        reason = code
+                counts["ambiguous"] += 1
+                report.append(dict(item, outcome="ambiguous", reason=reason))
+                continue
+            source.add(digest)
+            item["historySource"] = hashlib.sha256(os.fsencode(external)).hexdigest()
+            item.update(sourceSHA256=digest, evidence="comfy-task-loadimage")
         candidates = []
         disk_keys = set()
         for path in files.get(size, []):
@@ -159,7 +198,7 @@ def plan(db):
             disk_keys.add(obj)
             rows = [r for r in records[obj] if r["Owner"] == owner and r["Size"] == size and r["Mime"] == shape[0]]
             candidates.append((digest, shape, rows, obj))
-        if not candidates and not by_size[owner, size]:
+        if not candidates and not by_size[owner, size] and external is None:
             outcome = "missing"
         else:
             viable = [(digest, r["ID"]) for digest, shape, rows, _ in candidates
@@ -167,20 +206,35 @@ def plan(db):
             unique_bytes = len(candidates) == 1 and len(by_size[owner, size]) == 1
             independent = len(source) == 1
             orphan = None
-            if independent and len(candidates) == 1 and not by_size[owner, size]:
-                digest, shape, _, obj = candidates[0]
+            copied = False
+            if external and len(viable) > 1:
+                item["equivalentReadyRecords"] = len(viable)
+                item["reason"] = "non-unique-ready-resource"
+            if external and not viable and not any(c[0] in source for c in candidates) and by_size[owner, size] <= disk_keys:
+                digest = next(iter(source))
+                extensions = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
+                if mime in extensions and ID.fullmatch(owner):
+                    obj = f"users/{owner}/image/rebind-{digest}.{extensions[mime]}"
+                    candidates = [(digest, (mime, width, height), [], obj)]
+                    copied = True
+            exact = [c for c in candidates if source == {c[0]} and c[1] == (mime, width, height)]
+            if independent and not viable and len(exact) == 1 and by_size[owner, size] <= disk_keys:
+                digest, shape, _, obj = exact[0]
                 occupied = db.execute("SELECT 1 FROM resources WHERE object_key=? LIMIT 1", (obj,)).fetchone()
                 if not occupied and source == {digest} and shape == (mime, width, height):
                     rid = hashlib.sha256(json.dumps([owner, obj, digest]).encode()).hexdigest()[:32]
                     if not db.execute("SELECT 1 FROM resources WHERE id=?", (rid,)).fetchone():
                         orphan = dict(ID=rid, Owner=owner, Key=obj, Mime=mime, Size=size,
                                       Width=width, Height=height, SHA256=digest)
+                        if copied:
+                            orphan["Copy"] = True
+                            imports[rid] = external
                         viable.append((digest, rid))
             if len(viable) == 1 and (independent or unique_bytes) and by_size[owner, size] <= disk_keys:
                 digest, rid = viable[0]
                 outcome = "matched"
                 item.update(resource=rid, candidateSHA256=digest,
-                            evidence="source-sha256" if independent else "unique-size+image-header+owned-ready-record")
+                            evidence="comfy-task-loadimage" if external else "source-sha256" if independent else "unique-size+image-header+owned-ready-record")
                 changes[cid].append(dict(index=idx, resource=rid, key=key, content=content))
                 if orphan:
                     item["registration"] = orphan
@@ -226,9 +280,106 @@ def operation_lock():
         yield
 
 
-def main(mode, plan_id=None):
+def main(mode, plan_id=None, input_dir=None):
     with operation_lock():
-        return run(mode, plan_id)
+        return run(mode, plan_id, input_dir)
+
+
+def persist_receipt(receipt):
+    pending = JOURNAL.with_suffix(".tmp")
+    guarded(pending, optional=True)
+    with pending.open("w", encoding="utf-8") as out:
+        json.dump(receipt, out)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(pending, JOURNAL)
+    sync_directory(ROOT)
+
+
+def sync_directory(path):
+    if os.name != "nt":
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def publish_new(temp, dest):
+    # All supported variants fail if the destination already exists.
+    if os.name == "nt":
+        os.rename(temp, dest)
+    else:
+        import ctypes
+        import sys
+        libc = ctypes.CDLL(None, use_errno=True)
+        if sys.platform == "darwin":
+            result = libc.renamex_np(os.fsencode(temp), os.fsencode(dest), 4)
+        else:
+            result = libc.renameat2(-100, os.fsencode(temp), -100, os.fsencode(dest), 1)
+        if result != 0:
+            raise OSError(ctypes.get_errno(), "exclusive publish failed")
+    sync_directory(dest.parent)
+    sync_directory(temp.parent)
+
+
+def copy_paths(item):
+    if not re.fullmatch(r"image-binding-[0-9a-f]{32}\.part", item["temp"]):
+        raise ValueError("invalid staging receipt")
+    if not re.fullmatch(r"users/[A-Za-z0-9_-]+/image/rebind-[0-9a-f]{64}\.(png|jpg|webp)", item["key"]):
+        raise ValueError("invalid publication receipt")
+    return ROOT / item["temp"], ROOT / "resources" / item["key"]
+
+
+def publish_imports(transaction, imports, input_dir):
+    for record in transaction["Rows"]:
+        if not record.get("Copy"):
+            continue
+        item = transaction["Copies"][record["ID"]]
+        temp, dest = copy_paths(item)
+        for parent in reversed(dest.parents):
+            if parent.is_relative_to(ROOT) and not guarded(parent, optional=True):
+                parent.mkdir()
+        if guarded(dest, optional=True):
+            raise ValueError("destination already exists")
+        source = imports[record["ID"]]
+        before = guarded(source, base=input_dir)
+        with source.open("rb") as src, temp.open("xb") as out:
+            if not os.path.samestat(before, os.fstat(src.fileno())):
+                raise ValueError("source replaced")
+            st = os.fstat(out.fileno())
+            item["identity"] = [st.st_dev, st.st_ino]
+            persist_receipt(transaction)
+            h = hashlib.sha256()
+            while chunk := src.read(1024 * 1024):
+                out.write(chunk)
+                h.update(chunk)
+            out.flush()
+            os.fsync(out.fileno())
+            if h.hexdigest() != record["SHA256"] or out.tell() != record["Size"]:
+                raise ValueError("source changed during copy")
+        publish_new(temp, dest)
+
+
+def cleanup_imports(db, receipt, *, remove):
+    for item in receipt.get("Copies", {}).values():
+        temp, dest = copy_paths(item)
+        st = guarded(dest, optional=True)
+        if st:
+            if [st.st_dev, st.st_ino] != item.get("identity") or inspect_image(dest)[0] != item["sha256"]:
+                raise ValueError("published file changed; retaining file and receipt")
+            if remove:
+                if db.execute("SELECT 1 FROM resources WHERE object_key=? OR playback_object_key=? LIMIT 1",
+                              (item["key"], item["key"])).fetchone():
+                    raise ValueError("published object remains referenced")
+                dest.unlink()
+                sync_directory(dest.parent)
+        staged = guarded(temp, optional=True)
+        if remove and staged:
+            if "identity" in item and [staged.st_dev, staged.st_ino] != item["identity"]:
+                raise ValueError("staging file replaced")
+            temp.unlink()
+            sync_directory(temp.parent)
 
 
 def repo_commit(db, version, receipt, undo):
@@ -252,7 +403,7 @@ def stamp(db, changes, result):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def run(mode, plan_id):
+def run(mode, plan_id, input_dir):
     guarded(DB)
     for suffix in ("-wal", "-shm", "-journal"):
         guarded(Path(str(DB) + suffix), optional=True)
@@ -264,6 +415,7 @@ def run(mode, plan_id):
         if mode == "rollback":
             guarded(JOURNAL)
             receipt = json.loads(JOURNAL.read_text("utf-8"))
+            cleanup_imports(db, receipt, remove=False)
             canvases = receipt["Canvases"]
             already_before = all(list(signature(db, c)) == r["before"] for c, r in canvases.items())
             result = {"restored": rollback(db, canvases)}
@@ -274,10 +426,23 @@ def run(mode, plan_id):
                 raise ValueError("canvas restored but registered resource still present")
             else:
                 db.commit()
+            db.execute("BEGIN IMMEDIATE")
+            cleanup_imports(db, receipt, remove=True)
             # Another process cannot apply until the receipt has been removed.
             JOURNAL.unlink()
             return result
-        changes, result = plan(db)
+        imports = {}
+        if input_dir is None:
+            changes, result = plan(db)
+        else:
+            input_dir = Path(input_dir).absolute()
+            if input_dir.is_relative_to(ROOT) or ROOT.is_relative_to(input_dir) or not stat.S_ISDIR(guarded(input_dir, base=input_dir).st_mode):
+                raise ValueError("select an external input directory")
+            from comfy_history_source import load_sources
+            mapping, stats = load_sources(db, input_dir)
+            changes, result = plan(db, input_dir, mapping, imports)
+            result["historyCounts"] = stats
+            result["copiedFiles"] = len(imports)
         result["planId"] = stamp(db, changes, result)
         if mode == "apply" and result["planId"] != plan_id:
             raise ValueError("plan ID missing or stale; run dry-run on this working copy")
@@ -297,16 +462,17 @@ def run(mode, plan_id):
                 receipt[cid] = dict(before=before, after=after, edits=edits)
             if JOURNAL.exists():
                 raise ValueError("rollback receipt already exists")
-            pending = JOURNAL.with_suffix(".tmp")
-            guarded(pending, optional=True)
             rows = {n["resource"]: n["registration"] for n in result["nodes"] if "registration" in n}
             transaction = dict(Canvases=receipt, Rows=list(rows.values()),
                                CreatedAt=datetime.now(timezone.utc).isoformat(), planId=plan_id)
-            with pending.open("x", encoding="utf-8") as out:
-                json.dump(transaction, out)
-                out.flush()
-                os.fsync(out.fileno())
-            os.replace(pending, JOURNAL)
+            transaction["Copies"] = {rid: dict(key=rows[rid]["Key"], sha256=rows[rid]["SHA256"],
+                                                temp=f"image-binding-{uuid.uuid4().hex}.part") for rid in imports}
+            for item in transaction["Copies"].values():
+                temp, _ = copy_paths(item)
+                if guarded(temp, optional=True):
+                    raise ValueError("staging name occupied")
+            persist_receipt(transaction)
+            publish_imports(transaction, imports, input_dir)
             if rows:
                 repo_commit(db, version, transaction, False)
             result["applied"] = {cid: [r["before"], r["after"]] for cid, r in receipt.items()}
@@ -318,9 +484,10 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=("dry-run", "apply", "rollback"))
     parser.add_argument("--workspace", type=Path, default=ROOT)
     parser.add_argument("--plan-id")
+    parser.add_argument("--comfy-input", type=Path, help="read-only ComfyUI input directory for task history matching")
     args = parser.parse_args()
     ROOT = args.workspace.absolute()
     if ROOT.parent != REPO / ".local" or not re.fullmatch(r"migration-rehearsal-[a-zA-Z0-9_-]+", ROOT.name) or ROOT.name.lower() == "migration-rehearsal-20261129":
         parser.error("choose a working copy directly under .local/migration-rehearsal-*")
     DB, JOURNAL = ROOT / "open_ai_canvas.db", ROOT / "image-binding-rollback.json"
-    print(json.dumps(main(args.mode, args.plan_id), indent=2))
+    print(json.dumps(main(args.mode, args.plan_id, args.comfy_input), indent=2))
