@@ -18,8 +18,19 @@ export const H3_DURATION_SECONDS: readonly string[] = Array.from(
     (_, index) => formatH3Seconds(H3_FRAME_STEP * (H3_DURATION_K_MIN + index) + H3_FRAME_BIAS),
 );
 
-/** 与 presets.json resolutions[].id 一致，写入节点 vquality。 */
-export const H3_RESOLUTIONS = ["720p", "1080p"] as const;
+/** 成片标准尺寸，与 presets.json resolutions 一致。界面只显示这组宽高，不显示 H3 中间尺寸。 */
+export const H3_OUTPUT_SIZES = [
+    { id: "720p", width: 1280, height: 720 },
+    { id: "1080p", width: 1920, height: 1080 },
+] as const;
+
+/** 写入节点 vquality 的分辨率 id。 */
+export const H3_RESOLUTIONS = H3_OUTPUT_SIZES.map((item) => item.id);
+
+export function h3ResolutionLabel(id: string) {
+    const size = H3_OUTPUT_SIZES.find((item) => item.id === id);
+    return size ? `${size.width}×${size.height}` : id;
+}
 
 /** 向上归入 H3 档位。小于第一档取第一档，大于最后一档取最后一档。 */
 export function ceilH3Duration(seconds: number): string {

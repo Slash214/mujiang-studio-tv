@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { MVP_VIDEO_WORKFLOWS } from "./contract";
-import { H3_DURATION_SECONDS, H3_RESOLUTIONS, ceilH3Duration } from "./video-options";
+import { H3_DURATION_SECONDS, H3_OUTPUT_SIZES, H3_RESOLUTIONS, ceilH3Duration, h3ResolutionLabel } from "./video-options";
 
 const presets = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../../plugins/mujiang-comfyui/presets.json"), "utf8")) as {
     durations: { frames: number; seconds: number }[];
@@ -36,8 +36,11 @@ describe("H3 video options", () => {
         assert.equal(ceilH3Duration(20), "15.08");
     });
 
-    test("resolutions use the plugin ids", () => {
-        assert.deepEqual(H3_RESOLUTIONS, presets.resolutions.map((entry) => entry.id));
+    test("resolutions use the plugin standard output sizes", () => {
+        assert.deepEqual(H3_OUTPUT_SIZES.map((item) => ({ id: item.id, width: item.width, height: item.height })), presets.resolutions);
+        assert.deepEqual(H3_RESOLUTIONS, ["720p", "1080p"]);
+        assert.equal(h3ResolutionLabel("720p"), "1280×720");
+        assert.equal(h3ResolutionLabel("1080p"), "1920×1080");
     });
 
     test("default panel uses the three preset workflows", () => {

@@ -12,7 +12,7 @@ import {
     workflowIdFromPluginModel,
     type ComfyUISettings,
 } from "./contract";
-import { H3_DURATION_SECONDS, H3_RESOLUTIONS, ceilH3Duration } from "./video-options";
+import { H3_DURATION_SECONDS, H3_OUTPUT_SIZES, ceilH3Duration, h3ResolutionLabel } from "./video-options";
 
 type VideoWorkflow = ComfyUISettings["workflows"][number];
 
@@ -91,13 +91,13 @@ export function ComfyUIVideoDefaults(props: {
                     aria-label="分辨率"
                     className="w-full"
                     value={resolutionValue}
-                    options={H3_RESOLUTIONS.map((resolution) => ({ value: resolution, label: resolution.toUpperCase() }))}
+                    options={H3_OUTPUT_SIZES.map((resolution) => ({ value: resolution.id, label: h3ResolutionLabel(resolution.id) }))}
                     onChange={(value) => {
                         useConfigStore.getState().updateConfig("vquality", value);
                     }}
                 />
             </label>
-            <p className="text-xs leading-5 text-foreground/55">时长按插件 presets.json 向上归入合法档（5.17–15.08 秒）。分辨率写入 720p / 1080p。</p>
+            <p className="text-xs leading-5 text-foreground/55">时长按插件 presets.json 向上归入合法档（5.17–15.08 秒）。分辨率是成片标准尺寸，横屏 1280×720 / 1920×1080。</p>
         </section>
     );
 }
