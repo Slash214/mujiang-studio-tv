@@ -1,0 +1,37 @@
+const origin = "https://api.elevenlabs.io";
+const model = "eleven_multilingual_v2";
+
+export async function models() {
+  return [{ id: model, displayName: "ElevenLabs 角色配音", capability: "audio" }];
+}
+
+export async function submit(request, ctx) {
+  if (ctx.config.baseUrl?.replace(/\/$/, "") !== origin || !ctx.config.apiKey) {
+    return { status: "failed", message: "请在幕匠渠道设置中填写 ElevenLabs 官方地址和密钥" };
+  }
+  const voice = request.extra?.audioVoice;
+  if (!/^[A-Za-z0-9]{20}$/.test(voice) || request.model !== model || !request.prompt?.trim()) {
+    return { status: "failed", message: "请选择已绑定的 ElevenLabs 音色并填写台词" };
+  }
+  const response = await fetch(`${origin}/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, {
+    method: "POST", redirect: "error", signal: ctx.signal,
+    headers: { "xi-api-key": ctx.config.apiKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
+    body: JSON.stringify({ model_id: model, text: request.prompt })
+  });
+  if (!response.ok) {
+    if (response.status >= 500) throw new Error(`ElevenLabs HTTP ${response.status}`);
+    return { status: "failed", message: `ElevenLabs HTTP ${response.status}` };
+  }
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (response.headers.get("content-type")?.split(";")[0] !== "audio/mpeg" ||
+      !(bytes.subarray(0, 3).toString() === "ID3" || (bytes[0] === 255 && (bytes[1] & 224) === 224))) {
+    throw new Error("ElevenLabs 返回的内容不是 MP3");
+  }
+  return { status: "succeeded", result: { audios: [{
+    kind: "audio", mimeType: "audio/mpeg", dataUrl: "data:audio/mpeg;base64," + bytes.toString("base64")
+  }] } };
+}
+
+export async function query() {
+  return { status: "failed", message: "该配音接口同步返回音频，没有可查询的任务号" };
+}

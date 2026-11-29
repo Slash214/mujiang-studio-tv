@@ -86,3 +86,7 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 | `backend/internal/generation/module_provider.go` | 目录请求传工作流摘要，提交传所选定义，查询沿用任务号。 |
 
 幕匠新增代码在 `plugins/mujiang-comfyui/`、`backend/internal/mujiang/comfyui/`、`backend/internal/plugins/mujiang_comfyui_test.go` 和 `scripts/mujiang/migrate-comfyui-nodes.py`。
+
+## ElevenLabs 角色配音
+
+`backend/internal/plugins/bootstrap.go` 启动时识别随源码分发的 ElevenLabs 插件，按工作区配置版本补入初始关闭的音频渠道。已登记渠道保留用户设置。

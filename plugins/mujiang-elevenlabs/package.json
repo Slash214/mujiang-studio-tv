@@ -1,0 +1,22 @@
+{
+  "name": "mujiang-elevenlabs",
+  "version": "0.1.0",
+  "description": "幕匠 ElevenLabs 角色配音",
+  "type": "module",
+  "keywords": ["beeftv-plugin", "audio"],
+  "files": ["provider.mjs"],
+  "beeftv": {
+    "name": "幕匠 ElevenLabs",
+    "contributes": {
+      "providers": [{
+        "id": "mujiang-elevenlabs",
+        "label": "ElevenLabs",
+        "module": "./provider.mjs",
+        "capabilities": ["audio"],
+        "scopes": ["user.custom-channel", "canvas", "creation"],
+        "baseUrl": "https://api.elevenlabs.io",
+        "auth": {"type": "header", "header": "xi-api-key", "field": "apiKey"}
+      }]
+    }
+  }
+}
