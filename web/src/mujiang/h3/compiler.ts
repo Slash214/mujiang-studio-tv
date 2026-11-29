@@ -58,7 +58,7 @@ export function compileH3Shot(row: Row, options: Options) {
         videoMotionPrompt: row.videoMotionPrompt, continuity_out: story.continuity_out };
     const warnings: string[] = [];
     const checkVisual = (field: string, value?: string) => {
-        const negative = value?.match(/不要|没有|禁止|避免|不|勿|(?<![分特区识鉴告个性类级差景])别|\b(?:no|not|without|don['’]t|avoid)\b/i);
+        const negative = value?.replace(/[分特区识鉴告个性类级差景]别/g, " ").match(/不要|没有|禁止|避免|不|勿|别|\b(?:no|not|without|don['’]t|avoid)\b/i);
         if (negative) warnings.push(`${field} 含“${negative[0]}”，建议改成正向描述，写清希望画面中出现的内容。`);
     };
     for (const [field, value] of Object.entries(visualFields)) checkVisual(field, value);
