@@ -30,20 +30,22 @@ type entry struct {
 }
 
 const workspaceRule = "请选择仓库 .local 下的工作区子目录；不能使用 .local 本身、正式目录 .local/project-workbench-debug、默认数据目录及其子目录"
-const registeredProduction = "D:/github/BeefTV/.local/project-workbench-debug"
 
 var productionTarget string
 
 func copyDirectory() (string, error) {
-	if productionTarget != "" {
-		if !filepath.IsAbs(productionTarget) || !strings.EqualFold(filepath.ToSlash(productionTarget), registeredProduction) {
-			return "", fmt.Errorf("--production-target 必须指向登记的正式工作区绝对路径")
-		}
-		return filepath.FromSlash(registeredProduction), nil
-	}
 	root, err := os.Getwd()
 	if err != nil {
 		return "", err
+	}
+	if productionTarget != "" {
+		registered := filepath.Join(filepath.Dir(root), ".local", "project-workbench-debug")
+		target, err := filepath.Abs(productionTarget)
+		rel, relErr := filepath.Rel(registered, target)
+		if filepath.Base(root) != "backend" || !filepath.IsAbs(productionTarget) || err != nil || relErr != nil || rel != "." {
+			return "", fmt.Errorf("--production-target 必须指向登记的正式工作区绝对路径")
+		}
+		return registered, nil
 	}
 	if filepath.Base(root) != "backend" || len(os.Args) < 2 || !filepath.IsLocal(os.Args[1]) || filepath.Clean(os.Args[1]) == "." {
 		return "", fmt.Errorf("%s", workspaceRule)
@@ -214,7 +216,7 @@ func applyRows(tx *gorm.DB, req request) error {
 		dir := filepath.Join("..", ".local", os.Args[1])
 		if productionTarget != "" {
 			// openCopy already checked this exact path before starting the transaction.
-			dir = filepath.FromSlash(registeredProduction)
+			dir = filepath.Clean(productionTarget)
 		}
 		obj := filepath.Join(dir, "resources", filepath.FromSlash(r.Key))
 		f, err := openRegular(obj)

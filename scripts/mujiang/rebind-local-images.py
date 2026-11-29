@@ -24,7 +24,7 @@ from PIL import Image
 
 REPO = Path(__file__).absolute().parents[2]
 ROOT = REPO / ".local" / "migration-rehearsal-images-fix"
-REGISTERED_PRODUCTION = Path("D:/github/BeefTV/.local/project-workbench-debug")
+REGISTERED_PRODUCTION = REPO / ".local" / "project-workbench-debug"
 production_target = None
 DB = ROOT / "open_ai_canvas.db"
 JOURNAL = ROOT / "image-binding-rollback.json"
@@ -572,7 +572,7 @@ if __name__ == "__main__":
     rule = "请选择仓库 .local 下的工作区子目录；不能使用 .local 本身、正式目录 .local/project-workbench-debug、默认数据目录及其子目录"
     production_target = args.production_target
     if production_target is not None:
-        if not production_target.is_absolute() or production_target != REGISTERED_PRODUCTION or ROOT != production_target:
+        if not production_target.is_absolute() or production_target.resolve() != REGISTERED_PRODUCTION.resolve() or ROOT.resolve() != production_target.resolve():
             parser.error("--production-target 和 --workspace 必须同时指向登记的正式工作区绝对路径")
     elif not ROOT.is_relative_to(local) or ROOT == local or ".." in ROOT.parts or ROOT.is_relative_to(local / "project-workbench-debug"):
         parser.error(rule)
