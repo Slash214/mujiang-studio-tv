@@ -1,5 +1,6 @@
 """Migrate the current canvas documents in an offline workspace rehearsal copy."""
 import argparse
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
@@ -10,8 +11,21 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def migrate(db, channel):
+PRESETS = Path(__file__).resolve().parents[2] / "plugins/mujiang-comfyui/presets.json"
+
+
+def preset_workflows():
+    workflows = json.loads(PRESETS.read_text(encoding="utf-8"))["workflows"]
+    ids = [workflow["id"] for workflow in workflows]
+    if not ids or any(not isinstance(id_, str) or not id_.strip() for id_ in ids) or len(set(ids)) != len(ids):
+        raise ValueError("Invalid workflow IDs in plugin presets")
+    return set(ids)
+
+
+def migrate(db, channel, workflow_ids):
     changes = []
+    skipped = Counter()
+    missing = 0
     scanned = 0
     for canvas, raw, revision in db.execute("SELECT id,payload_json,revision FROM canvas_projects ORDER BY id"):
         scanned += 1
@@ -23,8 +37,12 @@ def migrate(db, channel):
                 continue
             old = meta.get("comfyUIWorkflowId")
             if not isinstance(old, str) or not old.strip():
-                raise ValueError(f"Canvas {canvas} node {node['id']} has no explicit workflow ID")
-            model = channel + "::" + old.strip()
+                missing += 1
+                continue
+            if old not in workflow_ids:
+                skipped[old] += 1
+                continue
+            model = channel + "::" + old
             nodes.append({"node": node["id"], "before": old, "after": model})
             del meta["comfyUIWorkflowId"]
             meta["workflowProvider"] = "model"
@@ -39,6 +57,9 @@ def migrate(db, channel):
             changes.append((canvas, raw, updated, revision, nodes))
     report = {"scannedCanvases": scanned, "changedCanvases": len(changes),
               "changedNodes": sum(len(change[4]) for change in changes),
+              "skippedNodes": sum(skipped.values()) + missing,
+              "skippedByWorkflowId": dict(sorted(skipped.items())),
+              "skippedWithoutWorkflowId": missing,
               "canvases": [{"canvas": c, "beforeHash": digest(old), "afterHash": digest(new),
                             "revision": revision, "nodes": nodes}
                            for c, old, new, revision, nodes in changes]}
@@ -77,7 +98,7 @@ def run():
                            (item["before"], item["revision"], item["id"]))
             print(json.dumps({"restoredCanvases": len(entries)}))
             return
-        changes, report = migrate(db, args.channel.strip())
+        changes, report = migrate(db, args.channel.strip(), preset_workflows())
         if args.dry_run:
             plan.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         elif changes:
