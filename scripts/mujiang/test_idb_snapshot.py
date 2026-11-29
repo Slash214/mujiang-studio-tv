@@ -144,6 +144,35 @@ class SnapshotTest(unittest.TestCase):
         self.append(log, [(key, None) for key in keys()], 30)
         self.assertEqual(self.result()["reason"], "indexeddb-deleted")
 
+    def test_subset_reads_only_selected_current_keys(self):
+        log, blobs = self.profile()
+        path = self.blob(blobs)
+        self.append(log, rows(2, path.stat().st_size))
+        self.canvas([self.node, dict(self.node, id="other", metadata={"storageKey": "image:test:two"})])
+        with patch.object(idb, "profile_entries", wraps=idb.profile_entries) as scan:
+            result, stats = idb.load_sources(self.db, self.root, {("c", "n"): {"storageKey": KEY}})
+            self.assertEqual(set(result), {("c", "n")})
+            self.assertEqual(result["c", "n"]["path"], str(path))
+            self.assertEqual(stats["matched"], 1)
+            scan.assert_called_once_with(self.root / "chrome-profile-1", {KEY})
+
+    def test_stale_and_empty_selections_do_not_scan(self):
+        self.profile()
+        with patch.object(idb, "profile_entries") as scan:
+            result, _ = idb.load_sources(self.db, self.root, {("c", "n"): {"storageKey": "image:test:old"}})
+            self.assertEqual(result["c", "n"]["reason"], "indexeddb-storage-key-changed")
+            self.assertEqual(idb.load_sources(None, self.root / "missing", {}), ({}, {"profiles": 0}))
+            scan.assert_not_called()
+
+    def test_electron_profile_directory_names(self):
+        for number, name in enumerate(("electron-claude", "electron-codex"), 1):
+            log, blobs = self.profile(number)
+            self.append(log, rows(2, self.blob(blobs).stat().st_size))
+            (self.root / f"chrome-profile-{number}").rename(self.root / name)
+        mapping, stats = idb.load_sources(self.db, self.root)
+        self.assertEqual(mapping["c", "n"]["sha256"], hashlib.sha256(png("red")).hexdigest())
+        self.assertEqual(stats, {"profiles": 2, "matched": 1})
+
     def test_other_database_store_and_stale_target_key(self):
         log, blobs = self.profile()
         path = self.blob(blobs)

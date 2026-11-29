@@ -1,6 +1,7 @@
 """Resolve current image keys from offline Chrome localhost:13000 LevelDB snapshots.
 
-Layout: snapshot_dir/chrome-profile-N/IndexedDB/http_localhost_13000.indexeddb.{leveldb,blob}.
+Layout: snapshot_dir/<profile>/IndexedDB/http_localhost_13000.indexeddb.{leveldb,blob}.
+Each immediate subdirectory is a separate Chrome or Electron snapshot.
 The caller supplies a quiescent private copy and a read-only workspace SQLite connection.
 No browser, network, recovery writes or third-party LevelDB bindings are used.
 """
@@ -378,8 +379,10 @@ def profile_entries(profile, keys):
     return result
 
 
-def load_sources(db, snapshot_dir):
-    """Return per-current-image evidence and aggregate counts without modifying inputs."""
+def load_sources(db, snapshot_dir, nodes=None):
+    """Resolve all current image keys, or only the supplied node/storageKey bindings."""
+    if nodes is not None and not nodes:
+        return {}, {"profiles": 0}
     root = Path(snapshot_dir).absolute()
     require(".." not in root.parts)
     for parent in (*reversed(root.parents), root):
@@ -390,10 +393,19 @@ def load_sources(db, snapshot_dir):
                json_extract(n.value,'$.metadata.storageKey')
         FROM canvas_projects c,json_each(c.payload_json,'$.nodes') n
     """):
+        if nodes is not None and (canvas, node) not in nodes:
+            continue
         current[canvas, node].append(key if kind == "image" and isinstance(key, str)
                                      and key.startswith("image:") else None)
-    keys = {group[0] for group in current.values() if len(group) == 1 and group[0]}
-    profiles = sorted(p for p in root.iterdir() if re.fullmatch(r"chrome-profile-[0-9]+", p.name))
+    stale = set()
+    if nodes is not None:
+        for target, metadata in nodes.items():
+            group = current[target]
+            if not group or (len(group) == 1 and group[0] != metadata["storageKey"]):
+                stale.add(target)
+    keys = {group[0] for target, group in current.items()
+            if len(group) == 1 and group[0] and target not in stale}
+    profiles = sorted(p for p in root.iterdir() if not stat.S_ISREG(p.lstat().st_mode))
     rows = defaultdict(list)
     stats = Counter(profiles=len(profiles))
     if keys:
@@ -405,10 +417,12 @@ def load_sources(db, snapshot_dir):
                 stats["invalidProfiles"] += 1
     result = {}
     for target, group in current.items():
-        if not any(group):
+        if not any(group) and nodes is None:
             continue
-        matches = rows[group[0]]
-        if len(group) != 1 or not all(isinstance(i, str) and i for i in target):
+        matches = rows[group[0]] if group else []
+        if target in stale:
+            entry = unresolved("indexeddb-storage-key-changed")
+        elif len(group) != 1 or not all(isinstance(i, str) and i for i in target):
             entry = unresolved("indexeddb-ambiguous-node")
         elif stats["invalidProfiles"] or not profiles:
             entry = unresolved("indexeddb-invalid-snapshot")
