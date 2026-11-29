@@ -1,5 +1,6 @@
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 import type { CanvasConnection, CanvasNodeData } from "@/types/canvas";
+import { rebaseCanvasDocumentThreeWay, settleInFlightGenerationOverlay } from "./canvas-document-rebase";
 
 type Change<T> = { before: T | null; after: T | null };
 export type CanvasPatch = {
@@ -111,19 +112,22 @@ export function applyCanvasPatch(project: CanvasProject, patch: CanvasPatch): Ca
     return { ...project, nodes, connections, updatedAt: patch.updatedAt || project.updatedAt };
 }
 
-export function mergeCanvasRefreshPatch(previous: CanvasProject, incoming: CanvasProject, nodes: CanvasNodeData[], connections: CanvasConnection[]) {
-    const changes = <T extends { id: string }>(before: T[], after: T[]): Change<T>[] => {
-        const byId = new Map(before.map((item) => [item.id, item]));
-        const afterIds = new Set(after.map((item) => item.id));
-        return [
-            ...after.filter((item) => !equal(item, byId.get(item.id))).map((item) => ({ before: byId.get(item.id) ?? null, after: item })),
-            ...before.filter((item) => !afterIds.has(item.id)).map((item) => ({ before: item, after: null })),
-        ];
+export function mergeCanvasRefreshPatch(
+    previous: CanvasProject,
+    incoming: CanvasProject,
+    nodes: CanvasNodeData[],
+    connections: CanvasConnection[],
+    options: { onConflict?: () => void } = {},
+) {
+    // Deterministic merge: adopt untouched remote changes and bound outputs,
+    // keep local edits on overlapping fields, and never halt autosave.
+    const local = settleInFlightGenerationOverlay({ base: previous, local: { ...previous, nodes, connections }, remote: incoming });
+    const merged = rebaseCanvasDocumentThreeWay({ base: previous, local, remote: { ...previous, nodes: incoming.nodes, connections: incoming.connections } });
+    if (merged.conflict) options.onConflict?.();
+    const reuse = <T extends { id: string }>(before: T[], after: T[]): T[] => {
+        const byId = new Map(before.map(item => [item.id, item]));
+        const result = after.map(item => equal(item, byId.get(item.id)) ? byId.get(item.id)! : item);
+        return result.length === before.length && result.every((item, index) => item === before[index]) ? before : result;
     };
-    return applyCanvasPatch({ ...previous, nodes, connections }, {
-        canvasId: previous.id,
-        updatedAt: incoming.updatedAt,
-        nodes: changes(previous.nodes, incoming.nodes),
-        connections: changes(previous.connections, incoming.connections),
-    });
+    return { ...merged.project, nodes: reuse(nodes, merged.project.nodes), connections: reuse(connections, merged.project.connections), updatedAt: incoming.updatedAt };
 }

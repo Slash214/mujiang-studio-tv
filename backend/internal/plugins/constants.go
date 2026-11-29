@@ -1,18 +1,17 @@
 package plugins
 
 const (
-	EagleAssetConnector = "eagle-asset-connector"
-	PromptOptimizer     = "prompt-optimizer"
-	PortraitClearance   = "portrait-clearance"
-	AIArtCritique       = "ai-art-critique"
-	MediaConversion     = "media-conversion"
-	EditorShell         = "editor-shell"
-	WorkflowRunningHub  = "runninghub-workflow-provider"
-	WorkflowComfyUILocal = "comfyui-local-provider"
+	EagleAssetConnector       = "beeftv-plugin-eagle-asset-connector"
+	EagleAssetConnectorLegacy = "eagle-asset-connector"
+	PromptOptimizer           = "beeftv-plugin-prompt-optimizer"
+	PortraitClearance         = "portrait-clearance"
+	AIArtCritique             = "beeftv-plugin-ai-art-critique"
+	MediaConversion           = "beeftv-plugin-media-conversion"
 
 	OriginOfficial = "official"
 	OriginSystem   = "system"
 	OriginUploaded = "uploaded"
+	OriginPackage  = "package"
 
 	KindProtocol    = "protocol"
 	KindApplication = "application"

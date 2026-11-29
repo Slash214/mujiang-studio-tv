@@ -1,9 +1,11 @@
 package modelcatalog
 
 import (
+	"slices"
 	"strings"
 
 	"infinite-canvas/backend/internal/assistant"
+	"infinite-canvas/backend/internal/outbound"
 	"infinite-canvas/backend/internal/protocol"
 )
 
@@ -14,32 +16,38 @@ const (
 )
 
 // assistantProtocols 是助手会话支持的文本协议。配置里历史上同时出现
-// "responses" 与 "openai-response" 两种写法，这里都接受并归一。
+// "responses"/"openai-response"、"claude-api"/"anthropic-messages"/"claude-messages" 与
+// "gemini-generate-content"/"google-gemini-generate-content"，这里都接受并归一。
 var assistantProtocols = map[string]string{
-	"chat-completion": "chat-completion",
-	"claude-api":      "claude-api",
-	"responses":       "responses",
-	"openai-response": "responses",
+	"chat-completion":                "chat-completion",
+	"claude-api":                     "claude-api",
+	"anthropic-messages":             "claude-api",
+	"claude-messages":                "claude-api",
+	"responses":                      "responses",
+	"openai-response":                "responses",
+	"openai-responses":               "responses",
+	"gemini-generate-content":        "gemini-generate-content",
+	"google-gemini-generate-content": "gemini-generate-content",
 }
 
-// managedAssistantModels 是 BeefAPI 托管渠道允许的助手模型。名单必须显式列出：
-// gpt-6-astra 已经不是默认值，但已选它的老用户仍要能继续使用，所以不能随手删掉
-// 旧默认值；换默认值只改 DefaultManagedAssistantModel，不动这份名单。
-var managedAssistantModels = []string{"deepseek-v4.1-flash", "gpt-6-astra", "claude-opus-5-5", "glm-5.3", "gemini-3.8-flash"}
-
 type AssistantModelProfile struct {
-	Model      string `json:"model"`
-	Capability string `json:"capability"`
-	Protocol   string `json:"protocol"`
+	Model            string                 `json:"model"`
+	Capability       string                 `json:"capability"`
+	Protocol         string                 `json:"protocol"`
+	ContextWindow    int                    `json:"contextWindow,omitempty"`
+	MaxTokens        int                    `json:"maxTokens,omitempty"`
+	InputModalities  []string               `json:"inputModalities,omitempty"`
+	CapabilityConfig *ModelCapabilityConfig `json:"capabilityConfig,omitempty"`
 }
 
 type AssistantChannel struct {
 	ID            string                  `json:"id"`
 	Name          string                  `json:"name"`
 	BaseURL       string                  `json:"baseUrl"`
-	APIKey        string                  `json:"apiKey"`
-	CredentialRef string                  `json:"credentialRef"`
-	Enabled       bool                    `json:"enabled"`
+	APIKey        string                    `json:"apiKey"`
+	CredentialRef string                    `json:"credentialRef"`
+	Headers       []outbound.OutboundHeader `json:"headers,omitempty"`
+	Enabled       bool                      `json:"enabled"`
 	Pinned        bool                    `json:"pinned"`
 	Scope         string                  `json:"scope"`
 	APIFormat     string                  `json:"apiFormat"`
@@ -47,6 +55,9 @@ type AssistantChannel struct {
 	Models        []string                `json:"models"`
 	ModelAliases  map[string]string       `json:"modelAliases"`
 	ModelProfiles []AssistantModelProfile `json:"modelProfiles"`
+	// LegacyIDs are IDs this channel was saved under in earlier releases;
+	// saved "<legacy>::model" references resolve to this channel.
+	LegacyIDs []string `json:"legacyIds"`
 }
 
 type AssistantConfigSnapshot struct {
@@ -63,7 +74,7 @@ type AssistantConfigSnapshot struct {
 
 // ManagedCredentialLookup fills hosted-channel secrets that are not stored in
 // the local snapshot. The lookup is supplied by app; this domain never imports
-// beefapi.
+// beeftv.
 type ManagedCredentialLookup func(channelID, credentialRef, baseURL string) (apiKey, resolvedBaseURL string, ok bool)
 
 func SplitModelKey(value string) (channelID, modelID string) {
@@ -105,10 +116,6 @@ func ResolveAssistantProvider(snapshot AssistantConfigSnapshot, lookup ManagedCr
 }
 
 func ResolveAssistantChannelModel(snapshot AssistantConfigSnapshot, modelKey string, lookup ManagedCredentialLookup) (assistant.Provider, string) {
-	return resolveChannelModel(snapshot, modelKey, lookup, managedAssistantModels)
-}
-
-func resolveChannelModel(snapshot AssistantConfigSnapshot, modelKey string, lookup ManagedCredentialLookup, managedModels []string) (assistant.Provider, string) {
 	if modelKey == "" {
 		return assistant.Provider{}, AssistantReasonModelNotConfigured
 	}
@@ -124,18 +131,6 @@ func resolveChannelModel(snapshot AssistantConfigSnapshot, modelKey string, look
 	if !assistantChannelHasModel(channel, modelID) {
 		return assistant.Provider{}, AssistantReasonModelNotConfigured
 	}
-	if channel.ID == "beefapi" && (channel.Pinned || channel.CredentialRef == "beefapi-enterprise") {
-		allowed := false
-		for _, candidate := range managedModels {
-			if assistantModelAlias(channel, candidate) == modelID {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
-			return assistant.Provider{}, AssistantReasonModelNotConfigured
-		}
-	}
 	protocol, protocolOK := ChannelModelProtocol(channel, modelID)
 	if !protocolOK {
 		protocol, protocolOK = defaultTextModelProtocol(snapshot, channel, modelID)
@@ -146,10 +141,31 @@ func resolveChannelModel(snapshot AssistantConfigSnapshot, modelKey string, look
 	if protocol == "" {
 		return assistant.Provider{}, AssistantReasonProtocolUnsupported
 	}
+	contextWindow, maxTokens := channelModelLimits(channel, modelID)
+	normalizedHeaders, err := outbound.NormalizeOutboundHeaders(channel.Headers)
+	if err != nil && len(channel.Headers) > 0 {
+		// 兼容升级前落盘的旧配置：单个异常头不连坐丢弃其余合法头（如 Referer / CF-AIG-Authorization）。
+		seen := make(map[string]struct{}, len(channel.Headers))
+		normalizedHeaders = make([]outbound.OutboundHeader, 0, len(channel.Headers))
+		for _, item := range channel.Headers {
+			single, itemErr := outbound.NormalizeOutboundHeaders([]outbound.OutboundHeader{item})
+			if itemErr != nil || len(single) == 0 {
+				continue
+			}
+			key := strings.ToLower(single[0].Name)
+			if _, exists := seen[key]; exists {
+				continue
+			}
+			seen[key] = struct{}{}
+			normalizedHeaders = append(normalizedHeaders, single[0])
+		}
+	}
 	provider := assistant.Provider{
 		ChannelID: channel.ID, ChannelName: AssistantChannelName(channel),
 		Model: modelID, ModelKey: modelKey, Protocol: protocol,
 		BaseURL: strings.TrimSpace(channel.BaseURL), APIKey: strings.TrimSpace(channel.APIKey),
+		Headers: normalizedHeaders,
+		ContextWindow: contextWindow, MaxTokens: maxTokens,
 	}
 	if provider.BaseURL == "" {
 		provider.BaseURL = strings.TrimSpace(snapshot.BaseURL)
@@ -175,12 +191,7 @@ func resolveChannelModel(snapshot AssistantConfigSnapshot, modelKey string, look
 
 func FindAssistantChannel(channels []AssistantChannel, channelID, modelID string) (AssistantChannel, bool) {
 	if channelID != "" {
-		for _, channel := range channels {
-			if channel.ID == channelID && channel.Enabled {
-				return channel, true
-			}
-		}
-		return AssistantChannel{}, false
+		return findEnabledAssistantChannel(AssistantConfigSnapshot{Channels: channels}, channelID)
 	}
 	for _, channel := range channels {
 		if !channel.Enabled {
@@ -191,6 +202,23 @@ func FindAssistantChannel(channels []AssistantChannel, channelID, modelID string
 		}
 	}
 	return AssistantChannel{}, false
+}
+
+func channelDefaultTextProtocol(channel AssistantChannel) (string, bool) {
+	declared := strings.TrimSpace(channel.InterfaceType)
+	if declared == "" {
+		switch strings.TrimSpace(channel.APIFormat) {
+		case "", "openai":
+			declared = "chat-completion"
+		case "claude":
+			declared = "claude-api"
+		case "gemini":
+			declared = "gemini-generate-content"
+		default:
+			return "", true
+		}
+	}
+	return assistantProtocols[declared], true
 }
 
 // A custom channel may only persist a models list. The user's default text
@@ -209,18 +237,7 @@ func defaultTextModelProtocol(snapshot AssistantConfigSnapshot, channel Assistan
 	if !found || textChannel.ID != channel.ID || assistantModelAlias(channel, textModelID) != modelID {
 		return "", false
 	}
-	declared := strings.TrimSpace(channel.InterfaceType)
-	if declared == "" {
-		switch strings.TrimSpace(channel.APIFormat) {
-		case "", "openai":
-			declared = "chat-completion"
-		case "claude":
-			declared = "claude-api"
-		default:
-			return "", true
-		}
-	}
-	return assistantProtocols[declared], true
+	return channelDefaultTextProtocol(channel)
 }
 
 func ChannelModelProtocol(channel AssistantChannel, modelID string) (string, bool) {
@@ -229,12 +246,12 @@ func ChannelModelProtocol(channel AssistantChannel, modelID string) (string, boo
 			continue
 		}
 		capability := strings.TrimSpace(profile.Capability)
-		if capability != "" && capability != "text" {
+		if capability != "text" {
 			return "", false
 		}
 		declared := strings.TrimSpace(profile.Protocol)
 		if declared == "" {
-			return "chat-completion", true
+			return channelDefaultTextProtocol(channel)
 		}
 		normalized, supported := assistantProtocols[declared]
 		if !supported {
@@ -243,6 +260,22 @@ func ChannelModelProtocol(channel AssistantChannel, modelID string) (string, boo
 		return normalized, true
 	}
 	return "", false
+}
+
+func channelModelLimits(channel AssistantChannel, modelID string) (contextWindow, maxTokens int) {
+	for _, profile := range channel.ModelProfiles {
+		if strings.TrimSpace(profile.Model) != modelID {
+			continue
+		}
+		if profile.ContextWindow > 0 {
+			contextWindow = profile.ContextWindow
+		}
+		if profile.MaxTokens > 0 {
+			maxTokens = profile.MaxTokens
+		}
+		return contextWindow, maxTokens
+	}
+	return 0, 0
 }
 
 func AssistantChannelName(channel AssistantChannel) string {
@@ -383,9 +416,16 @@ func assistantModelAlias(channel AssistantChannel, modelID string) string {
 	return strings.TrimSpace(modelID)
 }
 
+// findEnabledAssistantChannel matches the current ID first, then a channel that
+// lists the ID as legacy, the same order the web client uses.
 func findEnabledAssistantChannel(snapshot AssistantConfigSnapshot, channelID string) (AssistantChannel, bool) {
 	for _, channel := range snapshot.Channels {
 		if channel.Enabled && channel.ID == channelID {
+			return channel, true
+		}
+	}
+	for _, channel := range snapshot.Channels {
+		if channel.Enabled && channelID != "" && slices.Contains(channel.LegacyIDs, channelID) {
 			return channel, true
 		}
 	}

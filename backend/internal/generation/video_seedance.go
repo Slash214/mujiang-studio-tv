@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"infinite-canvas/backend/internal/beefapi"
+	"infinite-canvas/backend/internal/beeftv"
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/modelcatalog"
 	"infinite-canvas/backend/internal/outbound"
@@ -15,7 +15,7 @@ import (
 )
 
 func RunSeedanceVideosTask(ctx context.Context, input Input, pollPolicy VideoPollPolicy) (map[string]interface{}, error) {
-	if managedConnection(input.Config) || IsBeefAPIVideoConfig(ctx, input.Config) {
+	if managedConnection(input.Config) || IsBeefTVVideoConfig(ctx, input.Config) {
 		return runManagedLegacyVideo(ctx, input, pollPolicy)
 	}
 	pollPolicy = videoPollPolicyForConfig(ctx, input.Config, pollPolicy)
@@ -60,21 +60,25 @@ func RunSeedanceVideosTask(ctx context.Context, input Input, pollPolicy VideoPol
 		if VideoTaskSucceeded(status) {
 			lastFrameURL := SeedanceLastFrameURL(state)
 			if videoURL != "" {
-				data, mimeType, err := RunVideoDownload(ctx, id, pollPolicy, videoResultDownloader(input.Config, videoURL, id, newAPIVideoURLResolver(input.Config, id)))
+				videoMap, err := downloadVideoURLArtifactMap(ctx, input.Config, videoURL, id, pollPolicy, newAPIVideoURLResolver(input.Config, id))
 				if err != nil {
+					var persistErr VideoPersistError
+					if errors.As(err, &persistErr) {
+						return VideoPollOutcome{}, err
+					}
 					return VideoPollOutcome{}, fmt.Errorf("视频结果下载失败：%w", err)
 				}
-				mimeType = NormalizedMediaMIMEType(mimeType, data)
-				videoMap := map[string]interface{}{"dataUrl": DataURL(mimeType, data), "mimeType": mimeType}
 				attachOptionalProviderLastFrame(ctx, input.Config, videoMap, lastFrameURL, true)
 				return VideoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": videoMap}}, nil
 			}
-			data, mimeType, err := RunVideoDownload(ctx, id, pollPolicy, videoResultDownloader(input.Config, APIURL(input.Config.BaseURL, "/videos/"+id+"/content"), id, newAPIVideoURLResolver(input.Config, id)))
+			videoMap, err := downloadVideoURLArtifactMap(ctx, input.Config, APIURL(input.Config.BaseURL, "/videos/"+id+"/content"), id, pollPolicy, newAPIVideoURLResolver(input.Config, id))
 			if err != nil {
+				var persistErr VideoPersistError
+				if errors.As(err, &persistErr) {
+					return VideoPollOutcome{}, err
+				}
 				return VideoPollOutcome{}, fmt.Errorf("视频任务成功但未返回视频 URL，备用内容下载失败：%w", err)
 			}
-			mimeType = NormalizedMediaMIMEType(mimeType, data)
-			videoMap := map[string]interface{}{"dataUrl": DataURL(mimeType, data), "mimeType": mimeType}
 			attachOptionalProviderLastFrame(ctx, input.Config, videoMap, lastFrameURL, true)
 			return VideoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": videoMap}}, nil
 		}
@@ -90,7 +94,7 @@ func RunSeedanceVideosTask(ctx context.Context, input Input, pollPolicy VideoPol
 	})
 }
 
-// BeefAPI reports the transport task as in_progress while the nested
+// BeefTV reports the transport task as in_progress while the nested
 // generation has completed and the output is being saved. Treat that nested
 // terminal state as authoritative and use its URL for the content download.
 func SeedancePollStatusAndURL(state map[string]interface{}) (string, string) {
@@ -164,10 +168,10 @@ func attachOptionalProviderLastFrame(ctx context.Context, config Config, videoRe
 	videoResult["lastFrame"] = map[string]interface{}{"dataUrl": DataURL(mime, data), "mimeType": mime}
 }
 
-// BeefAPIVideoRequestBody assembles only user intent. The BeefAPI adapter
+// BeefTVVideoRequestBody assembles only user intent. The BeefTV adapter
 // serializes canonical references and the server selects supplier parameters.
-func BeefAPIVideoRequestBody(input Input) (map[string]interface{}, error) {
-	return beefapi.LegacyVideoBody(managedLegacyVideoInput(input))
+func BeefTVVideoRequestBody(input Input) (map[string]interface{}, error) {
+	return beeftv.LegacyVideoBody(managedLegacyVideoInput(input))
 }
 
 func RunSeedanceAgentPlanVideoTask(ctx context.Context, input Input, pollPolicy VideoPollPolicy) (map[string]interface{}, error) {
@@ -203,7 +207,10 @@ func RunSeedanceAgentPlanVideoTask(ctx context.Context, input Input, pollPolicy 
 			body.Ratio, body.Duration = options.AspectRatio, options.Duration
 			body.OmniReferenceTaskType = protocol.SeedanceOmniTaskType(options)
 		}
-		if VideoCapabilitySupportsAudio(input) {
+		// 显式值优先；未设置时沿用能力判断的历史默认。
+		if value, explicit := explicitVideoGenerateAudio(input); explicit {
+			body.GenerateAudio = &value
+		} else if VideoCapabilitySupportsAudio(input) {
 			value := ParseBool(input.Config.VideoGenerateAudio, true)
 			body.GenerateAudio = &value
 		}
@@ -262,12 +269,14 @@ func RunSeedanceAgentPlanVideoTask(ctx context.Context, input Input, pollPolicy 
 				content, _ := state["content"].(map[string]interface{})
 				return stringField(state, "status"), stringField(content, "video_url")
 			})
-			data, mimeType, err := RunVideoDownload(ctx, id, pollPolicy, videoResultDownloader(input.Config, videoURL, id, renew))
+			videoMap, err := downloadVideoURLArtifactMap(ctx, input.Config, videoURL, id, pollPolicy, renew)
 			if err != nil {
+				var persistErr VideoPersistError
+				if errors.As(err, &persistErr) {
+					return VideoPollOutcome{}, err
+				}
 				return VideoPollOutcome{}, fmt.Errorf("视频结果下载失败：%w", err)
 			}
-			mimeType = NormalizedMediaMIMEType(mimeType, data)
-			videoMap := map[string]interface{}{"dataUrl": DataURL(mimeType, data), "mimeType": mimeType}
 			attachOptionalProviderLastFrame(ctx, input.Config, videoMap, stringField(content, "last_frame_url"), true)
 			return VideoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": videoMap}}, nil
 		}
@@ -340,7 +349,10 @@ func SeedanceVideosRequestBody(input Input) (SeedanceVideosRequest, error) {
 		body.AspectRatio, body.Duration = options.AspectRatio, options.Duration
 		body.OmniReferenceTaskType = protocol.SeedanceOmniTaskType(options)
 	}
-	if VideoCapabilitySupportsAudio(input) {
+	// 显式值优先；未设置时沿用能力判断的历史默认。
+	if value, explicit := explicitVideoGenerateAudio(input); explicit {
+		body.GenerateAudio = &value
+	} else if VideoCapabilitySupportsAudio(input) {
 		value := ParseBool(input.Config.VideoGenerateAudio, true)
 		body.GenerateAudio = &value
 	}
@@ -397,15 +409,6 @@ func SeedanceVideosRequestBody(input Input) (SeedanceVideosRequest, error) {
 		body.ReferenceAudios = audioURLs
 	}
 	return body, nil
-}
-
-// 兼容旧的 map 断言调用；实际请求路径使用类型化 Seedance DTO。
-func SeedanceVideosBody(input Input) (map[string]interface{}, error) {
-	body, err := SeedanceVideosRequestBody(input)
-	if err != nil {
-		return nil, err
-	}
-	return RequestAsMap(body)
 }
 
 func SeedancePromptText(input Input) string {
@@ -531,7 +534,7 @@ func SeedanceVideosMediaURL(media Media) (string, error) {
 	return "", errors.New("Seedance /videos 参考素材需要公网 URL、asset:// 素材 ID 或 data URL")
 }
 
-func BeefAPIAudioURL(media Media) (string, error) {
+func BeefTVAudioURL(media Media) (string, error) {
 	value := strings.TrimSpace(media.URL)
 	if strings.HasPrefix(value, "asset://") || IsPublicMediaURL(value) {
 		return value, nil

@@ -1,29 +1,20 @@
 import { type GenerationTask } from "@/services/api/task-center";
 import { createClientId } from "@/lib/client-id";
-import { backendProviderConfig, logicalModelIDForConfig, runBackendGenerationTask, type GenerationTaskDependencies } from "@/services/api/generation-task";
-import { resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
-import { resolveImageUrl, uploadImage } from "@/services/image-storage";
-import { resolveMediaUrl } from "@/services/file-storage";
-import { resourceIdFromStorageKey } from "@/services/api/resources";
-import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
-import { isH3Model, h3VideoOperation, h3ResolvedReferenceOrder } from "@/lib/h3-video";
-import { isSeedanceVideoConfig } from "@/lib/seedance-video";
-import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
-import { resolveVideoOperation } from "@/lib/model-selection";
-import { imageMetadata } from "@/lib/canvas/canvas-generation-task-sync";
-import { ensureMediaNodeMinimumSize } from "@/lib/canvas/canvas-node-size";
-import { repairOverlappingImageBatches } from "@/lib/canvas/canvas-generation-layout";
-import { interruptFileUpload } from "@/lib/canvas/canvas-file-upload";
-import { canvasNodeFailureView } from "@/lib/canvas/canvas-node-failure-view";
-import { isCanvasWorkflowProvider } from "@/lib/canvas/canvas-workflow";
+import { backendProviderConfig, runBackendGenerationTask, type GenerationTaskDependencies } from "@/services/api/generation-task";
+import { type AiConfig } from "@/stores/use-config-store";
 import type { CanvasNodeGenerationMode } from "@/components/canvas/canvas-node-prompt-panel";
-import { CanvasNodeType, type CanvasAssistantSession, type CanvasConnection, type CanvasImageGenerationType, type CanvasNodeData, type CanvasNodeMetadata, type CanvasVideoEditOperation } from "@/types/canvas";
+import { type CanvasNodeMetadata } from "@/types/canvas";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
 import { CanvasGenerationDurableAckError, CanvasGenerationMaterializationError } from "@/services/canvas-generation-errors";
 import type { persistCanvasGenerationTarget } from "@/services/canvas-generation-target";
 import { GenerationSubmissionUnknownError } from "@/services/api/generation-submission";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
+
+export * from "./canvas-project-generation-metadata";
+export * from "./canvas-project-generation-recovery";
+
+export const CANVAS_TEXT_GENERATION_TIMEOUT_MS = 6 * 60 * 1000;
 
 export async function runBackendCanvasGenerationTask(
     {
@@ -39,6 +30,9 @@ export async function runBackendCanvasGenerationTask(
         signal,
         metadata,
         onTaskCreated,
+        onTextDelta,
+        useTextEvents,
+        timeoutMs,
         clientOperationId,
         retryOf,
         attemptGroupId,
@@ -56,6 +50,9 @@ export async function runBackendCanvasGenerationTask(
         signal?: AbortSignal;
         metadata?: Record<string, unknown>;
         onTaskCreated?: (task: GenerationTask) => void;
+        onTextDelta?: (text: string) => void;
+        useTextEvents?: boolean;
+        timeoutMs?: number;
         clientOperationId?: string;
         retryOf?: string;
         attemptGroupId?: string;
@@ -63,6 +60,8 @@ export async function runBackendCanvasGenerationTask(
     },
     dependencies?: GenerationTaskDependencies,
 ) {
+    const effectiveUseTextEvents = useTextEvents ?? (mode === "text" ? true : undefined);
+    const effectiveTimeoutMs = timeoutMs ?? (mode === "text" ? CANVAS_TEXT_GENERATION_TIMEOUT_MS : undefined);
     return runBackendGenerationTask(
         {
             projectId,
@@ -76,6 +75,9 @@ export async function runBackendCanvasGenerationTask(
             signal,
             metadata: { nodeId, ...(mode === "video" && !metadata?.videoEditOperation ? { videoEditOperation: "image_to_video" } : {}), ...metadata },
             onTaskUpdate: onTaskCreated,
+            onTextDelta,
+            useTextEvents: effectiveUseTextEvents,
+            timeoutMs: effectiveTimeoutMs,
             clientOperationId,
             retryOf,
             attemptGroupId,
@@ -86,8 +88,6 @@ export async function runBackendCanvasGenerationTask(
 }
 
 export { backendProviderConfig };
-// 兼容故事板执行器的旧导入路径。
-export { logicalModelIDForConfig };
 
 const generationOperationLocks = new Map<string, Promise<unknown>>();
 
@@ -151,12 +151,17 @@ export async function runCanvasGenerationTaskToConsumer(
         try { result = await (dependencies.runTask ?? runBackendCanvasGenerationTask)({
             ...input,
             onTaskCreated: (task) => {
-                accepted = true;
-                submission("accepted");
+                if (!accepted) {
+                    accepted = true;
+                    submission("accepted");
+                }
                 if (input.signal?.aborted) throw new DOMException("The operation was aborted", "AbortError");
-                input.onTaskCreated?.(task);
-                dependencies.bindTask(task);
-                if (task.status === "succeeded") completedTask = task;
+                const boundTask = task.clientOperationId?.trim() || !input.clientOperationId
+                    ? task
+                    : { ...task, clientOperationId: input.clientOperationId };
+                input.onTaskCreated?.(boundTask);
+                dependencies.bindTask(boundTask);
+                if (boundTask.status === "succeeded") completedTask = boundTask;
             },
         }); } catch (error) {
             if (!accepted) submission(error instanceof GenerationSubmissionUnknownError ? "unknown" : "rejected");
@@ -171,18 +176,20 @@ export async function runCanvasGenerationTaskToConsumer(
         } catch (error) {
             if ((error instanceof Error && error.name === "AbortError")) throw error;
             const cause = error instanceof CanvasGenerationDurableAckError || error instanceof CanvasGenerationMaterializationError ? error.cause : error;
+            const failureDiagnostics: CanvasNodeMetadata["taskFailureDiagnostics"] = {
+                ...taskForConsumer.failureDiagnostics,
+                source: "client_result",
+                executionResult: "completed",
+                stage: "画布应用结果",
+                summary: cause instanceof Error ? cause.message : "画布应用结果失败",
+                capturedAt: new Date().toISOString(),
+            };
             dependencies.bindTask({
                 ...taskForConsumer,
-                failureDiagnostics: {
-                    ...taskForConsumer.failureDiagnostics,
-                    source: "client_result",
-                    executionResult: "completed",
-                    stage: "画布应用结果",
-                    summary: cause instanceof Error ? cause.message : "画布应用结果失败",
-                    capturedAt: new Date().toISOString(),
-                },
+                failureDiagnostics,
             });
-            throw error instanceof CanvasGenerationDurableAckError || error instanceof CanvasGenerationMaterializationError ? error : new CanvasGenerationDurableAckError(error);
+            const wrapped = error instanceof CanvasGenerationDurableAckError || error instanceof CanvasGenerationMaterializationError ? error : new CanvasGenerationDurableAckError(error);
+            throw Object.assign(wrapped, { failureDiagnostics });
         }
         return result;
     });
@@ -204,6 +211,7 @@ export async function createGenerationRetryContext(retryOf: string, attemptGroup
 export function createGenerationBatchRetryContexts(taskIds: readonly string[], attemptGroupId: string) {
     return Promise.all(taskIds.map((taskId) => createGenerationRetryContext(taskId, attemptGroupId)));
 }
+<<<<<<< HEAD
 
 export function generationTaskMetadata(task: GenerationTask): CanvasNodeMetadata {
     const progress = normalizeTaskProgress(task.progress, task.status);
@@ -641,3 +649,5 @@ export function sourceNodeReferenceImages(node: CanvasNodeData | null) {
 export function isAudioFile(file: File) {
     return file.type.startsWith("audio/") || /\.(mp3|wav)$/i.test(file.name);
 }
+=======
+>>>>>>> upstream/main

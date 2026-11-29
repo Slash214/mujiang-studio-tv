@@ -35,7 +35,7 @@ const TURNS: AssistantTurn[] = [
             { id: "12:1", text: "连接顺序按时间线排，不新增多余节点。", status: "done" },
         ],
         change: { revisionBefore: 12, revisionAfter: 13, createdNodeIds: ["n3", "n4", "n5"], updatedNodeIds: [], createdEdgeIds: ["e1", "e2"] },
-        proposals: [{ proposalId: "p1", kind: "image", nodeIds: ["n3", "n4", "n5"], model: "seedream-4", modelKey: "beefapi::seedream-4" }],
+        proposals: [{ proposalId: "p1", kind: "image", nodeIds: ["n3", "n4", "n5"], model: "seedream-4", modelKey: "beeftv::seedream-4" }],
         error: null,
         cancelled: false,
         createdAt: new Date("2026-09-29T10:00:00Z").toISOString(),
@@ -66,6 +66,17 @@ function stubController(open: boolean, setOpen: (next: boolean) => void, width: 
         ],
         sessionId: "s1",
         turns: status?.available ? TURNS : [],
+        activeMandate: null,
+        pendingApprovals: [],
+        decidingApprovalIds: new Set<string>(),
+        approvalFeedback: {},
+        mandateBusy: false,
+        applyActiveMandate: noop,
+        refreshMandate: asyncNoop,
+        createMandate: async () => null,
+        revokeActiveMandate: asyncNoop,
+        approvePendingTool: asyncNoop,
+        rejectPendingTool: asyncNoop,
         historyLoaded: true,
         historyError: null,
         sessionBusy: false,
@@ -78,6 +89,14 @@ function stubController(open: boolean, setOpen: (next: boolean) => void, width: 
         permissionMode: "canvas",
         permissionLocked: false,
         setPermissionMode: noop,
+        thinkingLevel: "low",
+        setThinkingLevel: asyncNoop,
+        contextUsage: status?.available
+            ? { estimatedTokens: 24600, contextWindow: 200000, percent: 12, totalInput: 28000, totalOutput: 2100, cacheRead: 18400, cacheWrite: 900 }
+            : null,
+        compacting: false,
+        compactNotice: null,
+        compactContext: asyncNoop,
         streamed: "",
         reasoning: [],
         reasoningOpen: {},
@@ -94,12 +113,18 @@ function stubController(open: boolean, setOpen: (next: boolean) => void, width: 
         handledProposals: new Set<string>(),
         markProposalHandled: noop,
         markProposalDismissed: noop,
+        runScriptProposal: asyncNoop,
+        runningScriptProposalIds: new Set<string>(),
+        scriptProposalFeedback: {},
         send: asyncNoop,
         stop: asyncNoop,
         retryLast: noop,
         dismissError: noop,
         startNewSession: asyncNoop,
         activateSession: asyncNoop,
+        forkSession: async () => false,
+        deleteSession: async () => true,
+        handleDeleteSession: async () => true,
         undoTurn: asyncNoop,
         restartHost: asyncNoop,
     };
@@ -127,7 +152,7 @@ export default function AssistantPanelLab() {
               ? { available: false, reason: "host_starting" }
               : state === "no-model"
                 ? { available: false, reason: "model_not_configured" }
-                : { available: true, model: { id: "deepseek-v3", channelId: "beefapi", channelName: "BeefTV" } };
+                : { available: true, model: { id: "deepseek-v3", channelId: "beeftv", channelName: "BeefTV" } };
 
     const assistant = stubController(open, setOpen, width, setWidth, status);
     // 实验室里让思考抽屉真的能点开，才能验收展开后的样子。

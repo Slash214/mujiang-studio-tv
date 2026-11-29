@@ -104,9 +104,6 @@ func (s *Service) pluginDomain() *plugins.Service {
 	if s != nil && s.repo != nil {
 		store = plugins.NewRepositoryStore(s.repo)
 	}
-	if s != nil && s.IsLocalMode() {
-		return plugins.NewLocalWorkspace(runtime, store)
-	}
 	return plugins.New(runtime, store)
 }
 
@@ -119,8 +116,4 @@ func mapPluginAccessError(err error) error {
 		return Forbidden(access.Error())
 	}
 	return err
-}
-
-func bundledWorkflowPluginManifests() []protocol.Manifest {
-	return plugins.BundledWorkflowManifests()
 }

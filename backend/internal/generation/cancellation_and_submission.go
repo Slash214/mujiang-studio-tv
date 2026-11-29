@@ -6,22 +6,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	localasset "infinite-canvas/backend/internal/asset"
-	"infinite-canvas/backend/internal/beefapi"
+	"infinite-canvas/backend/internal/beeftv"
 	"infinite-canvas/backend/internal/kernel"
 	"infinite-canvas/backend/internal/model"
-	"infinite-canvas/backend/internal/modelcatalog"
 	"infinite-canvas/backend/internal/outbound"
 	"infinite-canvas/backend/internal/repository"
 	"infinite-canvas/backend/internal/topaz"
-	"infinite-canvas/backend/internal/workspace"
 )
 
 const (
@@ -81,14 +79,13 @@ func RequestProviderCancellation(ctx context.Context, repo *repository.Repositor
 		}
 		return err
 	}
-	if task.ProviderRequestID == "" {
-		return MarkProviderCancellationUncertain(repo, task, providerCancellationUncertainMessage("上游未返回任务 ID，无法发送取消请求"), logTask)
-	}
 	input, err := ProviderCancellationInput(task, decryptInput, resolveConfig)
 	if err != nil {
 		return MarkProviderCancellationUncertain(repo, task, providerCancellationUncertainMessage("读取上游取消配置失败")+"："+err.Error(), logTask)
 	}
-	if !SupportsProviderCancellation(input.Config.InterfaceType) && UpscaleMediaType(input.Config.Model) == "" {
+	isUpscaleTask := input.Upscale != nil || task.IsUpscale() || UpscaleMediaType(input.Config.Model) != ""
+	isSubtitleEraseTask := input.SubtitleErase != nil || task.IsSubtitleErase() || IsSmartEraseModel(input.Config.Model)
+	if !SupportsProviderCancellation(input.Config.InterfaceType) && !isUpscaleTask && !isSubtitleEraseTask {
 		return MarkProviderCancellationUncertain(repo, task, providerCancellationUncertainMessage("当前上游协议不支持取消"), logTask)
 	}
 	requestCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -100,13 +97,58 @@ func RequestProviderCancellation(ctx context.Context, repo *repository.Repositor
 		requestCtx = bindTaskCtx(requestCtx, requestTask)
 	}
 	requestCtx = WithProviderRequestKind(requestCtx, "cancel")
-	if err := CancelProviderTask(requestCtx, input.Config, task.ProviderRequestID); err != nil {
-		return MarkProviderCancellationUncertain(repo, task, providerCancellationUncertainMessage("上游取消请求结果不明确")+"："+SafeProviderLogError(err), logTask)
+
+	cancelTargetID := strings.TrimSpace(task.ProviderRequestID)
+	if taskRef, managed := managedEnvelopeTaskRef(repo, task); managed && (isSubtitleEraseTask || isUpscaleTask) {
+		if cancelTargetID == "" {
+			cancelTargetID = strings.TrimSpace(task.ImageJobID)
+		}
+		if cancelTargetID == "" {
+			kind := "video"
+			if isUpscaleTask {
+				kind = "upscale"
+			}
+			if projection, qErr := managedMediaClient(requestCtx, input.Config).Query(requestCtx, taskRef, kind); qErr == nil && strings.TrimSpace(projection.TaskID) != "" {
+				cancelTargetID = strings.TrimSpace(projection.TaskID)
+				_ = repo.UpdateTaskImageJobID(task.ID, cancelTargetID)
+			}
+		}
+	}
+	if cancelTargetID == "" {
+		return MarkProviderCancellationUncertain(repo, task, providerCancellationUncertainMessage("上游未返回任务 ID，无法发送取消请求"), logTask)
+	}
+
+	var cancelErr error
+	switch {
+	case isSubtitleEraseTask:
+		cancelErr = CancelSubtitleErase(requestCtx, input.Config, cancelTargetID)
+	case isUpscaleTask:
+		cancelErr = CancelUpscale(requestCtx, input.Config, cancelTargetID)
+	default:
+		cancelErr = CancelProviderTask(requestCtx, input.Config, cancelTargetID)
+	}
+	if cancelErr != nil {
+		return MarkProviderCancellationUncertain(repo, task, providerCancellationUncertainMessage("上游取消请求结果不明确")+"："+SafeProviderLogError(cancelErr), logTask)
 	}
 	if logTask != nil {
-		_ = logTask(task.UserID, task.ID, "info", "已请求上游取消，等待供应商确认", task.ProviderRequestID)
+		_ = logTask(task.UserID, task.ID, "info", "已请求上游取消，等待供应商确认", cancelTargetID)
 	}
 	return nil
+}
+
+func managedEnvelopeTaskRef(repo *repository.Repository, task *model.Task) (string, bool) {
+	if repo == nil || task == nil || strings.TrimSpace(task.ID) == "" {
+		return "", false
+	}
+	attempt, err := repo.LatestRouteAttempt(task.ID)
+	if err != nil || attempt == nil || attempt.RouteRun != task.RouteRun {
+		return "", false
+	}
+	row, err := repo.ImageSubmission(attempt.ID, task.ID, task.UserID)
+	if err != nil || row == nil || strings.TrimSpace(row.QueryCipher) == "" {
+		return "", false
+	}
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(attempt.TaskID+":"+attempt.ID)).String(), true
 }
 
 func ReconcileProviderCancellation(ctx context.Context, repo *repository.Repository, task *model.Task, decryptInput func(string) (string, error), resolveConfig func(Config) (Config, error), bindTaskCtx func(context.Context, model.Task) context.Context, logTask func(userID, taskID, level, msg, payload string) error) error {
@@ -125,7 +167,40 @@ func ReconcileProviderCancellation(ctx context.Context, repo *repository.Reposit
 		queryCtx = bindTaskCtx(queryCtx, queryTask)
 	}
 	queryCtx = WithProviderRequestKind(queryCtx, "cancel-query")
-	outcome, providerStatus, err := QueryProviderCancellation(queryCtx, input.Config, task.ProviderRequestID)
+	var outcome ProviderCancellationOutcome
+	var providerStatus string
+	isSubtitleEraseTask := input.SubtitleErase != nil || task.IsSubtitleErase() || IsSmartEraseModel(input.Config.Model)
+	isUpscaleTask := input.Upscale != nil || task.IsUpscale() || UpscaleMediaType(input.Config.Model) != ""
+	if taskRef, managed := managedEnvelopeTaskRef(repo, task); managed && (isSubtitleEraseTask || isUpscaleTask) {
+		kind := "video"
+		if isUpscaleTask {
+			kind = "upscale"
+		}
+		qCtx := WithRequestKind(queryCtx, "poll")
+		var projection beeftv.MediaTask
+		projection, err = managedMediaClient(qCtx, input.Config).Query(qCtx, taskRef, kind)
+		if err == nil {
+			providerStatus = projection.Status
+			outcome = classifyManagedStatusCancellation(providerStatus)
+		}
+	} else {
+		switch {
+		case isSubtitleEraseTask:
+			targetID := firstNonEmpty(strings.TrimSpace(task.ProviderRequestID), strings.TrimSpace(task.ImageJobID))
+			providerStatus, err = QuerySubtitleEraseStatus(queryCtx, input.Config, targetID)
+			if err == nil {
+				outcome = classifyManagedStatusCancellation(providerStatus)
+			}
+		case isUpscaleTask:
+			targetID := firstNonEmpty(strings.TrimSpace(task.ProviderRequestID), strings.TrimSpace(task.ImageJobID))
+			providerStatus, err = QueryUpscaleStatus(queryCtx, input.Config, targetID)
+			if err == nil {
+				outcome = classifyManagedStatusCancellation(providerStatus)
+			}
+		default:
+			outcome, providerStatus, err = QueryProviderCancellation(queryCtx, input.Config, task.ProviderRequestID)
+		}
+	}
 	if err != nil {
 		if task.ProviderCancelAttempts >= ProviderCancellationMaxAttempts-1 {
 			return MarkProviderCancellationUncertain(repo, task, providerCancellationUncertainMessage("连续查询上游取消状态失败")+"："+SafeProviderLogError(err), logTask)
@@ -173,11 +248,6 @@ func providerCancellationUncertainMessage(base string) string {
 	return base + "，取消状态待确认"
 }
 
-func DeferProviderCancellation(repo *repository.Repository, task *model.Task, errorText string) error {
-	next := time.Now().Add(30 * time.Second)
-	return repo.UpdateTaskProviderCancellation(task.ID, model.ProviderCancelStatusRequested, model.ProviderCancelStatusRequested, truncateRunes(errorText, 1000), &next, nil)
-}
-
 func MarkProviderCancellationUncertain(repo *repository.Repository, task *model.Task, errorText string, logTask func(userID, taskID, level, msg, payload string) error) error {
 	message := truncateRunes(errorText, 1000)
 	if err := repo.UpdateTaskProviderCancellation(task.ID, model.ProviderCancelStatusRequested, model.ProviderCancelStatusUncertain, message, nil, nil); err != nil {
@@ -211,6 +281,9 @@ func SupportsProviderCancellation(interfaceType string) bool {
 }
 
 func CancelProviderTask(ctx context.Context, config Config, providerRequestID string) error {
+	if IsSmartEraseModel(config.Model) {
+		return CancelSubtitleErase(ctx, config, providerRequestID)
+	}
 	if UpscaleMediaType(config.Model) != "" {
 		return CancelUpscale(ctx, config, providerRequestID)
 	}
@@ -243,22 +316,33 @@ func DeleteProviderTask(ctx context.Context, config Config, path string) error {
 	return nil
 }
 
+func classifyManagedStatusCancellation(status string) ProviderCancellationOutcome {
+	switch status {
+	case "cancelled":
+		return ProviderCancellationConfirmed
+	case "completed":
+		return ProviderCancellationSucceeded
+	case "failed":
+		return ProviderCancellationFailed
+	default:
+		return ProviderCancellationPending
+	}
+}
+
 func QueryProviderCancellation(ctx context.Context, config Config, providerRequestID string) (ProviderCancellationOutcome, string, error) {
+	if IsSmartEraseModel(config.Model) {
+		status, err := QuerySubtitleEraseStatus(ctx, config, providerRequestID)
+		if err != nil {
+			return "", "", err
+		}
+		return classifyManagedStatusCancellation(status), status, nil
+	}
 	if UpscaleMediaType(config.Model) != "" {
 		status, err := QueryUpscaleStatus(ctx, config, providerRequestID)
 		if err != nil {
 			return "", "", err
 		}
-		switch status {
-		case "cancelled":
-			return ProviderCancellationConfirmed, status, nil
-		case "completed":
-			return ProviderCancellationSucceeded, status, nil
-		case "failed":
-			return ProviderCancellationFailed, status, nil
-		default:
-			return ProviderCancellationPending, status, nil
-		}
+		return classifyManagedStatusCancellation(status), status, nil
 	}
 	switch {
 	case config.InterfaceType == string(model.ChannelInterfaceGeminiVeo):
@@ -317,7 +401,7 @@ func stringAnyValue(value any) string {
 	}
 }
 
-func ResolveManagedBeefAPISecrets(input map[string]any, beef *beefapi.Service, readLocalConfig func() ([]byte, error)) (map[string]any, error) {
+func ResolveManagedBeefTVSecrets(input map[string]any, beef *beeftv.Service, readLocalConfig func() ([]byte, error)) (map[string]any, error) {
 	if input == nil {
 		return input, nil
 	}
@@ -328,11 +412,16 @@ func ResolveManagedBeefAPISecrets(input map[string]any, beef *beefapi.Service, r
 	channelID := strings.TrimSpace(stringAnyValue(config["channelId"]))
 	credentialRef := strings.TrimSpace(stringAnyValue(config["credentialRef"]))
 	baseURL := strings.TrimSpace(stringAnyValue(config["baseUrl"]))
-	if !beefapi.IsManagedChannel(channelID, credentialRef, baseURL) && !HasLegacyBeefAPIKey(channelID, baseURL, beef, readLocalConfig) {
+	explicitManaged := credentialRef == beeftv.CredentialRef || channelID == beeftv.ChannelID
+	if !explicitManaged && !beeftv.IsManagedChannel(channelID, credentialRef, baseURL) && !HasLegacyBeefTVKey(channelID, baseURL, beef, readLocalConfig) {
 		return input, nil
 	}
-	apiKey, resolvedBase, accountID, tokenID, err := LookupBeefAPICredential(beef, readLocalConfig)
+	incomingKey := strings.TrimSpace(stringAnyValue(config["apiKey"]))
+	apiKey, resolvedBase, accountID, tokenID, err := LookupBeefTVCredential(beef, readLocalConfig)
 	if err != nil {
+		if !explicitManaged && incomingKey != "" {
+			return input, nil
+		}
 		var structured *kernel.AppError
 		if errors.As(err, &structured) && structured.Reason == "local_credential_failed" {
 			copied := *structured
@@ -341,7 +430,7 @@ func ResolveManagedBeefAPISecrets(input map[string]any, beef *beefapi.Service, r
 		}
 		return nil, err
 	}
-	if apiKey == "" {
+	if apiKey == "" || (!explicitManaged && incomingKey != "" && incomingKey != apiKey) {
 		return input, nil
 	}
 	next := make(map[string]any, len(config)+4)
@@ -353,14 +442,14 @@ func ResolveManagedBeefAPISecrets(input map[string]any, beef *beefapi.Service, r
 			next[key] = value
 		}
 	}
-	if channelID == beefapi.ChannelID {
+	if channelID == beeftv.ChannelID {
 		delete(next, "channelId")
 	}
 	next["apiKey"] = apiKey
-	if strings.TrimSpace(stringAnyValue(next["baseUrl"])) == "" || beefapi.IsEnterpriseBaseURL(baseURL) || channelID == beefapi.ChannelID || credentialRef == beefapi.CredentialRef {
+	if strings.TrimSpace(stringAnyValue(next["baseUrl"])) == "" || channelID == beeftv.ChannelID || credentialRef == beeftv.CredentialRef {
 		next["baseUrl"] = resolvedBase
 	}
-	next["credentialRef"] = beefapi.CredentialRef
+	next["credentialRef"] = beeftv.CredentialRef
 	if accountID != "" {
 		next["managedAccountId"] = accountID
 	}
@@ -371,7 +460,7 @@ func ResolveManagedBeefAPISecrets(input map[string]any, beef *beefapi.Service, r
 	return input, nil
 }
 
-func LookupBeefAPICredential(beef *beefapi.Service, readLocalConfig func() ([]byte, error)) (apiKey, baseURL, accountID, tokenID string, err error) {
+func LookupBeefTVCredential(beef *beeftv.Service, readLocalConfig func() ([]byte, error)) (apiKey, baseURL, accountID, tokenID string, err error) {
 	if beef != nil {
 		if beef.HasManagedCredential() {
 			cred, resolveErr := beef.Resolve()
@@ -403,10 +492,10 @@ func LookupBeefAPICredential(beef *beefapi.Service, readLocalConfig func() ([]by
 		return "", "", "", "", nil
 	}
 	for _, channel := range config.Channels {
-		if channel.ID == beefapi.ChannelID && strings.TrimSpace(channel.APIKey) != "" {
+		if channel.ID == beeftv.ChannelID && strings.TrimSpace(channel.APIKey) != "" {
 			base := strings.TrimSpace(channel.BaseURL)
 			if base == "" {
-				base = beefapi.LegacyOrigin
+				base = beeftv.ProductionOrigin
 			}
 			return channel.APIKey, base, "", "", nil
 		}
@@ -414,39 +503,47 @@ func LookupBeefAPICredential(beef *beefapi.Service, readLocalConfig func() ([]by
 	return "", "", "", "", nil
 }
 
-func HasLegacyBeefAPIKey(channelID, baseURL string, beef *beefapi.Service, readLocalConfig func() ([]byte, error)) bool {
-	if channelID != beefapi.ChannelID && !beefapi.IsEnterpriseBaseURL(baseURL) {
+func HasLegacyBeefTVKey(channelID, baseURL string, beef *beeftv.Service, readLocalConfig func() ([]byte, error)) bool {
+	if !beeftv.IsManagedChannel(channelID, "", baseURL) {
 		return false
 	}
-	apiKey, _, _, _, err := LookupBeefAPICredential(beef, readLocalConfig)
+	apiKey, _, _, _, err := LookupBeefTVCredential(beef, readLocalConfig)
 	return err == nil && apiKey != ""
 }
 
-func ResolveChannelModelsRequest(input *ChannelModelsRequest, beef *beefapi.Service, readLocalConfig func() ([]byte, error)) error {
+func ResolveChannelModelsRequest(input *ChannelModelsRequest, beef *beeftv.Service, readLocalConfig func() ([]byte, error)) error {
 	if input == nil {
 		return nil
 	}
-	if !beefapi.IsManagedChannel(input.ChannelID, input.CredentialRef, input.BaseURL) && input.ChannelID != beefapi.ChannelID {
+	explicitManaged := strings.TrimSpace(input.CredentialRef) == beeftv.CredentialRef || strings.TrimSpace(input.ChannelID) == beeftv.ChannelID
+	if !explicitManaged && !beeftv.IsManagedChannel(input.ChannelID, input.CredentialRef, input.BaseURL) {
 		return nil
 	}
-	apiKey, baseURL, _, _, err := LookupBeefAPICredential(beef, readLocalConfig)
+	incomingKey := strings.TrimSpace(input.APIKey)
+	apiKey, baseURL, _, _, err := LookupBeefTVCredential(beef, readLocalConfig)
 	if err != nil {
+		if !explicitManaged && incomingKey != "" {
+			return nil
+		}
 		return err
 	}
-	if apiKey == "" {
+	if apiKey == "" || (!explicitManaged && incomingKey != "" && incomingKey != apiKey) {
 		return nil
 	}
 	input.APIKey = apiKey
 	input.BaseURL = baseURL
-	input.CredentialRef = beefapi.CredentialRef
+	input.CredentialRef = beeftv.CredentialRef
 	return nil
 }
 
-func ResolveCustomRelayKey(targetURL, incoming string, beef *beefapi.Service, readLocalConfig func() ([]byte, error)) (string, error) {
+func ResolveCustomRelayKey(targetURL, incoming string, beef *beeftv.Service, readLocalConfig func() ([]byte, error)) (string, error) {
+	if strings.TrimSpace(incoming) != "" {
+		return incoming, nil
+	}
 	if beef != nil && beef.HasManagedCredential() && !SameCredentialOrigin(targetURL, beef.Origin()) {
 		return incoming, nil
 	}
-	apiKey, baseURL, _, _, err := LookupBeefAPICredential(beef, readLocalConfig)
+	apiKey, baseURL, _, _, err := LookupBeefTVCredential(beef, readLocalConfig)
 	if err != nil {
 		return "", err
 	}
@@ -468,134 +565,6 @@ func SameCredentialOrigin(targetURL, baseURL string) bool {
 	return strings.EqualFold(target.Scheme, base.Scheme) && strings.EqualFold(target.Host, base.Host)
 }
 
-func NoteBeefAPIProviderError(beef *beefapi.Service, message string) {
-	if beef == nil {
-		return
-	}
-	normalized := strings.ToLower(message)
-	if strings.Contains(normalized, "unauthorized") || strings.Contains(message, "连接已失效") {
-		beef.MarkRevoked()
-	}
-	if strings.Contains(message, "额度不足") || strings.Contains(normalized, "insufficient") || strings.Contains(message, "余额不足") {
-		beef.MarkZeroBalance()
-	}
-}
-
-func PortraitModel(id string) bool {
-	return id == "seedance-2.0-portrait" || id == "seedance-2.5-portrait"
-}
-
-func ValidatePortraitTaskQuote(dataDir string, input map[string]any, lookupCred func() (string, string, string, string, error)) error {
-	config, _ := input["config"].(map[string]any)
-	modelID := strings.TrimSpace(stringAnyValue(config["model"]))
-	modelKey := strings.TrimSpace(stringAnyValue(config["channelModelKey"]))
-	if !PortraitModel(modelID) && !PortraitModel(modelKey) {
-		return nil
-	}
-	unavailable := func() error {
-		return BadAuthRequest("真人素材版当前模型或所选分辨率报价不可用，请刷新模型列表后重新选择")
-	}
-	if !PortraitModel(modelID) || (modelKey != "" && modelKey != modelID) {
-		return unavailable()
-	}
-	var request Config
-	body, err := json.Marshal(config)
-	if err != nil || json.Unmarshal(body, &request) != nil {
-		return unavailable()
-	}
-	store, err := workspace.NewProviderConfig(dataDir)
-	if err != nil {
-		return unavailable()
-	}
-	effective, _, err := store.LoadEffectiveModelConfig()
-	if err != nil {
-		return unavailable()
-	}
-	var snapshot struct {
-		Channels []struct {
-			ID            string                    `json:"id"`
-			Enabled       bool                      `json:"enabled"`
-			BaseURL       string                    `json:"baseUrl"`
-			APIKey        string                    `json:"apiKey"`
-			SecretKey     string                    `json:"secretKey"`
-			Headers       []outbound.OutboundHeader `json:"headers"`
-			Models        []string                  `json:"models"`
-			ModelProfiles []struct {
-				Model        string          `json:"model"`
-				VideoPricing json.RawMessage `json:"videoPricing"`
-			} `json:"modelProfiles"`
-		} `json:"channels"`
-	}
-	body, err = json.Marshal(effective.Config)
-	if err != nil || json.Unmarshal(body, &snapshot) != nil {
-		return unavailable()
-	}
-	managed := strings.TrimSpace(stringAnyValue(config["credentialRef"])) == beefapi.CredentialRef
-	resolution := strings.ToLower(strings.TrimSpace(request.VQuality))
-	if resolution != "" {
-		resolution = modelcatalog.NormalizeVideoResolution(resolution)
-	}
-	if resolution == "2160p" {
-		resolution = "4k"
-	}
-	matches, quoted := 0, false
-	for _, channel := range snapshot.Channels {
-		if !channel.Enabled || (managed && channel.ID != beefapi.ChannelID) {
-			continue
-		}
-		base, key := channel.BaseURL, channel.APIKey
-		if channel.ID == beefapi.ChannelID && lookupCred != nil {
-			resolvedKey, resolvedBase, _, _, lookupErr := lookupCred()
-			if lookupErr != nil {
-				continue
-			}
-			base, key = resolvedBase, resolvedKey
-		}
-		if strings.TrimSpace(key) == "" || strings.TrimRight(strings.TrimSpace(base), "/") != strings.TrimRight(strings.TrimSpace(request.BaseURL), "/") || key != request.APIKey || channel.SecretKey != request.SecretKey || !PortraitHeadersEqual(channel.Headers, request.Headers) {
-			continue
-		}
-		matches++
-		present := false
-		for _, id := range channel.Models {
-			present = present || id == modelID
-		}
-		if !present {
-			continue
-		}
-		for _, profile := range channel.ModelProfiles {
-			if profile.Model != modelID {
-				continue
-			}
-			pricing, valid := beefapi.NormalizeCatalogVideoPricing(profile.VideoPricing)
-			if valid && pricing["mode"] == "tokens" {
-				rates := pricing["rates"].(map[string]any)
-				_, quoted = rates[resolution]
-			}
-			break
-		}
-	}
-	if matches != 1 || !quoted {
-		return unavailable()
-	}
-	return nil
-}
-
-func PortraitHeadersEqual(left, right []outbound.OutboundHeader) bool {
-	a, errA := outbound.NormalizeOutboundHeaders(left)
-	b, errB := outbound.NormalizeOutboundHeaders(right)
-	if errA != nil || errB != nil {
-		return false
-	}
-	values := func(headers []outbound.OutboundHeader) map[string]string {
-		result := make(map[string]string, len(headers))
-		for _, header := range headers {
-			result[header.Name] = header.Value
-		}
-		return result
-	}
-	return maps.Equal(values(a), values(b))
-}
-
 func UpscaleConfig(name string, lookupCred func() (string, string, string, string, error)) (Config, error) {
 	key, base, _, _, err := lookupCred()
 	if err != nil {
@@ -604,24 +573,63 @@ func UpscaleConfig(name string, lookupCred func() (string, string, string, strin
 	if key == "" {
 		return Config{}, BadAuthRequest("请先连接官方算力账号")
 	}
-	return Config{BaseURL: base, APIKey: key, CredentialRef: beefapi.CredentialRef, Model: name, InterfaceType: "newapi"}, nil
+	return Config{BaseURL: base, APIKey: key, CredentialRef: beeftv.CredentialRef, Model: name, InterfaceType: "newapi"}, nil
 }
 
-func UpscaleCapabilities() map[string]any {
-	return map[string]any{"modes": topaz.Modes(), "cloudProcessing": true, "maxVideoDurationMs": 300000}
+func fetchUpstreamUpscaleModes(ctx context.Context, user string, lookupCred func() (string, string, string, string, error), bindRuntime func(context.Context, CallMeta) context.Context) ([]topaz.Mode, int, int64) {
+	// Default safely to 200 MiB whenever upstream capabilities cannot be verified.
+	// Higher tool limits (up to 1 GiB) require explicit server advertisement.
+	if lookupCred == nil {
+		return topaz.Modes(), 300000, BeefTVSeedanceVideoMaxBytes
+	}
+	cfg, err := UpscaleConfig("", lookupCred)
+	if err != nil {
+		return topaz.Modes(), 300000, BeefTVSeedanceVideoMaxBytes
+	}
+	qctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	defer cancel()
+	if bindRuntime != nil {
+		qctx = bindRuntime(qctx, CallMeta{UserID: user, RequestKind: "capabilities"})
+	}
+	qctx = WithRequestKind(qctx, "capabilities")
+	upstream, err := managedMediaClient(qctx, cfg).GetUpscaleCapabilities(qctx)
+	if err != nil || len(upstream.SupportedModels) == 0 {
+		return topaz.Modes(), 300000, BeefTVSeedanceVideoMaxBytes
+	}
+	items := make([]topaz.UpstreamModel, 0, len(upstream.SupportedModels))
+	for _, m := range upstream.SupportedModels {
+		items = append(items, topaz.UpstreamModel{ID: m.ID, Label: m.Label, MediaType: m.MediaType, Mode: m.Mode, BillingMode: m.BillingMode, BillingSummary: m.BillingSummary})
+	}
+	maxDurationMs := 300000
+	if upstream.MaxVideoSeconds > 0 && upstream.MaxVideoSeconds*1000 < maxDurationMs {
+		maxDurationMs = upstream.MaxVideoSeconds * 1000
+	}
+	maxVideoBytes := NormalizeToolVideoLimit(upstream.MaxVideoBytes)
+	return topaz.ModesFromUpstream(items), maxDurationMs, maxVideoBytes
 }
 
-func UpscaleInput(ctx context.Context, user string, request topaz.Request, ensureMetadata func(context.Context, string, string) (*model.Resource, error), lookupCred func() (string, string, string, string, error)) (Input, *model.Resource, error) {
+func LiveUpscaleCapabilities(ctx context.Context, lookupCred func() (string, string, string, string, error), bindRuntime func(context.Context, CallMeta) context.Context) map[string]any {
+	modes, maxVideoDurationMs, maxVideoBytes := fetchUpstreamUpscaleModes(ctx, CanonicalCallMeta(ctx).UserID, lookupCred, bindRuntime)
+	return map[string]any{"modes": modes, "cloudProcessing": true, "maxVideoDurationMs": maxVideoDurationMs, "maxVideoBytes": maxVideoBytes}
+}
+
+func UpscaleInput(ctx context.Context, user string, request topaz.Request, ensureMetadata func(context.Context, string, string) (*model.Resource, error), lookupCred func() (string, string, string, string, error), bindRuntime ...func(context.Context, CallMeta) context.Context) (Input, *model.Resource, error) {
 	var input Input
 	resource, err := ensureMetadata(ctx, user, request.ResourceID)
 	if err != nil || resource == nil || resource.Status != model.ResourceStatusReady {
 		return input, nil, BadAuthRequest("输入素材不存在或未就绪")
 	}
 	kind := localasset.NormalizeKind(resource.Kind, resource.MimeType)
-	if err := topaz.Validate(request, kind); err != nil {
+	var bind func(context.Context, CallMeta) context.Context
+	if len(bindRuntime) > 0 {
+		bind = bindRuntime[0]
+	}
+	modes, _, maxVideoBytes := fetchUpstreamUpscaleModes(ctx, user, lookupCred, bind)
+	resolvedModel, err := topaz.ResolveModelID(request, kind, modes)
+	if err != nil {
 		return input, nil, BadAuthRequest(err.Error())
 	}
-	config, err := UpscaleConfig(topaz.ModelID(request.Model), lookupCred)
+	config, err := UpscaleConfig(resolvedModel, lookupCred)
 	if err != nil {
 		return input, nil, err
 	}
@@ -629,7 +637,9 @@ func UpscaleInput(ctx context.Context, user string, request topaz.Request, ensur
 	if kind == "video" {
 		format = ""
 	}
-	input = Input{Mode: kind, Config: config, Upscale: &UpscaleOptions{Factor: int(request.Scale), OutputFormat: format}}
+	input = Input{Mode: kind, Config: config, Upscale: &UpscaleOptions{
+		Factor: request.Scale, TargetShortEdge: request.TargetShortEdge, OutputFormat: format, MaxVideoBytes: maxVideoBytes,
+	}}
 	media := []Media{{StorageKey: "resource:" + resource.ID, MimeType: resource.MimeType, Width: resource.Width, Height: resource.Height, DurationMs: resource.DurationMs}}
 	if kind == "image" {
 		input.ReferenceImages = media
@@ -640,33 +650,45 @@ func UpscaleInput(ctx context.Context, user string, request topaz.Request, ensur
 }
 
 func EstimateMediaUpscale(ctx context.Context, user string, request topaz.Request, ensureMetadata func(context.Context, string, string) (*model.Resource, error), lookupCred func() (string, string, string, string, error), bindRuntime func(context.Context, CallMeta) context.Context) (map[string]any, error) {
-	input, resource, err := UpscaleInput(ctx, user, request, ensureMetadata, lookupCred)
+	input, resource, err := UpscaleInput(ctx, user, request, ensureMetadata, lookupCred, bindRuntime)
 	if err != nil {
 		return nil, err
 	}
 	if bindRuntime != nil {
 		ctx = bindRuntime(ctx, CallMeta{UserID: user, RequestKind: "estimate"})
 	}
-	estimate, err := EstimateUpscale(ctx, input)
+	estimate, facts, err := EstimateUpscale(ctx, input)
 	if err != nil {
 		return nil, BadAuthRequest(ClassifyError(err).UserMessage())
 	}
+	srcWidth, srcHeight, srcDurationMs := resource.Width, resource.Height, resource.DurationMs
+	if facts.Width > 0 && facts.Height > 0 {
+		srcWidth, srcHeight = facts.Width, facts.Height
+	}
+	if facts.DurationMs > 0 {
+		srcDurationMs = facts.DurationMs
+	}
+	outputScale := input.Upscale.Factor
+	if facts.EffectiveFactor > 0 {
+		outputScale = facts.EffectiveFactor
+	}
 	return map[string]any{
 		"mediaType":           input.Mode,
-		"source":              map[string]any{"width": resource.Width, "height": resource.Height, "durationMs": resource.DurationMs},
-		"output":              map[string]any{"width": int(math.Round(float64(resource.Width) * request.Scale)), "height": int(math.Round(float64(resource.Height) * request.Scale)), "durationMs": resource.DurationMs},
+		"source":              map[string]any{"width": srcWidth, "height": srcHeight, "durationMs": srcDurationMs},
+		"output":              map[string]any{"width": int(math.Round(float64(srcWidth) * outputScale)), "height": int(math.Round(float64(srcHeight) * outputScale)), "durationMs": srcDurationMs},
 		"reservation":         estimate.Reservation,
 		"currency":            estimate.Currency,
+		"billingMode":         estimate.BillingMode,
 		"generationSubmitted": estimate.GenerationSubmitted,
 		"cloudProcessing":     true,
 	}, nil
 }
 
-func BuildMediaUpscaleTaskPayload(ctx context.Context, user string, request topaz.Request, ensureMetadata func(context.Context, string, string) (*model.Resource, error), lookupCred func() (string, string, string, string, error)) (Input, map[string]any, error) {
+func BuildMediaUpscaleTaskPayload(ctx context.Context, user string, request topaz.Request, ensureMetadata func(context.Context, string, string) (*model.Resource, error), lookupCred func() (string, string, string, string, error), bindRuntime ...func(context.Context, CallMeta) context.Context) (Input, map[string]any, error) {
 	if strings.TrimSpace(request.ClientOperationID) == "" {
 		return Input{}, nil, BadAuthRequest("缺少本次确认的操作 ID")
 	}
-	input, _, err := UpscaleInput(ctx, user, request, ensureMetadata, lookupCred)
+	input, _, err := UpscaleInput(ctx, user, request, ensureMetadata, lookupCred, bindRuntime...)
 	if err != nil {
 		return Input{}, nil, err
 	}
@@ -679,7 +701,7 @@ func BuildMediaUpscaleTaskPayload(ctx context.Context, user string, request topa
 		return Input{}, nil, err
 	}
 	config := payload["config"].(map[string]any)
-	config["credentialRef"] = beefapi.CredentialRef
+	config["credentialRef"] = beeftv.CredentialRef
 	payload["metadata"] = map[string]any{"clientOperationId": request.ClientOperationID, "nodeId": request.NodeID, "source": "canvas", "operation": "media.upscale.topaz"}
 	return input, payload, nil
 }

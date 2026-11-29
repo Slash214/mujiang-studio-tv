@@ -203,6 +203,88 @@ func TestRedactTextRemovesMarkersAndURLQuery(t *testing.T) {
 	}
 }
 
+func TestRedactTextAndClientEventScrubLocalPathsDefenseInDepth(t *testing.T) {
+	event := sanitizeClientEvent(ClientEvent{
+		ID:      "event-paths",
+		Code:    "workspace_bootstrap_failed",
+		Message: `SyntaxError: bad regex in \\fileserver\private\share.png and /opt/secret/cfg.yml and /workspace/private-project/a.js and open /workspace/bootstrap: denied`,
+		Stack: strings.Join([]string{
+			"SyntaxError: Invalid regular expression",
+			"    at file:///Applications/BeefTV.app/Contents/Resources/static/chunk.js:1:2",
+			"    at prefixfile:///Applications/Hidden.app/a.js:1:2",
+			`    at C:\Users\alice\secret.js:1:3`,
+			"    at C:/Users/alice/forward.js:1:4",
+			"    at /home/a:/private/b",
+			"    at https://host.example/app/v1?token=secret",
+		}, "\n"),
+	})
+	for _, leaked := range []string{"fileserver", "cfg.yml", "private-project", "/workspace/bootstrap", "BeefTV.app", "Hidden.app", "alice", "/home/a", "/private/b", "token=secret"} {
+		if strings.Contains(event.Message, leaked) || strings.Contains(event.Stack, leaked) {
+			t.Fatalf("sanitizeClientEvent leaked %q: message=%q stack=%q", leaked, event.Message, event.Stack)
+		}
+	}
+	if !strings.Contains(event.Message, "SyntaxError") || !strings.Contains(event.Stack, "https://host.example/app/v1") {
+		t.Fatalf("sanitizeClientEvent dropped safe evidence: message=%q stack=%q", event.Message, event.Stack)
+	}
+	apiEvent := sanitizeClientEvent(ClientEvent{
+		ID:      "event-bootstrap",
+		Route:   "/workspace/bootstrap",
+		Message: "GET" + strings.Repeat(" ", 20) + "/workspace/bootstrap",
+	})
+	if apiEvent.Message != "GET"+strings.Repeat(" ", 20)+"/workspace/bootstrap" || apiEvent.Route != "/workspace/bootstrap" {
+		t.Fatalf("safe app route was mangled: %#v", apiEvent)
+	}
+	fakeMethod := sanitizeClientEvent(ClientEvent{
+		ID:      "event-fake-method",
+		Message: "aGET" + strings.Repeat(" ", 12) + "/workspace/bootstrap",
+	})
+	if strings.Contains(fakeMethod.Message, "/workspace/bootstrap") {
+		t.Fatalf("non-method boundary bypassed path redaction: %#v", fakeMethod)
+	}
+}
+
+func TestDefaultSevenDayWindowIncludesMultiDayEvidenceAndRejectsOverSevenDays(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:diagnostics-seven-day-window?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.Task{}, &model.TaskLog{}, &model.ApiCallLog{}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	threeDaysAgo := now.Add(-72 * time.Hour)
+	eightDaysAgo := now.Add(-8 * 24 * time.Hour)
+	if err := db.Create(&model.Task{ID: "task-3d", UserID: "user-1", Status: model.TaskStatusFailed, CreatedAt: threeDaysAgo, UpdatedAt: threeDaysAgo}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.Task{ID: "task-8d", UserID: "user-1", Status: model.TaskStatusFailed, CreatedAt: eightDaysAgo, UpdatedAt: eightDaysAgo}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	svc := New(Dependencies{
+		Store: repository.New(db),
+		Now:   func() time.Time { return now },
+	})
+	bundle, err := svc.Export("user-1", ExportRequest{})
+	if err != nil {
+		t.Fatalf("default 7-day export failed: %v", err)
+	}
+	files := readTestZIP(t, bundle.Data)
+	if !strings.Contains(files["backend/tasks.jsonl"], `"id":"task-3d"`) {
+		t.Fatalf("default 7-day bundle missed 3-day-old task: %s", files["backend/tasks.jsonl"])
+	}
+	if strings.Contains(files["backend/tasks.jsonl"], `"id":"task-8d"`) {
+		t.Fatalf("default 7-day bundle included 8-day-old task: %s", files["backend/tasks.jsonl"])
+	}
+
+	if _, err := svc.Export("user-1", ExportRequest{
+		From: now.Add(-8 * 24 * time.Hour).Format(time.RFC3339Nano),
+		To:   now.Format(time.RFC3339Nano),
+	}); err == nil || !strings.Contains(err.Error(), "7 天") {
+		t.Fatalf("expected >7d window error, got %v", err)
+	}
+}
+
 func readTestZIP(t *testing.T, data []byte) map[string]string {
 	t.Helper()
 	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))

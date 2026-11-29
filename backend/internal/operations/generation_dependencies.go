@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"infinite-canvas/backend/internal/model"
 )
 
 // This is a proposal precondition, not a scheduler. The frontend submits every
@@ -117,14 +119,13 @@ func (g generationDependencyGraph) references(target, kind string) []string {
 			}
 		}
 	}
-	workflow := dependencyString(meta, "workflowProvider") == "runninghub" || (dependencyString(meta, "workflowProvider") == "" && dependencyString(meta, "runningHubWorkflowId") != "")
-	// Ordinary video and workflow inputs include all connected media. Image
+	// Ordinary video inputs include all connected media. Image
 	// prompts with explicit references select only those references.
 	composerOnly := dependencyString(g.nodes[target], "type") == "config" && strings.TrimSpace(dependencyString(meta, "composerContent")) != ""
-	if (!explicit && !composerOnly) || kind == "video" || workflow {
+	if (!explicit && !composerOnly) || kind == "video" {
 		selected = append(selected, inputs...)
 	}
-	if kind == "video" && !workflow {
+	if kind == "video" {
 		for _, field := range []string{"videoStartFrameNodeId", "videoEndFrameNodeId", "videoMiddleFrameNodeId"} {
 			if id := dependencyString(meta, field); id != "" {
 				selected = append(selected, id)
@@ -229,7 +230,8 @@ func (g generationDependencyGraph) ready(id string, visited map[string]bool) boo
 	if submission == "accepted" && status != "succeeded" && status != "failed" && status != "cancelled" {
 		return false
 	}
-	if meta["resourceReloadAvailable"] == true || dependencyString(meta, "taskStage") == "submission_unknown" {
+	taskStage := dependencyString(meta, "taskStage")
+	if meta["resourceReloadAvailable"] == true || taskStage == "submission_unknown" || taskStage == model.TaskStageRecoveryStopped {
 		return false
 	}
 	switch dependencyString(meta, "generationErrorCode") {

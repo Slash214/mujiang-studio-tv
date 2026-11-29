@@ -14,13 +14,14 @@ import (
 	"infinite-canvas/backend/internal/agentops"
 	"infinite-canvas/backend/internal/app"
 	"infinite-canvas/backend/internal/assistantturns"
+	"infinite-canvas/backend/internal/canvas"
 	"infinite-canvas/backend/internal/operations"
 	"infinite-canvas/backend/internal/skills"
 	httptransport "infinite-canvas/backend/internal/transport/http"
 )
 
-// agentOpsMaxBody 与画布 PUT 上限对齐：文档提交会带上整份画布，1MB 不够。
-const agentOpsMaxBody = 5 << 20
+// agentOpsMaxBody 与画布默认 PUT 上限对齐：文档提交会带上整份画布，运行时若用户放宽单画布上限则自动跟随放大。
+const agentOpsMaxBody = 68 << 20
 
 type agentOpsService interface {
 	operations.DomainBinder
@@ -61,7 +62,7 @@ func RegisterAgentOpsRoutes(r gin.IRouter, svc agentOpsService, store *agentops.
 			return
 		}
 		caller = withRequestScope(caller, scope)
-		ok(c, gin.H{"ops": registry.List(caller), "readOnly": caller.ReadOnly, "client": clientLabel, "caller": caller.Kind, "approvalMode": caller.EffectiveApprovalMode()})
+		ok(c, gin.H{"ops": registry.List(caller), "namespaces": operations.DefaultNamespaces(), "readOnly": caller.ReadOnly, "client": clientLabel, "caller": caller.Kind, "approvalMode": caller.EffectiveApprovalMode()})
 	})
 
 	r.POST("/ops/clients", func(c *gin.Context) {
@@ -239,10 +240,21 @@ func RegisterAgentOpsRoutes(r gin.IRouter, svc agentOpsService, store *agentops.
 			})
 			return
 		}
+		if result != nil && result.Undone && result.CanvasID != "" && result.Revision > 0 {
+			registry.PublishCanvasRevision(user.ID, result.CanvasID, result.Revision)
+		}
 		ok(c, result)
 	})
 
 	r.POST("/ops/:op", func(c *gin.Context) {
+		if event := activityFor(c); event != nil {
+			if desc, ok := registry.Descriptor(c.Param("op")); ok {
+				event.call.Tool = desc.ID
+				if desc.SubmitsGeneration || desc.ID == "media.review" {
+					event.call.Billing = "unknown"
+				}
+			}
+		}
 		// 本机入口：只接受 loopback 来源，避免被浏览器跨站或外部主机调用。
 		if !isLoopbackRequest(c.Request) {
 			fail(c, http.StatusForbidden, app.BadAuthRequest("操作层只接受本机请求"))
@@ -253,13 +265,14 @@ func RegisterAgentOpsRoutes(r gin.IRouter, svc agentOpsService, store *agentops.
 			failService(c, err)
 			return
 		}
-		body, err := io.ReadAll(io.LimitReader(c.Request.Body, agentOpsMaxBody+1))
+		maxBody := max(int64(agentOpsMaxBody), canvas.EffectiveRequestMaxBodyBytes())
+		body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxBody+1))
 		if err != nil {
 			fail(c, http.StatusBadRequest, app.BadAuthRequest("请求体读取失败"))
 			return
 		}
-		if int64(len(body)) > agentOpsMaxBody {
-			fail(c, http.StatusRequestEntityTooLarge, app.BadAuthRequest("请求体超过 5MB 限制"))
+		if int64(len(body)) > maxBody {
+			fail(c, http.StatusRequestEntityTooLarge, app.BadAuthRequest("请求体超过容量上限"))
 			return
 		}
 		// 只读能力只由客户端身份（登记模式）决定：请求体不接受 readOnly，

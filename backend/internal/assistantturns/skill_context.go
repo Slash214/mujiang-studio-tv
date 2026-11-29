@@ -146,9 +146,6 @@ func (s *Service) changeSkillContext(userID, canvasID string, change SkillContex
 	default:
 		return nil, contextError("invalid_skill_context_action", "技能操作无效")
 	}
-	if len(change.Pins) > 4 {
-		return nil, contextError("skill_selection_limit", "最多使用 4 个技能")
-	}
 	seen := map[string]bool{}
 	for _, pin := range change.Pins {
 		if err := skills.ValidatePin(pin); err != nil {
@@ -228,6 +225,9 @@ func (s *Service) changeSkillContext(userID, canvasID string, change SkillContex
 			pins = SortedSkillPins(change.Pins)
 		case "clear":
 			pins = []skills.Pin{}
+			if err := tx.Where("user_id = ? AND op = ? AND payload_hash = ? AND client_id = ?", userID, "skill.script.session_allow", canvasID, change.SessionID).Delete(&model.AgentOpRecord{}).Error; err != nil {
+				return err
+			}
 		case "new_scope":
 			pins = SortedSkillPins(change.Pins)
 			row.ScopeID, err = newScopeID()
@@ -235,6 +235,9 @@ func (s *Service) changeSkillContext(userID, canvasID string, change SkillContex
 				return err
 			}
 			row.Lifecycle = "reset_pending"
+			if err := tx.Where("user_id = ? AND op = ? AND payload_hash = ? AND client_id = ?", userID, "skill.script.session_allow", canvasID, change.SessionID).Delete(&model.AgentOpRecord{}).Error; err != nil {
+				return err
+			}
 		}
 		if validate != nil && change.Action != "clear" {
 			pins, err = validate(tx, pins)

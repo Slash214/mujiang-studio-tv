@@ -2,29 +2,61 @@ package operations
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
 
 	"infinite-canvas/backend/internal/canvas/capability"
+	"infinite-canvas/backend/internal/modelcatalog"
 	"infinite-canvas/backend/internal/providerpreset"
 )
 
 func registerCanvasNodeConfigureOps(r *Registry) {
-	properties := map[string]any{
-		"model":         map[string]any{"type": "string"},
-		"prompt":        map[string]any{"type": "string"},
-		"size":          map[string]any{"type": "string"},
-		"seconds":       map[string]any{"type": "string"},
-		"generateAudio": map[string]any{"type": "string", "enum": []string{"true", "false"}},
-		"audioVoice":    map[string]any{"type": "string"},
-	}
+	properties := canvasNodeConfigurePatchProperties()
 	params, _ := json.Marshal(map[string]any{"type": "object", "additionalProperties": false,
 		"properties": map[string]any{"canvasId": map[string]any{"type": "string"}, "nodeId": map[string]any{"type": "string"},
 			"kind": map[string]any{"type": "string", "enum": []string{"image", "video", "audio"}}, "expectedRevision": map[string]any{"type": "integer", "minimum": 1},
-			"patch": map[string]any{"type": "object", "minProperties": 1, "properties": properties}},
+			"patch": map[string]any{"type": "object", "minProperties": 1, "additionalProperties": false, "properties": properties}},
 		"required": []string{"canvasId", "nodeId", "kind", "expectedRevision", "patch"}})
 	r.Register(Op{ReplaySafe: true, AssistantCanvas: true, ID: "canvas.node.configure", Summary: "设置媒体节点的提示词草稿与生成参数；不启动生成", Scope: ScopeCanvas, Params: params, Handler: opCanvasNodeConfigure})
+}
+
+// canvasNodeConfigurePatchProperties 是单节点与批量配置共用的可写字段表。
+func canvasNodeConfigurePatchProperties() map[string]any {
+	properties := map[string]any{}
+	for _, kind := range []string{"image", "video", "audio"} {
+		descriptor, _ := capability.BuiltinRegistry().Resolve(kind)
+		for name, field := range descriptor.PatchFields {
+			if name == "title" || name == "content" {
+				continue
+			}
+			property := map[string]any{"type": "string", "description": field.Description}
+			switch name {
+			case "count":
+				property["type"] = "integer"
+				property["description"] = "图片生成数量"
+			case "generateAudio", "watermark", "transparentBackground":
+				property["enum"] = []string{"true", "false"}
+			case "model":
+				property["description"] = "从 model.catalog 选择的完整模型键 channelId::modelKey"
+			case "size":
+				property["description"] = "图片尺寸或视频画幅比例。视频从 model.catalog 的 capabilityConfig.video.ratios 选择，例如 16:9。视频分辨率使用 vquality"
+			case "vquality":
+				property["description"] = "视频输出分辨率。从 model.catalog 的 capabilityConfig.video.resolutions 选择，例如 480p、768p、1080p"
+			case "seconds":
+				property["description"] = "视频输出时长，单位秒。从 model.catalog 的 capabilityConfig.video.duration 选择，以字符串传入"
+			case "videoStartFrameNodeId":
+				property["description"] = "显式指定首帧参考图片节点 ID（传空字符串清除；与该图片节点连线后生效）"
+			case "videoEndFrameNodeId":
+				property["description"] = "显式指定尾帧参考图片节点 ID（仅设尾帧可触发 L2V 反向接镜，同时设首尾帧触发 FL2V；传空字符串清除）"
+			case "videoMiddleFrameNodeId":
+				property["description"] = "显式指定中间关键帧参考图片节点 ID（仅支持中间帧的模型生效；传空字符串清除）"
+			}
+			properties[name] = property
+		}
+	}
+	return properties
 }
 
 func opCanvasNodeConfigure(ctx *Context, raw json.RawMessage) (any, error) {
@@ -41,9 +73,6 @@ func opCanvasNodeConfigure(ctx *Context, raw json.RawMessage) (any, error) {
 	if args.CanvasID == "" || args.NodeID == "" || args.ExpectedRevision <= 0 || len(args.Patch) == 0 {
 		return nil, InvalidArg("invalid_params", "需要画布、节点、类型、当前版本和参数")
 	}
-	if args.Kind != "image" && args.Kind != "video" && args.Kind != "audio" {
-		return nil, InvalidArg("unsupported_node_kind", "仅媒体生成节点支持参数配置")
-	}
 	canvasRaw, err := ctx.Domain.UserCanvasProject(ctx.UserID, args.CanvasID)
 	if err != nil {
 		return nil, mapDomainError(err)
@@ -55,25 +84,9 @@ func opCanvasNodeConfigure(ctx *Context, raw json.RawMessage) (any, error) {
 	if revision := canvasRevision(doc); revision != args.ExpectedRevision {
 		return nil, Conflict("revision_conflict", "画布已变化，请重新读取", map[string]any{"currentRevision": revision})
 	}
-	node := findDocNode(doc, args.NodeID)
-	if node == nil {
-		return nil, NotFound("node_not_found", "节点不在当前画布")
-	}
-	if node["type"] != args.Kind {
-		return nil, InvalidArg("node_kind_mismatch", "参数类型与目标节点不一致")
-	}
-	// 节点上已有的草稿参数先铺底、patch 再覆盖：只改 size 时也要能看出节点是不是正在拆图层。
-	base := stringParameters(dependencyMetadata(node))
-	patch, err := resolveGenerationDraft(ctx, args.Kind, args.Patch, base)
+	patch, err := prepareCanvasNodeConfigure(ctx, doc, args.NodeID, args.Kind, args.Patch)
 	if err != nil {
 		return nil, err
-	}
-	if _, hasModel := patch["model"]; !hasModel {
-		// 只改尺寸这类参数时 patch 里没有 model，用节点当前模型补上再校验，
-		// 否则同一份规则只在换模型时才生效。
-		if err := validateModelGenerationParameters(args.Kind, nodeSelectedModel(node), mergeParameters(base, stringParameters(patch))); err != nil {
-			return nil, err
-		}
 	}
 	if _, err := ctx.Domain.UpdateUserCanvasNodeFields(ctx.UserID, args.CanvasID, args.NodeID, patch, args.ExpectedRevision); err != nil {
 		return nil, mapDomainError(err)
@@ -81,6 +94,43 @@ func opCanvasNodeConfigure(ctx *Context, raw json.RawMessage) (any, error) {
 	return canvasWriteResult(ctx, args.CanvasID, func(doc map[string]any) map[string]any {
 		return map[string]any{"canvasId": args.CanvasID, "nodeId": args.NodeID, "node": findDocNode(doc, args.NodeID), "draftConfigured": true}
 	})
+}
+
+// prepareCanvasNodeConfigure 是单节点与批量配置共用的校验入口：只读文档、返回要写入的
+// 规范化 patch，不写画布。批量操作必须先用它校验完全部节点，再统一提交一次。
+func prepareCanvasNodeConfigure(ctx *Context, doc map[string]any, nodeID, kind string, raw map[string]json.RawMessage) (map[string]any, error) {
+	if nodeID == "" || len(raw) == 0 {
+		return nil, InvalidArg("invalid_params", "需要节点、类型和参数")
+	}
+	if kind != "image" && kind != "video" && kind != "audio" {
+		return nil, InvalidArg("unsupported_node_kind", "仅媒体生成节点支持参数配置")
+	}
+	node := findDocNode(doc, nodeID)
+	if node == nil {
+		return nil, NotFound("node_not_found", "节点不在当前画布")
+	}
+	if node["type"] != kind {
+		return nil, InvalidArg("node_kind_mismatch", "参数类型与目标节点不一致")
+	}
+	// 节点上已有的草稿参数先铺底、patch 再覆盖：只改 size 时也要能看出节点是不是正在拆图层。
+	base := stringParameters(dependencyMetadata(node))
+	patch, err := resolveGenerationDraft(ctx, kind, raw, base)
+	if err != nil {
+		return nil, err
+	}
+	if kind == "video" {
+		if err := validateVideoFrameNodeBindings(doc, nodeID, patch); err != nil {
+			return nil, err
+		}
+	}
+	if _, hasModel := patch["model"]; !hasModel {
+		// 只改尺寸这类参数时 patch 里没有 model，用节点当前模型补上再校验，
+		// 否则同一份规则只在换模型时才生效。
+		if err := validateModelGenerationParameters(ctx.Domain, kind, nodeSelectedModel(node), mergeParameters(base, stringParameters(patch))); err != nil {
+			return nil, err
+		}
+	}
+	return patch, nil
 }
 
 // Single draft validator for a node edit and storyboard production preparation.
@@ -122,7 +172,7 @@ func resolveGenerationDraft(ctx *Context, kind string, raw map[string]json.RawMe
 			return nil, PreconditionFailed("generation_model_unavailable", "所选模型当前不可用", nil)
 		}
 		patch["model"] = choice.ModelKey
-		if err := validateModelGenerationParameters(kind, choice.ModelKey, mergeParameters(base, stringParameters(patch))); err != nil {
+		if err := validateModelGenerationParameters(ctx.Domain, kind, choice.ModelKey, mergeParameters(base, stringParameters(patch))); err != nil {
 			return nil, err
 		}
 	}
@@ -131,7 +181,10 @@ func resolveGenerationDraft(ctx *Context, kind string, raw map[string]json.RawMe
 
 // validateModelGenerationParameters 用与真实请求同一份型号族规则，在写草稿、
 // 准备分镜和提交整片之前拦住模型不接受的尺寸；等上游拒绝时请求已经发出去了。
-func validateModelGenerationParameters(kind, modelKey string, params map[string]string) error {
+func validateModelGenerationParameters(domain Domain, kind, modelKey string, params map[string]string) error {
+	if kind == "video" {
+		return validateVideoResolutionParameter(domain, modelKey, params["vquality"])
+	}
 	if kind != "image" {
 		return nil
 	}
@@ -147,6 +200,39 @@ func validateModelGenerationParameters(kind, modelKey string, params map[string]
 		return InvalidArg("invalid_parameter", err.Error())
 	}
 	return nil
+}
+
+// validateVideoResolutionParameter 的合法取值来自同一份模型目录，避免助手写入
+// 目录里不存在的档位，直到提交生成才被上游拒绝。
+func validateVideoResolutionParameter(domain Domain, modelKey, value string) error {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	reader, ok := domain.(ModelCatalogReader)
+	if !ok || reader == nil {
+		return nil
+	}
+	catalog, err := reader.AgentModelCatalog()
+	if err != nil || catalog == nil {
+		return nil
+	}
+	_, model, found := findEstimateModel(catalog, modelKey)
+	if !found {
+		return nil
+	}
+	capability := estimateCapability(model.CapabilityConfig)
+	if capability == nil || capability.Video == nil || len(capability.Video.Resolutions) == 0 {
+		return nil
+	}
+	// auto/default/medium/high 是自动档位，不参与明确档位校验。
+	if modelcatalog.IsAutomaticVideoResolution(value) {
+		return nil
+	}
+	if modelcatalog.VideoResolutionNameRequest(capability.Video, value) != "" {
+		return nil
+	}
+	return InvalidArg("invalid_parameter", "当前模型不支持 "+value+" 分辨率，可选 "+strings.Join(capability.Video.Resolutions, "、"))
 }
 
 func stringParameters(values map[string]any) map[string]string {
@@ -185,16 +271,46 @@ func validateDraftValue(name, value string) error {
 			return invalid()
 		}
 		if (name == "seconds" && (number <= 0 || number > 600)) || (name == "audioSpeed" && (number < 0.25 || number > 4)) ||
-			(name == "audioPitch" && (number < -12 || number > 12)) || (name == "audioVolume" && (number < 0 || number > 1)) {
+			(name == "audioPitch" && (number < -12 || number > 12)) || (name == "audioVolume" && (number < 0 || number > 2)) {
 			return invalid()
 		}
 	case "audioFormat":
 		if !strings.Contains("|mp3|wav|pcm|flac|aac|opus|ogg|m4a|", "|"+value+"|") {
 			return invalid()
 		}
+	case "videoEditOperation":
+		if !strings.Contains("|text_to_video|image_to_video|reference_to_video|extend|inpaint|replace_element|camera_motion|style_transfer|audio_to_video|compare_versions|concat|draft_to_final|", "|"+value+"|") {
+			return invalid()
+		}
 	case "size", "quality", "vquality", "audioVoice":
 		if strings.TrimSpace(value) == "" {
 			return invalid()
+		}
+	}
+	return nil
+}
+
+func validateVideoFrameNodeBindings(doc map[string]any, selfNodeID string, patch map[string]any) error {
+	for _, key := range []string{"videoStartFrameNodeId", "videoEndFrameNodeId", "videoMiddleFrameNodeId"} {
+		rawVal, exists := patch[key]
+		if !exists {
+			continue
+		}
+		refID := strings.TrimSpace(fmt.Sprint(rawVal))
+		patch[key] = refID
+		if refID == "" {
+			continue
+		}
+		if refID == selfNodeID {
+			return InvalidArg("invalid_frame_node", key+" 不能指向视频节点自身")
+		}
+		refNode := findDocNode(doc, refID)
+		if refNode == nil {
+			return NotFound("frame_node_not_found", key+" 指向的参考节点不在当前画布: "+refID)
+		}
+		refType, _ := refNode["type"].(string)
+		if refType != "image" && refType != "drawing" {
+			return InvalidArg("frame_node_kind_mismatch", key+" 只能绑定图片或绘图节点")
 		}
 	}
 	return nil

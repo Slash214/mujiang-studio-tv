@@ -7,10 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
+	"net/url"
 	"strings"
 
+	"infinite-canvas/backend/internal/channelurl"
 	"infinite-canvas/backend/internal/model"
+	"infinite-canvas/backend/internal/protocol"
+	"infinite-canvas/backend/internal/providerpreset"
 )
 
 func RunAgentToolTask(ctx context.Context, input Input) (map[string]interface{}, error) {
@@ -31,17 +34,17 @@ func RunAgentToolTask(ctx context.Context, input Input) (map[string]interface{},
 		return nil, errors.New("画布 Agent 工具请求缺少协议参数")
 	}
 	request := input.AgentRequests.ChatCompletion
-	path := "/chat/completions"
+	path := ChatCompletionsPath
 	protocol := "chat-completion"
 	if input.Config.InterfaceType == string(model.ChannelInterfaceOpenAIResponse) {
 		request = input.AgentRequests.Responses
-		path = "/responses"
+		path = ResponsesPath
 		protocol = "responses"
 	} else if input.Config.InterfaceType == string(model.ChannelInterfaceClaudeAPI) {
 		if input.AgentRequests.Claude != nil {
 			request = input.AgentRequests.Claude
 		}
-		path = "/messages"
+		path = MessagesPath
 		protocol = "claude-api"
 	}
 	if request == nil {
@@ -207,37 +210,46 @@ func RunTextTask(ctx context.Context, input Input) (map[string]interface{}, erro
 	if _, ok := DeclarativeProtocolAdapterForContext(ctx, input.Config.InterfaceType); ok {
 		return RunDeclarativeProtocolTask(ctx, input)
 	}
-	switch input.Config.InterfaceType {
-	case "chat-completion":
-		return RunChatCompletionsTextTask(ctx, input)
-	case "openai-response":
-		return RunResponsesTextTask(ctx, input)
-	case string(model.ChannelInterfaceClaudeAPI):
-		return RunClaudeTextTask(ctx, input)
-	}
-	return RunLegacyTextTask(ctx, input)
-}
-
-func RunLegacyTextTask(ctx context.Context, input Input) (map[string]interface{}, error) {
-	responseInput, err := TextResponseInput(input)
+	interfaceType, err := hostTextInterface(input.Config)
 	if err != nil {
 		return nil, err
 	}
-	body := map[string]interface{}{"model": input.Config.Model, "input": responseInput}
-	ApplyTextThinking(body, input, "responses")
-	ApplyTextOutputLimit(body, input.MaxOutputTokens, "max_output_tokens")
-	result, err := RequestTextProvider(ctx, input.Config, "/responses", body, "responses", input.StreamText, input.OnTextDelta)
-	if err != nil {
-		if !ShouldFallbackTextToChat(err) {
-			return nil, err
-		}
-		result, chatErr := RunChatCompletionsTextTask(ctx, input)
-		if chatErr == nil {
-			return result, nil
-		}
-		return nil, fmt.Errorf("文本接口请求失败：Responses API %v；Chat Completions %v", err, chatErr)
+	switch interfaceType {
+	case string(model.ChannelInterfaceOpenAIResponse):
+		return RunResponsesTextTask(ctx, input)
+	case string(model.ChannelInterfaceClaudeAPI):
+		return RunClaudeTextTask(ctx, input)
+	default:
+		return RunChatCompletionsTextTask(ctx, input)
 	}
-	return ProviderTextTaskResult(result), nil
+}
+
+// hostTextInterface 把文本请求落到宿主自带的三种格式之一。别名（如 anthropic-messages）
+// 按它指向的接口走；没写接口的旧配置按渠道格式取默认值；认不出的接口直接报错，
+// 不再拿 Responses 和 Chat Completions 轮流试，免得用户看到的是一条无关的上游报错。
+func hostTextInterface(config Config) (string, error) {
+	requested := strings.TrimSpace(config.InterfaceType)
+	if requested == "" {
+		if strings.TrimSpace(config.APIFormat) == "claude" {
+			return string(model.ChannelInterfaceClaudeAPI), nil
+		}
+		return providerpreset.LegacyDefaultProtocol("text"), nil
+	}
+	adapter, ok := protocol.Builtins().Resolve(requested)
+	if !ok || !ProtocolCapabilityMatches(adapter.Metadata(), protocol.Capability("text")) {
+		return "", fmt.Errorf("接口类型 %s 未安装", requested)
+	}
+	return adapter.Metadata().ID, nil
+}
+
+// TextRequestURLFor 是文本任务对这个接口格式实际请求的地址：别名和留空的接口格式按文本任务同一套规则
+// 落到宿主自带的格式上；插件或认不出的接口格式返回空串。
+func TextRequestURLFor(baseURL, apiFormat, interfaceType string) string {
+	resolved, err := hostTextInterface(Config{BaseURL: baseURL, APIFormat: apiFormat, InterfaceType: interfaceType})
+	if err != nil {
+		return ""
+	}
+	return TextRequestURL(baseURL, model.ChannelInterfaceType(resolved))
 }
 
 func RunResponsesTextTask(ctx context.Context, input Input) (map[string]interface{}, error) {
@@ -248,7 +260,7 @@ func RunResponsesTextTask(ctx context.Context, input Input) (map[string]interfac
 	body := map[string]interface{}{"model": input.Config.Model, "input": responseInput}
 	ApplyTextThinking(body, input, "responses")
 	ApplyTextOutputLimit(body, input.MaxOutputTokens, "max_output_tokens")
-	result, err := RequestTextProvider(ctx, input.Config, "/responses", body, "responses", input.StreamText, input.OnTextDelta)
+	result, err := RequestTextProvider(ctx, input.Config, ResponsesPath, body, "responses", input.StreamText, input.OnTextDelta)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +281,7 @@ func RunChatCompletionsTextTask(ctx context.Context, input Input) (map[string]in
 	body := map[string]interface{}{"model": input.Config.Model, "messages": messages}
 	ApplyTextThinking(body, input, "chat-completion")
 	ApplyTextOutputLimit(body, input.MaxOutputTokens, "max_tokens")
-	result, err := RequestTextProvider(ctx, input.Config, "/chat/completions", body, "chat-completion", input.StreamText, input.OnTextDelta)
+	result, err := RequestTextProvider(ctx, input.Config, ChatCompletionsPath, body, "chat-completion", input.StreamText, input.OnTextDelta)
 	if err != nil {
 		return nil, err
 	}
@@ -277,6 +289,10 @@ func RunChatCompletionsTextTask(ctx context.Context, input Input) (map[string]in
 }
 
 func ApplyTextThinking(body map[string]interface{}, input Input, protocol string) {
+	if protocol == "chat-completion" && usesQwenThinkingControl(input.Config) {
+		body["enable_thinking"] = input.TextOptions.Thinking
+		return
+	}
 	if !input.TextOptions.Thinking {
 		return
 	}
@@ -288,6 +304,78 @@ func ApplyTextThinking(body map[string]interface{}, input Input, protocol string
 	case "claude-api":
 		body["thinking"] = map[string]interface{}{"type": "enabled", "budget_tokens": 1024}
 	}
+}
+
+func usesQwenThinkingControl(cfg Config) bool {
+	modelID := firstNonEmpty(cfg.ProviderModelKey, cfg.Model)
+	if isQwenHybridThinkingModel(modelID) {
+		return true
+	}
+	return isDashScopeCompatibleHost(cfg.BaseURL) && !isNonHybridDashScopeModel(modelID)
+}
+
+func isDashScopeCompatibleHost(rawBaseURL string) bool {
+	cleaned := strings.TrimSpace(channelurl.CleanBase(rawBaseURL))
+	if cleaned == "" {
+		return false
+	}
+	parsed, err := url.Parse(cleaned)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	dashscopeHost := host == "dashscope.aliyuncs.com" ||
+		strings.HasSuffix(host, ".dashscope.aliyuncs.com") ||
+		(strings.HasPrefix(host, "dashscope-") && strings.HasSuffix(host, ".aliyuncs.com"))
+	return dashscopeHost ||
+		host == "maas.aliyuncs.com" || strings.HasSuffix(host, ".maas.aliyuncs.com") ||
+		host == "qianwenaiapi.com" || strings.HasSuffix(host, ".qianwenaiapi.com") ||
+		host == "qwencloudapi.com" || strings.HasSuffix(host, ".qwencloudapi.com")
+}
+
+func normalizeModelSlug(modelID string) string {
+	slug := strings.ToLower(strings.TrimSpace(modelID))
+	if idx := strings.LastIndex(slug, "/"); idx >= 0 {
+		slug = slug[idx+1:]
+	}
+	return slug
+}
+
+func hasVariantToken(slug string, tokens ...string) bool {
+	for _, segment := range strings.FieldsFunc(slug, func(r rune) bool { return r == '-' || r == '.' || r == '_' }) {
+		for _, token := range tokens {
+			if segment == token {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isNonHybridDashScopeModel(modelID string) bool {
+	slug := normalizeModelSlug(modelID)
+	if slug == "" || strings.HasPrefix(slug, "qwq") {
+		return true
+	}
+	for _, legacy := range []string{"qwen1", "qwen-1", "qwen2", "qwen-2"} {
+		if strings.HasPrefix(slug, legacy) {
+			return true
+		}
+	}
+	return hasVariantToken(slug, "instruct", "coder", "thinking", "image", "ocr", "tts", "asr", "mt", "embedding", "rerank")
+}
+
+func isQwenHybridThinkingModel(modelID string) bool {
+	slug := normalizeModelSlug(modelID)
+	if slug == "" || hasVariantToken(slug, "instruct", "coder", "thinking", "image", "ocr", "tts", "asr", "mt", "embedding", "rerank") {
+		return false
+	}
+	for _, prefix := range []string{"qwen3", "qwen-3", "qwen4", "qwen-4", "qwen-plus", "qwen-max", "qwen-turbo", "qwen-flash"} {
+		if slug == prefix || strings.HasPrefix(slug, prefix+"-") || strings.HasPrefix(slug, prefix+".") {
+			return true
+		}
+	}
+	return false
 }
 
 // Chat Completion defaults to automatic tool selection when tools are present,
@@ -391,21 +479,6 @@ func TextChatContent(input Input) (interface{}, error) {
 	return content, nil
 }
 
-func ShouldFallbackTextToChat(err error) bool {
-	var httpErr HTTPError
-	if !errors.As(err, &httpErr) {
-		return false
-	}
-	// 只在上游明确说这个路径不存在/不允许时，才把 Responses 换成 Chat Completions。
-	// 502/503/504 是瞬时故障，换协议不会修好，还会把真正的上游故障伪装成“能力缺失后的第二次失败”。
-	switch httpErr.StatusCode {
-	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented:
-		return true
-	default:
-		return false
-	}
-}
-
 func RequestTextProvider(ctx context.Context, config Config, path string, body map[string]interface{}, protocol string, stream bool, onDelta func(string)) (ProviderTextResult, error) {
 	if stream {
 		return PostStreamingTextResult(ctx, config, path, body, protocol, onDelta)
@@ -419,7 +492,7 @@ func RequestTextProvider(ctx context.Context, config Config, path string, body m
 		return ProviderTextResult{}, err
 	}
 	result := ProviderTextResult{Text: stringField(parsed, "text"), Reasoning: stringField(parsed, "reasoning")}
-	if result.Text == "" {
+	if strings.TrimSpace(result.Text) == "" {
 		return ProviderTextResult{}, errors.New("文本接口没有返回内容")
 	}
 	return result, nil
@@ -451,32 +524,6 @@ func ExtractResponseText(payload map[string]interface{}) string {
 			if ok && stringField(partRecord, "text") != "" {
 				chunks = append(chunks, stringField(partRecord, "text"))
 			}
-		}
-	}
-	return strings.Join(chunks, "")
-}
-
-func ExtractChatCompletionText(payload map[string]interface{}) string {
-	if data, ok := payload["data"].(map[string]interface{}); ok {
-		payload = data
-	}
-	choices, ok := payload["choices"].([]interface{})
-	if !ok {
-		return ""
-	}
-	var chunks []string
-	for _, choice := range choices {
-		record, ok := choice.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		if message, ok := record["message"].(map[string]interface{}); ok {
-			if text := stringField(message, "content"); text != "" {
-				chunks = append(chunks, text)
-			}
-		}
-		if text := stringField(record, "text"); text != "" {
-			chunks = append(chunks, text)
 		}
 	}
 	return strings.Join(chunks, "")

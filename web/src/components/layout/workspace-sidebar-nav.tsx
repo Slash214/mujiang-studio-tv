@@ -4,11 +4,16 @@ import { useEffect, useMemo, useRef, useState, type ComponentType, type CSSPrope
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { BrandLogoFrame } from "@/components/brand/brand-logo";
+import { WorkspaceSidebarTooltip } from "./workspace-sidebar-tooltip";
 import { WorkspaceSidebarUpdate } from "@/components/layout/workspace-sidebar-update";
+import { WorkspaceSidebarAccount } from "@/components/layout/workspace-sidebar-account";
 import { WorkspaceSidebarSocialLinks } from "@/components/layout/workspace-sidebar-social-links";
 import { Kbd } from "@/components/ui/base/kbd";
 import { navigationTools, type NavigationToolSlug } from "@/constant/navigation-tools";
 import { aceternityMotion } from "@/lib/aceternity-motion";
+import "@/lib/plugins/builtin";
+import { syncActiveClientPlugins } from "@/lib/plugins/plugin-client-loader";
+import { usePluginSlot } from "@/lib/plugins/slot-registry";
 import { cn } from "@/lib/utils";
 import { preloadWorkspaceRoute } from "@/lib/workspace-route-modules";
 import { useUserStore, type FeatureAvailability } from "@/stores/use-user-store";
@@ -53,9 +58,10 @@ function buildNav(features: FeatureAvailability): { groups: WorkspaceNavGroup[];
                 { ...toolItem("canvas", "/project"), title: "项目" },
                 { ...toolItem("assets", "/assets"), title: "资产" },
                 { ...toolItem("skills", "/skills"), title: "技能" },
-                { id: "settings:channels", title: "模型配置", icon: Settings2, to: "/settings?section=channels" },
-                ...(getDesktopAppBinding()?.StorageSettings ? [{ id: "settings:storage", title: "存储设置", icon: HardDrive, to: "/settings?section=storage" }] : []),
+                ...(features.pluginCenterEnabled ? [{ ...toolItem("plugins", "/plugins"), title: "插件" }] : []),
                 { id: "agents", title: "BeefTV MCP", icon: Plug, to: "/agents" },
+                { id: "settings:channels", title: "模型配置", icon: Settings2, to: "/settings?section=channels" },
+                { id: "settings:storage", title: "存储设置", icon: HardDrive, to: "/settings?section=storage" },
             ],
         },
     ];
@@ -257,16 +263,37 @@ function NavGroup({ group, activeId, onNavigate, onOpenSearch, collapsed }: { gr
 export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExpand, onCollapse }: { collapsed: boolean; onNavigate: () => void; onOpenSearch: () => void; onExpand: () => void; onCollapse: () => void }) {
     const theme = useThemeStore((state) => state.theme);
     const setTheme = useThemeStore((state) => state.setTheme);
+    const themeActionLabel = theme === "dark" ? "切换到浅色模式" : "切换到深色模式";
     const { pathname } = useLocation();
     const [searchParams] = useSearchParams();
     const features = useUserStore((state) => state.features);
-    const { groups, footer } = useMemo(() => buildNav(features), [features]);
+    useEffect(() => {
+        syncActiveClientPlugins();
+    }, []);
+    const pluginSidebarEntries = usePluginSlot("app.sidebar");
+    const { groups: baseGroups, footer } = useMemo(() => buildNav(features), [features]);
+    const groups = useMemo(() => {
+        if (!pluginSidebarEntries.length) return baseGroups;
+        return [
+            ...baseGroups,
+            {
+                items: pluginSidebarEntries.map((entry) => ({
+                    id: entry.payload.id,
+                    title: entry.payload.label,
+                    icon: Plug,
+                    to: entry.payload.path,
+                    badge: entry.payload.badge,
+                })),
+            },
+        ];
+    }, [baseGroups, pluginSidebarEntries]);
 
     const rawSlug = pathname.split("/").filter(Boolean)[0] || "home";
     // `/project` is the LibTV-compatible alias for the existing canvas library route.
     const slug = rawSlug === "project" ? "canvas" : rawSlug;
     const section = searchParams.get("section");
-    const activeId = slug === "settings" && section ? `settings:${section}` : slug;
+    const matchedPluginNav = pluginSidebarEntries.find((entry) => pathname === entry.payload.path || pathname.startsWith(`${entry.payload.path}/`));
+    const activeId = matchedPluginNav ? matchedPluginNav.payload.id : slug === "settings" && section ? `settings:${section}` : slug;
 
     const scrollRef = useRef<HTMLDivElement>(null);
     const [scrollState, setScrollState] = useState({ hasTopFade: false, hasBottomFade: false });
@@ -308,14 +335,16 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
                         ))}
                     </div>
                 ) : null}
-                <div className={cn("app-workspace-sidebar-contact-row", collapsed && "is-collapsed")}>
-                    <WorkspaceSidebarSocialLinks />
-                </div>
+                <WorkspaceSidebarSocialLinks collapsed={collapsed} onExpand={onExpand} />
                 <div className={cn("app-workspace-sidebar-utility-row", collapsed && "is-collapsed")}>
-                    <WorkspaceSidebarUpdate collapsed={collapsed} />
-                    <AnimatedThemeToggler theme={theme} onThemeChange={setTheme} aria-label={theme === "dark" ? "切换到浅色模式" : "切换到深色模式"} title={theme === "dark" ? "切换到浅色模式" : "切换到深色模式"} className="app-workspace-theme-action">
-                        {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
-                    </AnimatedThemeToggler>
+                    <WorkspaceSidebarUpdate collapsed={collapsed} leading={<WorkspaceSidebarAccount collapsed={collapsed} />} />
+                    <WorkspaceSidebarTooltip title={themeActionLabel}>
+                        <span className="app-workspace-theme-trigger">
+                            <AnimatedThemeToggler theme={theme} onThemeChange={setTheme} aria-label={themeActionLabel} className="app-workspace-theme-action">
+                                {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+                            </AnimatedThemeToggler>
+                        </span>
+                    </WorkspaceSidebarTooltip>
                 </div>
             </div>
         </div>

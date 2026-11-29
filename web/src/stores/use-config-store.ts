@@ -1,24 +1,25 @@
 import { useMemo } from "react";
-import type { MediaCapabilities } from "@/lib/media-capabilities";
+import { isDedicatedMediaToolCapability, sanitizeMediaCapabilities, type MediaCapabilities } from "@/lib/media-capabilities";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { nanoid } from "nanoid";
 
 import { scopedLocalStorage } from "@/lib/user-scope";
-import { beefAPIVideoContract, isBeefAPIEndpoint } from "@/lib/beefapi-video-contracts";
-import { beefAPIImageContract } from "@/lib/beefapi-image-contracts";
-import { defaultProtocolForCapability, defaultProtocolForModel, inferProtocolCapabilityFromModel, modelProtocolCapability, normalizeModelProtocol, usesOpenAICompatibleProtocolDefault, type ModelProtocol } from "@/lib/model-protocols";
+import { beefTVVideoContract, isBeefTVEndpoint } from "@/lib/beeftv-video-contracts";
+import { beefTVImageContract } from "@/lib/beeftv-image-contracts";
+import { defaultProtocolForCapability, defaultProtocolForModel, inferProtocolCapabilityFromModel, isMiniMaxVideoModelName, modelProtocolCapability, normalizeModelProtocol, usesOpenAICompatibleProtocolDefault, type ModelProtocol } from "@/lib/model-protocols";
 import { normalizeVideoBoolean, normalizeVideoDuration, normalizeVideoResolution } from "@/lib/video-generation-options";
-import { defaultModelCapabilityConfig, upgradeGPTImageCapability, workflowFieldRole, workflowFieldSafeToOverride, workflowVideoFieldsFromJson, type ModelCapabilityConfig } from "@/lib/model-capabilities";
+import { defaultModelCapabilityConfig, upgradeGPTImageCapability, type ModelCapabilityConfig } from "@/lib/model-capabilities";
 import { useUserStore } from "@/stores/use-user-store";
-import type { CapabilitySpec } from "@/services/api/logical-models";
-import { seedancePortraitLabel, seedancePortraitModel, type VideoPriceQuote } from "@/lib/seedance-portrait";
+import type { VideoPriceQuote } from "@/lib/video-pricing";
+import { upgradeBuiltinModelProfile } from "@/lib/builtin-service-presets";
 export { buildApiUrl, isSystemProxyBaseUrl, resolveBackendApiUrl, systemProxyChannelId } from "@/lib/channel-url";
 
 export type ApiCallFormat = "openai" | "gemini" | "claude";
 export type ChannelInterfaceType = ModelProtocol;
 export type ChannelHeader = { name: string; value: string };
 export type ReferenceMediaTransport = Partial<Record<"image" | "video" | "audio", "auto" | "inline" | "url" | "link">>;
+<<<<<<< HEAD
 export type RunningHubCapability = "image" | "video" | "audio";
 export type RunningHubWorkflowKind = "workflow" | "app";
 
@@ -429,6 +430,8 @@ export type WorkflowGraphPreview = {
     nodes: Array<{ id: string; title?: string; classType?: string }>;
     edges: Array<{ from: string; to: string }>;
 };
+=======
+>>>>>>> upstream/main
 
 // 兼容仍在使用旧目录标识的会话恢复和模型选择器。
 export const PUBLIC_MODEL_CATALOG_ID = "managed";
@@ -451,8 +454,11 @@ export type ModelChannel = {
     scope?: "system" | "user";
     enabled?: boolean;
     pinned?: boolean;
+    // 这个服务以前用过的 ID，由后端给出。老画布和老设置里存的「旧ID::模型」按这个服务读。
+    legacyIds?: string[];
     presetVersion?: number;
     credentialRef?: string;
+    ownerPluginId?: string;
     hasApiKey?: boolean;
     hasSecretKey?: boolean;
     concurrencyLimit?: number;
@@ -463,6 +469,7 @@ export type ModelChannel = {
         icon?: string;
         capability: ModelCapability;
         protocol?: ModelProtocol;
+        inputModalities?: string[];
         referenceMediaTransport?: ReferenceMediaTransport;
         authType?: string;
         capabilityConfig?: ModelCapabilityConfig;
@@ -473,9 +480,6 @@ export type ModelChannel = {
         mediaCapabilities?: MediaCapabilities;
         mediaCapabilitiesVersion?: string;
         videoPricing?: VideoPriceQuote | null;
-        logicalModelId?: string;
-        logicalCapabilitySpec?: CapabilitySpec;
-        logicalCapabilityProfiles?: CapabilitySpec[];
         defaultOptions?: Record<string, unknown>;
     }>;
 };
@@ -486,10 +490,13 @@ export type AiConfig = {
     apiKey: string;
     apiFormat: ApiCallFormat;
     channels: ModelChannel[];
+<<<<<<< HEAD
     runningHub: RunningHubConfig;
     comfyUI: ComfyUILocalConfig;
     /** 仅用于单次生成任务路由，不属于全局渠道启用状态。 */
     taskWorkflowProvider?: "model" | "runninghub" | "comfyui";
+=======
+>>>>>>> upstream/main
     model: string;
     imageModel: string;
     videoModel: string;
@@ -524,6 +531,12 @@ export type AiConfig = {
     seedreamOutputFormat?: string;
     seedreamOptimize?: string;
     seedreamWatermark?: string;
+    mjRaw?: string;
+    mjQuality?: string;
+    mjStylize?: string;
+    mjChaos?: string;
+    mjNo?: string;
+    mjStyleCode?: string;
     count: string;
     canvasImageCount: string;
 };
@@ -542,9 +555,12 @@ export const defaultConfig: AiConfig = {
     apiFormat: "openai",
     // 创作端模型目录只能来自后台公开逻辑模型和用户自定义渠道，不能内置供应商模型。
     channels: [],
+<<<<<<< HEAD
     runningHub: { enabled: false, baseUrl: "https://www.runninghub.cn", apiKey: "", walletApiKey: "", uploadApiKey: "", useWallet: false, capability: "image", selectedKind: "workflow", workflowId: "", workflows: [] },
     comfyUI: { enabled: false, baseUrl: "http://127.0.0.1:8188", capability: "image", workflowId: "", workflows: [], defaultWorkflows: {} },
     taskWorkflowProvider: "model",
+=======
+>>>>>>> upstream/main
     model: "",
     imageModel: "",
     videoModel: "",
@@ -572,6 +588,7 @@ export const defaultConfig: AiConfig = {
     quality: "auto",
     size: "1:1",
     transparentBackground: "false",
+    seedreamWatermark: "false",
     count: "1",
     canvasImageCount: "1",
 };
@@ -616,7 +633,7 @@ function isVideoModelName(model: string) {
         value.includes("animatediff") ||
         value.includes("ltx-video") ||
         value.includes("ltxvideo") ||
-        /minimax-(?:video|h3)/.test(value) ||
+        isMiniMaxVideoModelName(value) ||
         value.includes("abab-video")
     );
 }
@@ -690,6 +707,10 @@ function channelLookup(channels: ModelChannel[]): ChannelLookup {
         if (!lookup.byId.has(channel.id)) lookup.byId.set(channel.id, channel);
         for (const model of channel.models) if (!lookup.byModel.has(model)) lookup.byModel.set(model, channel);
     }
+    // 与 channelForId 同一规则：现有 ID 优先，旧 ID 只在没有同名服务时才指向声明它的服务。
+    for (const channel of channels) {
+        for (const id of channel.legacyIds || []) if (!lookup.byId.has(id)) lookup.byId.set(id, channel);
+    }
     channelLookups.set(channels, lookup);
     return lookup;
 }
@@ -742,23 +763,24 @@ export function configuredModelMatchesCapability(config: AiConfig, model: string
     return selectableModelsByCapability(config, capability).includes(normalized);
 }
 
-export const MANAGED_BEEFAPI_CREDENTIAL_REF = "beefapi-enterprise";
+export const MANAGED_BEEFTV_CREDENTIAL_REF = "beeftv";
 
-export function isBuiltinBeefAPIChannel(channel: Pick<ModelChannel, "id" | "pinned">) {
-    return channel.id === "beefapi" && channel.pinned === true;
+export function isBuiltinBeefTVChannel(channel: Pick<ModelChannel, "id" | "pinned">) {
+    return channel.id === "beeftv" && channel.pinned === true;
 }
 
-export function channelHasManagedBeefAPICredential(channel: Pick<ModelChannel, "id" | "pinned" | "credentialRef" | "hasApiKey">) {
-    if (!isBuiltinBeefAPIChannel(channel)) return false;
-    return channel.credentialRef === MANAGED_BEEFAPI_CREDENTIAL_REF || channel.hasApiKey === true;
+export function channelHasManagedBeefTVCredential(channel: Pick<ModelChannel, "id" | "pinned" | "credentialRef" | "hasApiKey">) {
+    if (!isBuiltinBeefTVChannel(channel)) return false;
+    return channel.credentialRef === MANAGED_BEEFTV_CREDENTIAL_REF || channel.hasApiKey === true;
 }
 
 export function channelHasGenerationCredential(channel: Pick<ModelChannel, "id" | "pinned" | "credentialRef" | "hasApiKey" | "apiKey" | "modelProfiles">, model = "") {
     if (model && channel.modelProfiles?.some((item) => item.model === modelOptionName(model) && item.authType === "none")) return true;
-    return channelHasManagedBeefAPICredential(channel) || Boolean(channel.apiKey?.trim());
+    return channelHasManagedBeefTVCredential(channel) || Boolean(channel.apiKey?.trim());
 }
 
 function isAiConfigReady(config: AiConfig, model: string) {
+<<<<<<< HEAD
     if (config.taskWorkflowProvider === "runninghub") {
         const key = config.runningHub.apiKey;
         return Boolean(config.runningHub.enabled && config.runningHub.baseUrl.trim() && key.trim() && config.runningHub.workflowId.trim());
@@ -774,6 +796,8 @@ function isAiConfigReady(config: AiConfig, model: string) {
             && Object.keys(workflow.workflowJson).length,
         );
     }
+=======
+>>>>>>> upstream/main
     const channel = resolveModelChannel(config, model);
     return Boolean(model.trim() && channel.baseUrl.trim() && channelHasGenerationCredential(channel, model));
 }
@@ -825,15 +849,22 @@ export const useConfigStore = create<ConfigStore>()(
 // storage only caches presentation/preferences, never an extra plaintext copy.
 export function configWithoutCachedSecrets(config: AiConfig): AiConfig {
     return {
-        ...config,
+        ...withoutRemovedSettings(config),
         apiKey: "",
         channels: config.channels.map((channel) => ({ ...channel, apiKey: "", secretKey: "", headers: [] })),
-        runningHub: { ...config.runningHub, apiKey: "", walletApiKey: "", uploadApiKey: "" },
     };
+}
+
+// 旧版把 RunningHub 的 Key 存在 config.runningHub。这个能力搬进插件后没有代码再读它，
+// 但对象展开会把它带回本地缓存和工作区配置，所以读写时都去掉。
+function withoutRemovedSettings<T extends Partial<AiConfig>>(config: T): T {
+    const { runningHub: _removed, ...rest } = config as T & { runningHub?: unknown };
+    return rest as T;
 }
 
 export function normalizeConfigSnapshot(snapshot: ConfigStoreSnapshot | undefined = {}) {
     // 坏存储/旧版本快照可能是 undefined 或缺 config，兜底为 defaultConfig，保证渲染不崩溃
+<<<<<<< HEAD
     const persistedConfig = (snapshot?.config || {}) as Partial<AiConfig>;
     const persistedRunningHub = persistedConfig.runningHub;
     const persistedComfyUI = persistedConfig.comfyUI;
@@ -873,14 +904,17 @@ export function normalizeConfigSnapshot(snapshot: ConfigStoreSnapshot | undefine
         : [];
     const comfyUIWorkflowID = String(persistedComfyUI?.workflowId || "").trim();
     const comfyUIDefaultWorkflows = normalizeComfyUIDefaultWorkflows(persistedComfyUI?.defaultWorkflows, comfyUIWorkflows);
+=======
+    const persistedConfig = withoutRemovedSettings((snapshot?.config || {}) as Partial<AiConfig>);
+>>>>>>> upstream/main
     const config = {
         ...defaultConfig,
         ...persistedConfig,
-        taskWorkflowProvider: "model" as const,
         // Older desktop snapshots may contain explicitly stored `undefined`
         // values. Keep all fields consumed by `.trim()` callers as strings.
         baseUrl: typeof persistedConfig.baseUrl === "string" ? persistedConfig.baseUrl : defaultConfig.baseUrl,
         apiKey: typeof persistedConfig.apiKey === "string" ? persistedConfig.apiKey : "",
+<<<<<<< HEAD
         runningHub: {
             ...defaultConfig.runningHub,
             ...(persistedRunningHub || {}),
@@ -901,10 +935,12 @@ export function normalizeConfigSnapshot(snapshot: ConfigStoreSnapshot | undefine
             workflows: comfyUIWorkflows,
             defaultWorkflows: comfyUIDefaultWorkflows,
         },
+=======
+>>>>>>> upstream/main
     };
     const hasPersistedChannels = Array.isArray(persistedConfig.channels);
     if (!hasPersistedChannels) config.channels = [];
-    const channels = normalizeChannels(config, !hasPersistedChannels).map(enrichBeefApiMediaChannel).map(reconcileChannelModelProfiles);
+    const channels = normalizeChannels(config, !hasPersistedChannels).map(enrichBeefTVMediaChannel).map(reconcileChannelModelProfiles);
     const models = modelOptionsFromChannels(channels);
     const imageModels = filterModelsByCapability(models, "image", channels);
     const videoModels = filterModelsByCapability(models, "video", channels);
@@ -950,11 +986,11 @@ export function normalizeConfigSnapshot(snapshot: ConfigStoreSnapshot | undefine
     };
 }
 
-function beefApiVideoProtocol(model: string, current?: ModelProtocol): ModelProtocol {
-    const contract = beefAPIVideoContract(model)?.protocol as ModelProtocol | undefined;
+function beefTVVideoProtocol(model: string, current?: ModelProtocol): ModelProtocol {
+    const contract = beefTVVideoContract(model)?.protocol as ModelProtocol | undefined;
     if (contract) return contract;
     // A video profile must not keep a protocol that runs a different
-    // capability. BeefAPI often tags video models with a chat/text endpoint;
+    // capability. Official gateways may tag video models with a chat/text endpoint;
     // that stale protocol would make the backend reject the task outright
     // ("接口类型 chat-completion 不支持video生成"). Unknown/custom protocols
     // stay untouched.
@@ -966,30 +1002,30 @@ function protocolAllowsCapability(protocol: ModelProtocol | undefined, capabilit
     return !resolved || resolved === capability;
 }
 
-// Enforce capability ↔ protocol consistency for every channel. BeefAPI media
+// Enforce capability ↔ protocol consistency for every channel. BeefTV media
 // profiles are already repaired from the shared contracts above; for other
 // channels the request protocol is what the user configured, so the
 // capability follows it instead of inventing a different wire protocol.
 function reconcileChannelModelProfiles(channel: ModelChannel): ModelChannel {
     if (!channel.modelProfiles?.length) return channel;
     let changed = false;
-    const modelProfiles = channel.modelProfiles.map((profile) => {
-        const capability = modelProtocolCapability(profile.protocol);
-        if (!capability || capability === profile.capability) return profile;
-        changed = true;
-        return { ...profile, capability };
+    const modelProfiles = channel.modelProfiles.map((raw) => {
+        const profile = (upgradeBuiltinModelProfile(raw, channel) as typeof raw) || raw, capability = modelProtocolCapability(profile.protocol);
+        if (profile !== raw) changed = true;
+        return !capability || capability === profile.capability ? profile : ((changed = true), { ...profile, capability });
     });
     return changed ? { ...channel, modelProfiles } : channel;
 }
 
-function beefApiVideoCapabilityConfig(model: string, protocol: ModelProtocol, current?: ModelCapabilityConfig, sourced = false): ModelCapabilityConfig | undefined {
-    const profile = beefApiSeedanceCapabilityConfig(model, current, sourced);
+function beefTVVideoCapabilityConfig(model: string, protocol: ModelProtocol, current?: ModelCapabilityConfig, sourced = false): ModelCapabilityConfig | undefined {
+    const profile = beefTVSeedanceCapabilityConfig(model, current, sourced);
     if (sourced) return profile;
-    const contract = beefAPIVideoContract(model);
+    const contract = beefTVVideoContract(model);
     const limits = contract?.maxReferences;
     if (!limits) return profile;
     const resolved = profile || defaultModelCapabilityConfig(protocol, model);
     if (!resolved.video) return resolved;
+    const operations = contract.operations || resolved.video.operations;
     return { ...resolved, video: { ...resolved.video,
         resolutions: contract.resolutions || resolved.video.resolutions,
         defaultResolution: contract.resolutions?.includes(resolved.video.defaultResolution) ? resolved.video.defaultResolution : contract.resolutions?.[0] || resolved.video.defaultResolution,
@@ -998,12 +1034,12 @@ function beefApiVideoCapabilityConfig(model: string, protocol: ModelProtocol, cu
         duration: contract.duration ? { ...resolved.video.duration, selection: "range", min: contract.duration.min, max: contract.duration.max, default: contract.duration.default } : resolved.video.duration,
         generateAudio: contract.generateAudio ? { ...resolved.video.generateAudio, supported: true } : resolved.video.generateAudio,
         references: { ...resolved.video.references, maxImages: Math.min(resolved.video.references.maxImages, limits.image ?? Infinity), maxVideos: Math.min(resolved.video.references.maxVideos, limits.video ?? Infinity), maxAudios: Math.min(resolved.video.references.maxAudios, limits.audio ?? Infinity) },
-        operations: contract.operations || resolved.video.operations,
+        operations,
         defaultOperation: contract.operations?.includes(resolved.video.defaultOperation) ? resolved.video.defaultOperation : contract.operations?.[0] || resolved.video.defaultOperation,
     } };
 }
 
-function beefApiSeedanceCapabilityConfig(model: string, current?: ModelCapabilityConfig, sourced = false): ModelCapabilityConfig | undefined {
+function beefTVSeedanceCapabilityConfig(model: string, current?: ModelCapabilityConfig, sourced = false): ModelCapabilityConfig | undefined {
     if (sourced) return current;
     if (!/^seedance-2\.(?:0|5)(?:-|$)/i.test(model)) return current;
     const video = current?.video;
@@ -1016,7 +1052,7 @@ function beefApiSeedanceCapabilityConfig(model: string, current?: ModelCapabilit
         refs.maxVideoDurationSeconds === 0 && refs.maxAudioDurationSeconds === 0;
     const defaults = defaultModelCapabilityConfig("newapi", model);
     if (!current || !video) return defaults;
-    // The built-in BeefAPI Seedance contract supports the audio switch even
+    // The built-in BeefTV Seedance contract supports the audio switch even
     // when an older saved profile advertised no control. Keep its default.
     const generateAudio = { ...video!.generateAudio, supported: true }, draftSupported = Boolean(video!.draft?.supported ?? defaults.video?.draft?.supported);
     const baseRes = Array.isArray(video!.resolutions) ? video!.resolutions : defaults.video?.resolutions ?? [], baseOps = Array.isArray(video!.operations) ? video!.operations : defaults.video?.operations ?? [];
@@ -1028,16 +1064,16 @@ function beefApiSeedanceCapabilityConfig(model: string, current?: ModelCapabilit
     return { ...current, video: { ...video!, generateAudio, ...flags, operations: next.operations, references: { ...refs!, maxImages: next.references.maxImages, maxVideos: next.references.maxVideos, maxAudios: next.references.maxAudios, maxVideoDurationSeconds: next.references.maxVideoDurationSeconds, maxAudioDurationSeconds: next.references.maxAudioDurationSeconds } } };
 }
 
-function enrichBeefApiMediaChannel(channel: ModelChannel): ModelChannel {
-    if (!isBeefAPIEndpoint(channel.baseUrl)) return channel;
+function enrichBeefTVMediaChannel(channel: ModelChannel): ModelChannel {
+    if (!isBeefTVEndpoint(channel.baseUrl)) return channel;
     const models = channel.models;
     const existing = new Map((channel.modelProfiles || []).map((item) => [item.model, item]));
     for (const model of models.filter(isImageModelName)) {
         const current = existing.get(model);
         if (current?.imageCapabilitiesVersion && current.capabilityConfig?.image) continue;
-        // These BeefAPI models use Images, even when an older generic catalog
+        // These BeefTV models use Images, even when an older generic catalog
         // saved a text protocol. Do not rewrite arbitrary custom model routes.
-        const contract = beefAPIImageContract(model);
+        const contract = beefTVImageContract(model);
         const staleTextProtocol = (/^(gpt-image(?:-|$)|dall-e(?:-|$))/i.test(model) || Boolean(contract)) && modelProtocolCapability(current?.protocol) === "text";
         const protocol = contract?.protocol || (staleTextProtocol ? "openai-image" : current?.protocol || "openai-image");
         const capabilityConfig = contract ? defaultModelCapabilityConfig(contract.protocol, model) : current?.capabilityConfig || defaultModelCapabilityConfig(protocol, model);
@@ -1076,19 +1112,19 @@ function enrichBeefApiMediaChannel(channel: ModelChannel): ModelChannel {
         if (current.capability === "image" || current.capability === "video") continue;
         existing.delete(model);
     }
-    for (const model of models.filter((model) => isVideoModelName(model) || Boolean(beefAPIVideoContract(model)))) {
-        if (channel.id === "beefapi" || channel.credentialRef === MANAGED_BEEFAPI_CREDENTIAL_REF) continue;
+    for (const model of models.filter((model) => isVideoModelName(model) || Boolean(beefTVVideoContract(model)))) {
+        if (channel.id === "beeftv" || channel.credentialRef === MANAGED_BEEFTV_CREDENTIAL_REF) continue;
         const current = existing.get(model);
         if (current?.videoCapabilitiesVersion?.trim() && current.capabilityConfig?.video) continue;
         // Repair known routes using the shared contract; preserve catalog and
         // custom protocols for models whose wire contract is not declared here.
-        const protocol = beefApiVideoProtocol(model, current?.protocol);
+        const protocol = beefTVVideoProtocol(model, current?.protocol);
         existing.set(model, {
             ...(current || {}),
             model,
             capability: "video",
             protocol,
-            capabilityConfig: beefApiVideoCapabilityConfig(model, protocol, current?.capabilityConfig, current?.videoCapabilitiesVersion !== undefined),
+            capabilityConfig: beefTVVideoCapabilityConfig(model, protocol, current?.capabilityConfig, current?.videoCapabilitiesVersion !== undefined),
         });
     }
     return { ...channel, models, modelProfiles: Array.from(existing.values()) };
@@ -1097,10 +1133,7 @@ function enrichBeefApiMediaChannel(channel: ModelChannel): ModelChannel {
 function normalizeSelectedModel(value: string, channels: ModelChannel[], options: string[]) {
     const model = normalizeModelOptionValue(value, channels);
     if (model && options.includes(model)) return model;
-    // Keep an explicit paid-tier choice visible when the catalog removes it.
-    // An ordinary/default choice must never select the paid tier implicitly.
-    if (seedancePortraitModel(value)) return value;
-    return options.find((option) => !seedancePortraitModel(option)) || "";
+    return options[0] || "";
 }
 
 export function useEffectiveConfig() {
@@ -1122,6 +1155,7 @@ export function createModelChannel(channel?: Partial<ModelChannel>): ModelChanne
     return {
         id: channel?.id?.trim() || nanoid(),
         name: channel?.name?.trim() || "新渠道",
+        publicAlias: channel?.publicAlias,
         sortOrder: channel?.sortOrder ?? 0,
         baseUrl: providedBaseUrl || (interfaceType ? defaultBaseUrlForChannelInterface(interfaceType) : defaultBaseUrlForApiFormat(apiFormat)),
         referenceAssetOrigin: channel?.referenceAssetOrigin?.trim() || undefined,
@@ -1131,14 +1165,29 @@ export function createModelChannel(channel?: Partial<ModelChannel>): ModelChanne
         apiFormat,
         interfaceType,
         models: uniqueRawModels(channel?.models || []),
+        modelAliases: channel?.modelAliases,
         scope: channel?.scope === "system" ? "system" : "user",
         enabled: channel?.enabled !== false,
         pinned: channel?.pinned === true,
+        legacyIds: Array.isArray(channel?.legacyIds) ? channel.legacyIds.filter((id) => typeof id === "string" && id.trim()) : undefined,
         presetVersion: channel?.presetVersion,
         credentialRef: channel?.credentialRef,
+        ownerPluginId: typeof channel?.ownerPluginId === "string" && channel.ownerPluginId.trim() ? channel.ownerPluginId.trim() : undefined,
+        concurrencyLimit: typeof channel?.concurrencyLimit === "number" ? channel.concurrencyLimit : undefined,
         hasApiKey: channel?.hasApiKey,
         hasSecretKey: channel?.hasSecretKey,
-        modelProfiles: channel?.modelProfiles?.map((item) => ({ ...item, protocol: normalizeModelProtocol(item.protocol) })),
+        modelProfiles: channel?.modelProfiles?.map((item) => {
+            const mediaCapabilities = item.mediaCapabilities !== undefined ? sanitizeMediaCapabilities(item.mediaCapabilities) : undefined;
+            const inputModalities = Array.isArray(item.inputModalities)
+                ? Array.from(new Set(item.inputModalities.map((v) => String(v || "").trim().toLowerCase()).filter(Boolean)))
+                : undefined;
+            return {
+                ...item,
+                protocol: normalizeModelProtocol(item.protocol),
+                ...(inputModalities?.length ? { inputModalities } : {}),
+                ...(item.mediaCapabilities !== undefined ? { mediaCapabilities } : {}),
+            };
+        }),
     };
 }
 
@@ -1156,13 +1205,18 @@ export function decodeChannelModel(value: string) {
     return { channelId: value.slice(0, index), model: value.slice(index + CHANNEL_MODEL_SEPARATOR.length) };
 }
 
+// 「渠道::模型」换成服务现在的 ID：旧 ID 指向的服务删掉后，选择不会落到别的服务上。
+export function canonicalChannelModel(value: string, channels: ModelChannel[]) {
+    const decoded = value ? decodeChannelModel(value) : null;
+    const channel = decoded ? channelLookup(channels).byId.get(decoded.channelId) : undefined;
+    return decoded && channel ? encodeChannelModel(channel.id, decoded.model) : value;
+}
+
 export function modelOptionName(value: string) {
     return decodeChannelModel(value)?.model || value;
 }
 
 export function modelDisplayName(config: AiConfig, value: string) {
-    const portrait = seedancePortraitLabel(value);
-    if (portrait) return portrait;
     const model = modelOptionName(value);
     const channel = resolveModelChannel(config, value);
     const displayName = channelModelProfile(channel, model)?.displayName?.trim();
@@ -1178,7 +1232,7 @@ export function modelIcon(config: AiConfig, value: string) {
 export function modelOptionLabel(config: AiConfig, value: string) {
     const decoded = decodeChannelModel(value);
     if (!decoded) return modelDisplayName(config, value);
-    const channel = config.channels.find((item) => item.id === decoded.channelId);
+    const channel = channelLookup(config.channels).byId.get(decoded.channelId);
     const displayName = modelDisplayName(config, value);
     // 平台前台模型只展示公开名称；供应来源和内部目录适配器不属于创作端信息。
     if (!channel || channel.scope === "system") return displayName;
@@ -1193,6 +1247,7 @@ export function modelOptionsFromChannels(channels: ModelChannel[]) {
                 .filter(Boolean)
                 .filter((model) => !model.replace(/^\/+/, "").startsWith("topaz/upscale/"))
                 .filter((model) => !["topaz-standard-v2", "topaz-wonder-3.5", "topaz-proteus", "topaz-starlight-fast-2"].includes(model))
+                .filter((model) => !isDedicatedMediaToolCapability(channelModelProfile(channel, model)?.mediaCapabilities))
                 .filter((model) => channel.scope !== "system" || hasSystemModelProfile(channel, model))
                 .map((model) => encodeChannelModel(channel.id, model)),
         ),
@@ -1209,26 +1264,22 @@ export function normalizeModelOptionValue(value: unknown, channels: ModelChannel
     if (!normalizeRawModelName(model)) return "";
     const decoded = decodeChannelModel(model);
     if (decoded) {
-        const channel = channels.find((item) => item.id === decoded.channelId);
+        const channel = channelLookup(channels).byId.get(decoded.channelId);
         const resolved = channel?.modelAliases?.[decoded.model] || decoded.model;
-        return channel && seedancePortraitModel(decoded.model) === seedancePortraitModel(resolved) && channel.models.includes(resolved) ? encodeChannelModel(channel.id, resolved) : "";
+        return channel && channel.models.includes(resolved) ? encodeChannelModel(channel.id, resolved) : "";
     }
     const channel = channels.find((item) => item.models.includes(model) || Boolean(item.modelAliases?.[model])) || channels[0];
     const resolved = channel?.modelAliases?.[model] || model;
-    return channel && seedancePortraitModel(model) === seedancePortraitModel(resolved) && channel.models.includes(resolved) ? encodeChannelModel(channel.id, resolved) : "";
+    return channel && channel.models.includes(resolved) ? encodeChannelModel(channel.id, resolved) : "";
 }
 
 export function resolveModelChannel(config: AiConfig, value: string) {
+    const channels = config.channels || [];
     const decoded = decodeChannelModel(value);
     const model = decoded?.model || value;
-    const lookup = channelLookup(config.channels);
+    const lookup = channelLookup(channels);
     const matched = decoded ? lookup.byId.get(decoded.channelId) : lookup.byModel.get(model);
-    return matched || config.channels[0] || createModelChannel({ id: "default", name: "默认渠道", baseUrl: config.baseUrl, apiKey: config.apiKey, apiFormat: config.apiFormat, models: config.models.map(modelOptionName) });
-}
-
-export function logicalModelIDForConfig(config: AiConfig) {
-    const channel = resolveModelChannel(config, config.model);
-    return channel.modelProfiles?.find((item) => item.model === modelOptionName(config.model))?.logicalModelId || "";
+    return matched || channels[0] || createModelChannel({ id: "default", name: "默认渠道", baseUrl: config.baseUrl, apiKey: config.apiKey, apiFormat: config.apiFormat, models: (config.models || []).map(modelOptionName) });
 }
 
 export function channelConnectionSignature(channel: ModelChannel) {
@@ -1258,7 +1309,7 @@ export function resolveModelRequestConfig(config: AiConfig, value: string) {
         apiFormat: interfaceType ? (interfaceType === "gemini-veo" || interfaceType === "gemini-image" || interfaceType === "gemini-generate-content" ? ("gemini" as const) : interfaceType === "claude-api" ? ("claude" as const) : ("openai" as const)) : channel.apiFormat,
         interfaceType,
         channelId: channel.scope === "system" ? channel.id : "",
-        credentialRef: channel.credentialRef || (isBuiltinBeefAPIChannel(channel) ? MANAGED_BEEFAPI_CREDENTIAL_REF : undefined),
+        credentialRef: channel.credentialRef || (isBuiltinBeefTVChannel(channel) ? MANAGED_BEEFTV_CREDENTIAL_REF : undefined),
     };
 }
 

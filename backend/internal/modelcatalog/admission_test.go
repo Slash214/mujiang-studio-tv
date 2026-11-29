@@ -10,48 +10,41 @@ import (
 	"infinite-canvas/backend/internal/model"
 )
 
-func TestTaskInputUsesWorkflowProvider(t *testing.T) {
-	tests := []struct {
-		name  string
-		input map[string]any
-		want  bool
-	}{
-		{name: "runninghub workflow", input: map[string]any{"config": map[string]any{"interfaceType": "runninghub-workflow-video"}}, want: true},
-		{name: "comfyui image", input: map[string]any{"config": map[string]any{"interfaceType": "comfyui-local-image"}}, want: true},
-		{name: "comfyui video", input: map[string]any{"config": map[string]any{"interfaceType": "ComfyUI-Local-Video"}}, want: true},
-		{name: "system channel cannot forge comfyui", input: map[string]any{"config": map[string]any{"interfaceType": "comfyui-local-image", "channelId": "system-1"}}, want: false},
-		{name: "case insensitive", input: map[string]any{"config": map[string]any{"interfaceType": "RunningHub-Workflow-Audio"}}, want: true},
-		{name: "ordinary model", input: map[string]any{"config": map[string]any{"interfaceType": "openai-image", "channelId": "system-1", "model": "image-model"}}, want: false},
-		{name: "system channel cannot forge workflow", input: map[string]any{"config": map[string]any{"interfaceType": "runninghub-workflow-image", "channelId": "system-1"}}, want: false},
-		{name: "missing config", input: map[string]any{}, want: false},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			if got := TaskInputUsesWorkflowProvider(test.input); got != test.want {
-				t.Fatalf("TaskInputUsesWorkflowProvider() = %v, want %v", got, test.want)
-			}
-			if test.want && TaskInputUsesCustomChannel(test.input) {
-				t.Fatal("workflow input must not be classified as a custom channel")
-			}
-		})
-	}
-}
-
-func TestTaskInputUsesCustomChannelManagedBeefAPI(t *testing.T) {
+func TestTaskInputUsesCustomChannelManagedBeefTV(t *testing.T) {
 	withCreds := map[string]any{"config": map[string]any{
 		"credentialRef": managedCredentialRef,
-		"baseUrl":       "https://api.beefapi.example/v1",
+		"baseUrl":       "https://beeftv.app/v1",
 		"apiKey":        "managed-key",
 	}}
 	if !TaskInputUsesCustomChannel(withCreds) {
-		t.Fatal("managed BeefAPI with live credentials must be classified as a custom channel")
+		t.Fatal("managed BeefTV with live credentials must be classified as a custom channel")
 	}
 	channelIDOnly := map[string]any{"config": map[string]any{"channelId": managedChannelID, "model": "x"}}
 	if TaskInputUsesCustomChannel(channelIDOnly) {
-		t.Fatal("beefapi channel id without credentials is not a custom channel")
+		t.Fatal("beeftv channel id without credentials is not a custom channel")
 	}
 	if !TaskInputUsesSystemChannel(channelIDOnly) {
-		t.Fatal("beefapi channel id without credentials still names a system channel")
+		t.Fatal("beeftv channel id without credentials still names a system channel")
+	}
+}
+
+func TestSelectTaskModelAcceptsKeylessCustomChannel(t *testing.T) {
+	input := map[string]any{"mode": "image", "config": map[string]any{
+		"interfaceType": "comfyui",
+		"baseUrl":       "http://127.0.0.1:8188",
+		"apiKey":        "",
+		"model":         "invert.app.json",
+	}}
+	result, err := SelectTaskModel(TaskSelectRequest{Input: input, Type: "canvas_image", Operation: "image"}, TaskSelectLookup{})
+	if err != nil {
+		t.Fatalf("a service that needs no key must be accepted as the user's own service: %v", err)
+	}
+	if result.Input["config"].(map[string]any)["baseUrl"] != "http://127.0.0.1:8188" {
+		t.Fatalf("custom channel input must pass through unchanged: %#v", result.Input)
+	}
+	systemURL := map[string]any{"config": map[string]any{"baseUrl": "/api/ai/system/system-1", "model": "x"}}
+	if TaskInputUsesCustomChannel(systemURL) {
+		t.Fatal("a system channel address is never the user's own service")
 	}
 }
 
@@ -61,7 +54,10 @@ func TestSelectTaskModelRequiresLogicalModelWithoutExplicitChannel(t *testing.T)
 		Type:            "canvas_video",
 		FrontendEnabled: true,
 	}, TaskSelectLookup{})
-	assertModelError(t, err, ErrCodeInvalidModelSelection, "logicalModelId")
+	assertModelError(t, err, ErrCodeInvalidModelSelection, "未选择可用模型")
+	if strings.Contains(err.Error(), "logicalModelId") {
+		t.Fatalf("user-facing model selection error must not leak logicalModelId: %v", err)
+	}
 }
 
 func TestSelectTaskModelAllowsCustomChannelWhenFrontendEnabled(t *testing.T) {
@@ -112,7 +108,7 @@ func TestSelectTaskModelRebuildsAuthoritativeExecutionSpec(t *testing.T) {
 			"quality":          "2k",
 			"variantId":        "client-tier",
 			"providerModelKey": "client-provider-model",
-			"interfaceType":    "runninghub-workflow-image",
+			"interfaceType":    "client-interface",
 			"apiFormat":        "client-format",
 			"baseUrl":          "https://attacker.invalid/v1",
 			"apiKey":           "client-api-key",
@@ -328,14 +324,6 @@ func TestSelectTaskModelUsesRenamedUpstreamKey(t *testing.T) {
 }
 
 func TestHasExecutableVideoConfig(t *testing.T) {
-	local := map[string]any{"interfaceType": "comfyui-local-video", "baseUrl": "http://127.0.0.1:8188", "workflowJson": map[string]any{"1": map[string]any{"class_type": "SaveVideo"}}}
-	if !HasExecutableVideoConfig(map[string]any{"mode": "video", "config": local}) {
-		t.Fatal("local workflow must not require a cloud API key")
-	}
-	delete(local, "workflowJson")
-	if HasExecutableVideoConfig(map[string]any{"mode": "video", "config": local}) {
-		t.Fatal("local workflow requires an API graph")
-	}
 	if HasExecutableVideoConfig(map[string]any{"mode": "image", "config": map[string]any{"model": "x", "channelId": "c"}}) {
 		t.Fatal("image mode is not an executable video config")
 	}
@@ -343,14 +331,12 @@ func TestHasExecutableVideoConfig(t *testing.T) {
 		t.Fatal("system channel video config must be executable")
 	}
 	if !HasExecutableVideoConfig(map[string]any{"mode": "video", "config": map[string]any{
-		"interfaceType": "runninghub-workflow-video", "workflowId": "wf", "baseUrl": "https://rh.example", "apiKey": "k",
+		"model": "x", "baseUrl": "https://upstream.example", "apiKey": "k",
 	}}) {
-		t.Fatal("workflow video config with credentials must be executable")
+		t.Fatal("custom channel video config with credentials must be executable")
 	}
-	if HasExecutableVideoConfig(map[string]any{"mode": "video", "config": map[string]any{
-		"interfaceType": "runninghub-workflow-video", "workflowId": "wf",
-	}}) {
-		t.Fatal("workflow video config without credentials must not be executable")
+	if HasExecutableVideoConfig(map[string]any{"mode": "video", "config": map[string]any{"model": "x"}}) {
+		t.Fatal("custom channel video config without credentials must not be executable")
 	}
 }
 

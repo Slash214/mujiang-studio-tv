@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { chromium } from "playwright";
 import { existsSync } from "node:fs";
+import { readAppGlobalsSource } from "./helpers/app-styles";
 
-test("视口裁剪持续更新，倍率重排分段提交且手势结束保持准确几何", async () => {
+test("视口裁剪持续更新，倍率仅在手势结束提交且保持准确几何", async () => {
     const build = await Bun.build({
         entrypoints: [import.meta.dir + "/fixtures/canvas-viewport-controller-harness.tsx"], target: "browser",
         define: { "process.env.NODE_ENV": '"production"', "import.meta.env": '{"DEV":false,"PROD":true,"MODE":"production"}' },
@@ -10,7 +11,7 @@ test("视口裁剪持续更新，倍率重排分段提交且手势结束保持�
     });
     if (!build.success) throw new Error(build.logs.join("\n"));
     const script = await build.outputs[0].text();
-    const properties = (await Bun.file(import.meta.dir + "/../src/styles/globals.css").text()).match(/@property --canvas-(?:live-|committed-)[\s\S]*?\n}/g)?.join("\n") || "";
+    const properties = readAppGlobalsSource().match(/@property --canvas-(?:live-|committed-)[\s\S]*?\n}/g)?.join("\n") || "";
     const server = Bun.serve({ port: 0, fetch: (request) => new URL(request.url).pathname === "/harness.js"
         ? new Response(script, { headers: { "Content-Type": "text/javascript" } })
         : new Response(`<style>${properties} html,body,#root{margin:0;width:800px;height:600px}[data-canvas-viewport]{position:relative;width:100%;height:100%;overflow:hidden}.canvas-world-layer,.canvas-world-raster-layer{position:absolute;transform-origin:0 0}.canvas-world-raster-layer{transform:scale(var(--canvas-committed-scale))}</style><div id=root></div><script type="module" src="/harness.js"></script>`, { headers: { "Content-Type": "text/html" } }) });
@@ -60,8 +61,10 @@ test("视口裁剪持续更新，倍率重排分段提交且手势结束保持�
         expect(result.midZoom.live.k).toBeGreaterThan(1.25);
         expect(result.midZoom.viewport.k).toBe(1);
         expect(result.midZoom.nodeRenders).toBe(result.initial.nodeRenders);
-        expect(result.rebase.viewport.k).toBeGreaterThan(1.6);
-        // 中途提交倍率后仍处于手势中，裁剪窗口继续跟随实时视口。
+        expect(result.rebase.live.k).toBeGreaterThan(1.6);
+        expect(result.rebase.viewport.k).toBe(1);
+        expect(result.rebase.nodeRenders).toBe(result.initial.nodeRenders);
+        // 大幅放大也不提交 DOM 倍率；裁剪与最终提交继续正常工作。
         expect(result.rebase.virtualizationViewport).not.toBeNull();
         expect(result.ended.virtualizationViewport).toBeNull();
         expect(result.ended.viewport).toEqual(result.ended.live);
@@ -72,6 +75,7 @@ test("视口裁剪持续更新，倍率重排分段提交且手势结束保持�
         expect(result.after.x).toBeCloseTo(result.before.x, 2);
         expect(result.after.y).toBeCloseTo(result.before.y, 2);
         expect(result.after.width).toBeCloseTo(result.before.width, 2);
+        expect(result.ended.actionContextCount).toBe(1);
         // 恢复保存的视口后持续平移：新页面里裁剪基准还是初始化时的 100%，加载画布把视口直接恢复成 200%。
         // 向左平移时，视野在旧的 100% 窗口里，但已挂载的只有 200% 那一小块；必须照常刷新，不能等手势结束。
         await page.reload();
@@ -89,9 +93,10 @@ test("视口裁剪持续更新，倍率重排分段提交且手势结束保持�
                 await wait(70);
                 refreshes.push(w.viewportProbe().virtualizationViewport?.x ?? Number.NaN);
             }
-            return { refreshes, live: w.viewportProbe().live };
+            return { refreshes, live: w.viewportProbe().live, actionContextCount: w.viewportProbe().actionContextCount };
         });
         expect(restored.live).toEqual({ x: -600, y: 0, k: 2 });
+        expect(restored.actionContextCount).toBe(1);
         expect(restored.refreshes.some(Number.isFinite)).toBe(true);
         expect(restored.refreshes.at(-1)).toBeLessThanOrEqual(-400);
         const scoped = await page.evaluate(() => (window as any).scopedScaleProbe());

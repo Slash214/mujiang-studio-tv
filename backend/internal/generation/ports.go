@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"infinite-canvas/backend/internal/beefapi"
+	"infinite-canvas/backend/internal/beeftv"
 	"infinite-canvas/backend/internal/outbound"
 )
 
@@ -60,6 +60,14 @@ type ResourceMetadataPort interface {
 	EnsureMetadata(ctx context.Context, userID, resourceID string) (ResourceInfo, error)
 }
 
+// GeneratedVideoFileStore is optionally implemented by ResourcePort adapters to
+// persist a finalized local video file directly into workspace resources via
+// streaming file IO, keeping 1-2 GiB legacy/recovery tool outputs out of RAM
+// and ResultJSON base64 data URLs.
+type GeneratedVideoFileStore interface {
+	PersistGeneratedVideoFile(userID, identity, mimeType, filePath string, width, height int, durationMs int64) (ResourceInfo, error)
+}
+
 type LimitsPort interface {
 	GeneratedFileBytes(ctx context.Context) (int64, error)
 	ResourceUploadBytes(ctx context.Context) (int64, error)
@@ -102,12 +110,6 @@ type ImageSubmissionPort interface {
 	Intercept(req *http.Request) (handled bool, data []byte, mimeType string, err error)
 }
 
-// WorkflowPort is the typed seam for RunningHub / cloud workflow execution.
-// The workflow slice owns the implementation; this package only dispatches.
-type WorkflowPort interface {
-	Execute(ctx context.Context, input Input) (map[string]interface{}, error)
-}
-
 // PromptPort compiles user prompt templates and checks their structured result.
 // Video tasks never call Compile: the node prompt is the final prompt.
 type PromptPort interface {
@@ -120,7 +122,6 @@ type PromptPort interface {
 type ConfigPort interface {
 	Resolve(config Config) (Config, error)
 	ApplyCapabilities(ctx context.Context, input *Input) error
-	RequireWorkflow(interfaceType string) error
 	SyncArkPrivateAssets(ctx context.Context, userID string, input *Input) error
 }
 
@@ -139,7 +140,7 @@ type MediaProbePort interface {
 // Endpoints holds per-execution test/control-plane URL overrides.
 // Production leaves this empty and derives hosts from config/region.
 type Endpoints struct {
-	BeefAPIVideoBaseURL       string
+	BeefTVVideoBaseURL        string
 	ArkPrivateAssetAPIBaseURL string
 }
 
@@ -184,8 +185,7 @@ type Runtime struct {
 	DownloadCache     VideoDownloadCachePort
 	ReferenceProgress ReferenceProgressPort
 	Images            ImageSubmissionPort
-	ManagedMedia      beefapi.MediaStatePort
-	Workflow          WorkflowPort
+	ManagedMedia      beeftv.MediaStatePort
 	Prompt            PromptPort
 	Config            ConfigPort
 	Style             StylePort

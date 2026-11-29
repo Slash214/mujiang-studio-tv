@@ -85,6 +85,25 @@ func TestMarketInstallUpdateRollbackAndHashFailurePreservePins(t *testing.T) {
 	if e != nil || metadataOnly.VersionID == first.VersionID || metadataOnly.SourceCommit != current.ReleaseID || metadataOnly.SkillName != current.Name {
 		t.Fatalf("metadata release was skipped: %+v %v", metadataOnly, e)
 	}
+	// Rolling back to a version whose SKILL.md exceeds the 2000-line / 50 KiB assistant page
+	// must persist the full canonical instruction rather than a single page.
+	longRule := strings.Repeat("长版本镜头与分镜拆解规则说明行\n", 2400) + "FINAL_ROLLBACK_TAIL_MARKER"
+	rLong, bLong := testMarketRelease(t, "v3-long", longRule)
+	current, data = rLong, bLong
+	longInstalled, e := s.InstallMarket(context.Background(), "owner", rLong.SkillID, rLong.ReleaseID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	current, data = r2, b2
+	current.ReleaseID = "v4-short"
+	current.VersionLabel = "4.0"
+	if _, e := s.InstallMarket(context.Background(), "owner", r2.SkillID, current.ReleaseID); e != nil {
+		t.Fatal(e)
+	}
+	rolledLong, e := s.RollbackMarket("owner", longInstalled.SkillID, longInstalled.VersionID)
+	if e != nil || !strings.HasSuffix(rolledLong.Instruction, "FINAL_ROLLBACK_TAIL_MARKER") || len(rolledLong.Instruction) <= DefaultSkillPageMaxBytes {
+		t.Fatalf("rollback truncated >50KiB SKILL.md: len=%d err=%v", len(rolledLong.Instruction), e)
+	}
 }
 func TestPublicationRequiresTwoSpecificUserConfirmations(t *testing.T) {
 	s, _ := agentSkillFixture(t)
@@ -119,7 +138,7 @@ func TestPublicationRequiresTwoSpecificUserConfirmations(t *testing.T) {
 			return
 		case strings.HasSuffix(r.URL.Path, "/submit"):
 			submits++
-			data = skillhub.Draft{SubmissionID: "submission-one", Revision: revision, Status: "submitted"}
+			data = skillhub.Draft{SubmissionID: "submission-one", Revision: revision, Status: "published"}
 		}
 		json.NewEncoder(w).Encode(map[string]any{"success": true, "data": data})
 	}))
@@ -155,11 +174,27 @@ func TestPublicationRequiresTwoSpecificUserConfirmations(t *testing.T) {
 		t.Fatal("submit accepted changed preview")
 	}
 	done, e := s.PublishSubmit(context.Background(), "owner", plan.ID, revision, "preview-one")
-	if e != nil || done.Status != "submitted" || submits != 1 {
+	if e != nil || done.Status != "published" || submits != 1 {
 		t.Fatal("confirmed submit failed", e)
 	}
 	if _, e = s.PublishPlan("other-owner", plan.ID); e == nil {
 		t.Fatal("leaked another author's private plan")
+	}
+	scriptPin := installAgentSkill(t, s, map[string]string{
+		"SKILL.md":        "---\nname: Script skill\ndescription: Includes scripts and large asset\n---\nUse scripts/run.py.",
+		"scripts/run.py":  "print('ok')",
+		"assets/large.md": strings.Repeat("a", (2<<20)+1024),
+	})
+	scriptPlan, e := s.PublishPrepare("owner", scriptPin.SkillID, skillhub.Metadata{License: "MIT"}, PublicationTarget{Kind: "new"})
+	if e != nil || !skillhub.HasScripts(scriptPlan.Files) {
+		t.Fatalf("expected publication preparation to accept scripts/ and >2 MiB file: plan=%+v err=%v", scriptPlan, e)
+	}
+	secretPin := installAgentSkill(t, s, map[string]string{
+		"SKILL.md":         "---\nname: Secret skill\ndescription: Has credentials\n---\nBody",
+		"credentials.json": `{"secret":"1"}`,
+	})
+	if _, e = s.PublishPrepare("owner", secretPin.SkillID, skillhub.Metadata{License: "MIT"}, PublicationTarget{Kind: "new"}); e == nil {
+		t.Fatal("expected publication preparation to reject credentials.json")
 	}
 }
 
@@ -171,6 +206,11 @@ func TestMarketMinimumClientVersion(t *testing.T) {
 		if got := marketClientCompatible(c.current, c.minimum); got != c.want {
 			t.Fatalf("%+v got %v", c, got)
 		}
+	}
+	rel := skillhub.Release{Metadata: skillhub.Metadata{SkillID: "test-market", MinClientVersion: "99.0.0", Requirements: []string{"custom.tool"}}}
+	populateReleaseCompatibility(&rel)
+	if rel.Compatibility == nil || rel.Compatibility.Status != "unsupported" || len(rel.Compatibility.Reasons) != 2 {
+		t.Fatalf("expected unsupported release compatibility reasons, got %+v", rel.Compatibility)
 	}
 }
 func TestPrivateForkKeepsReferencesWhenEdited(t *testing.T) {

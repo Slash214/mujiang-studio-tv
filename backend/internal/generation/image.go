@@ -8,11 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"mime/multipart"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 
+	"infinite-canvas/backend/internal/channelurl"
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/modelcatalog"
 	"infinite-canvas/backend/internal/providerpreset"
@@ -29,7 +29,7 @@ func RunImageTask(ctx context.Context, input Input) (map[string]interface{}, err
 	// those records readable while moving their execution to the installed plugin.
 	if (input.Config.InterfaceType == "" || input.Config.InterfaceType == string(model.ChannelInterfaceOpenAIImage) || input.Config.InterfaceType == string(model.ChannelInterfaceVolcengineArkImage)) && providerpreset.SeedreamFamily(input.Config.Model) != "" {
 		input.Config.InterfaceType = string(model.ChannelInterfaceVolcengineArkImage)
-		if baseAPIPathPrefix(input.Config.BaseURL) == "" {
+		if !channelurl.IsRawBase(input.Config.BaseURL) && channelurl.BasePrefix(input.Config.BaseURL) == "" {
 			parsed, _ := url.Parse(input.Config.BaseURL)
 			if parsed != nil && parsed.Hostname() != "ark.ap-southeast.bytepluses.com" && parsed.Hostname() != "ark.cn-beijing.volces.com" {
 				input.Config.BaseURL = strings.TrimRight(input.Config.BaseURL, "/") + "/v1"
@@ -39,7 +39,11 @@ func RunImageTask(ctx context.Context, input Input) (map[string]interface{}, err
 	if input.Config.InterfaceType != "" && input.Config.InterfaceType != string(model.ChannelInterfaceOpenAIImage) && input.Config.InterfaceType != string(model.ChannelInterfaceGrokImage) {
 		ctx = EnsureOfficialProtocolAdapter(ctx, input.Config.InterfaceType)
 		if _, ok := DeclarativeProtocolAdapterForContext(ctx, input.Config.InterfaceType); !ok {
-			return nil, RequestPreparationError{Cause: fmt.Errorf("图片协议插件未安装或已停用：%s", input.Config.InterfaceType)}
+			return nil, RequestPreparationError{Cause: PreparationUserError{
+				Category: CategoryInvalidParams,
+				Reason:   fmt.Sprintf("当前图片协议插件未安装或已停用（%s）", input.Config.InterfaceType),
+				Action:   "请在设置中启用对应协议插件或切换模型后重试",
+			}}
 		}
 		return RunDeclarativeProtocolTask(ctx, input)
 	}
@@ -162,36 +166,6 @@ func RunImageTask(ctx context.Context, input Input) (map[string]interface{}, err
 		result["usage"] = payload.Usage
 	}
 	return result, nil
-}
-
-func MaterializeImageDataURLs(ctx context.Context, config Config, payload ImageResponse) ([]map[string]string, error) {
-	images, err := ImageDataURLs(payload)
-	if err != nil {
-		return nil, err
-	}
-	for _, image := range images {
-		value := strings.TrimSpace(image["dataUrl"])
-		if strings.HasPrefix(value, "data:image/") {
-			continue
-		}
-		if !IsPublicMediaURL(value) {
-			return nil, errors.New("图片接口没有返回可下载的图片")
-		}
-		// URL results must become bytes before task persistence. Keep provider
-		// authentication on same-origin content routes, never on external CDNs.
-		data, mimeType, err := GetProviderExternalBinary(WithRequestKind(ctx, "download"), config, value)
-		if err != nil {
-			return nil, fmt.Errorf("图片结果下载失败：%w", err)
-		}
-		detected := strings.ToLower(strings.TrimSpace(strings.Split(http.DetectContentType(data), ";")[0]))
-		mimeType = strings.ToLower(NormalizedMediaMIMEType(mimeType, data))
-		if len(data) == 0 || strings.Contains(detected, "json") || strings.HasPrefix(detected, "text/") || !strings.HasPrefix(mimeType, "image/") {
-			return nil, fmt.Errorf("图片结果无效：%s", defaultString(detected, mimeType))
-		}
-		image["dataUrl"] = DataURL(mimeType, data)
-		image["mimeType"] = mimeType
-	}
-	return images, nil
 }
 
 func ImageDataURLs(payload ImageResponse) ([]map[string]string, error) {

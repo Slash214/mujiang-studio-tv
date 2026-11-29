@@ -19,3 +19,17 @@ func (task Task) IsUpscale() bool {
 	}
 	return json.Unmarshal([]byte(task.InputJSON), &input) == nil && len(input.Upscale) > 0 && input.Upscale[0] == '{'
 }
+
+func (task Task) IsSubtitleErase() bool {
+	switch task.Operation {
+	case "media.video.subtitle_erase", "media.video.watermark_erase", "media.video.privacy_protect":
+		return true
+	}
+	if !strings.Contains(task.InputJSON, `"subtitleErase"`) {
+		return false
+	}
+	var input struct {
+		SubtitleErase json.RawMessage `json:"subtitleErase"`
+	}
+	return json.Unmarshal([]byte(task.InputJSON), &input) == nil && len(input.SubtitleErase) > 0 && input.SubtitleErase[0] == '{'
+}

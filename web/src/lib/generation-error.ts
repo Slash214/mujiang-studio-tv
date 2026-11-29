@@ -1,4 +1,4 @@
-import { isLocalRuntimeMode } from "@/lib/runtime-mode";
+import { LocalImageUnavailableError } from "@/lib/local-image-unavailable";
 import {
     allowlistedString,
     CATEGORY_COPY,
@@ -10,12 +10,14 @@ import {
     CONTENT_MODERATION_MESSAGE,
     debugIdLine,
     DEFAULT_GENERATION_ERROR_MESSAGE,
+    EMBEDDED_REQUEST_ID,
     emptyFields,
     explanationCopy,
     extractExplicitHttpStatus,
     extractProviderFields,
     GENERATION_ERROR_CATEGORIES,
     HTML_BODY,
+    isActionableParameterCopy,
     isCancelledText,
     isCanvasSaveConflictText,
     isDownloadText,
@@ -33,12 +35,15 @@ import {
     referenceAudioCopy,
     referenceDurationCopy,
     referenceMediaConstraintCopy,
+    resourceStorageFailureMessage,
     retryableCategory,
     sanitizeDebugId,
     sanitizeProviderCode,
     sanitizeProviderText,
     stringifyAllowlisted,
     trustProviderMessageStatus,
+    UNSENT_PREPARATION_MARKER,
+    userFacingChineseCopy,
     type CategoryCopy,
     type Classified,
     type ExtractedFields,
@@ -114,6 +119,7 @@ export type GenerationFailureDiagnostics = {
 };
 
 const normalizedFailures = new WeakMap<Error, GenerationFailureExplanation>();
+const UNSAFE_SLASH_PATH_PATTERN = /(?:^|[^A-Za-z0-9._-])\/+(?!v\d+\/)[A-Za-z0-9._-]+\/[A-Za-z0-9._/-]+/;
 
 export function preserveGenerationFailure(error: Error, explanation: GenerationFailureExplanation) {
     normalizedFailures.set(error, explanation);
@@ -131,14 +137,14 @@ export function explainGenerationError(error: unknown, context: GenerationFailur
     const message = joinSentences(copy.reason, copy.action, debugIdLine(classified.taskId || context.taskId, classified.requestId || context.providerRequestId));
     const moderation = isModerationCategory(classified.category);
     const uncertain = classified.uncertain || classified.category === "submission_uncertain" || classified.category === "download_failed" || (classified.category === "timeout" && classified.status === 524);
-    const preparation = confirmedReferencePreparation(classified);
-    const blockAutomaticRetry = uncertain || moderation || preparation || Object.hasOwn(REFERENCE_PREPARATION_COPY, classified.providerCode || "") || !["throttled", "concurrency", "provider_unavailable", "cancelled", "request_not_sent"].includes(classified.category);
+    const preparation = !uncertain && classified.category === "reference_upload_failed";
+    const blockAutomaticRetry = uncertain || moderation || preparation || !["throttled", "concurrency", "provider_unavailable", "cancelled", "request_not_sent"].includes(classified.category);
     const rawSummary = providerPayloadMessage(error instanceof Error ? error.message : error);
     const sanitizedSummary = sanitizeProviderText(rawSummary);
     return {
         category: classified.category,
         httpStatus: classified.status,
-        summary: ["local_storage", "local_disk_full"].includes(classified.category) || Boolean(resourceStorageFailureMessage(rawSummary)) ? copy.reason : sanitizedSummary.includes("[已隐藏]") || sanitizedSummary.includes("[路径已隐藏]") || /[{}]/.test(sanitizedSummary) || /(?<![A-Za-z0-9._-])\/+(?!v\d+\/)[A-Za-z0-9._-]+\/[A-Za-z0-9._/-]+/.test(sanitizedSummary) ? "" : sanitizedSummary,
+        summary: ["local_storage", "local_disk_full", "reference_upload_failed"].includes(classified.category) || Boolean(resourceStorageFailureMessage(rawSummary)) ? copy.reason : sanitizedSummary.includes("[已隐藏]") || sanitizedSummary.includes("[路径已隐藏]") || /[{}]/.test(sanitizedSummary) || UNSAFE_SLASH_PATH_PATTERN.test(sanitizedSummary) ? "" : sanitizedSummary,
         reason: copy.reason,
         action: copy.action,
         message: message || DEFAULT_GENERATION_ERROR_MESSAGE,
@@ -155,6 +161,7 @@ export function explainGenerationError(error: unknown, context: GenerationFailur
 }
 
 export function generationErrorMessage(error: unknown) {
+    if (error instanceof LocalImageUnavailableError) return error.message;
     return explainGenerationError(error).message;
 }
 
@@ -167,26 +174,22 @@ export function generationErrorCode(error: unknown) {
     return explained.category === "unknown" ? undefined : explained.errorCode;
 }
 
+export const INPUT_REJECTED_ERROR_CATEGORIES: ReadonlySet<GenerationErrorCategory> = new Set([
+    "moderation_input", "moderation_reference", "moderation_output",
+    "invalid_params", "context_too_long", "input_inaccessible", "input_too_large",
+]);
+
 export function generationFailureMetadata(error: unknown, prompt: string, references: Array<string | { id?: string; storageKey?: string; url?: string }> = []): GenerationFailureMetadata {
     const explained = explainGenerationError(error);
-    const inputFingerprint = generationInputFingerprint(prompt, references);
-    if (!explained.moderation) {
-        return {
-            errorDetails: explained.message,
-            generationErrorSummary: explained.summary,
-            generationErrorCode: explained.category === "unknown" ? undefined : explained.errorCode,
-            generationProviderCode: explained.providerCode,
-            taskFailureDiagnostics: undefined,
-        };
-    }
+    const taskFailureDiagnostics = error && typeof error === "object" && "failureDiagnostics" in error && error.failureDiagnostics && typeof error.failureDiagnostics === "object" ? (error.failureDiagnostics as GenerationFailureDiagnostics) : undefined;
+    const trackInput = explained.moderation || INPUT_REJECTED_ERROR_CATEGORIES.has(explained.category);
     return {
         errorDetails: explained.message,
-        generationErrorSummary: undefined,
-        generationErrorCode: explained.errorCode,
+        generationErrorSummary: explained.moderation ? undefined : explained.summary,
+        generationErrorCode: explained.moderation || explained.category !== "unknown" ? explained.errorCode : undefined,
         generationProviderCode: explained.providerCode,
-        taskFailureDiagnostics: undefined,
-        failedPromptFingerprint: generationPromptFingerprint(prompt),
-        failedInputFingerprint: inputFingerprint,
+        taskFailureDiagnostics,
+        ...(trackInput ? { failedPromptFingerprint: generationPromptFingerprint(prompt), failedInputFingerprint: generationInputFingerprint(prompt, references) } : {}),
     };
 }
 
@@ -247,8 +250,7 @@ export function generationInputFingerprint(prompt: string, references: Array<str
             return item.id || "";
         })
         .map((item) => item.trim())
-        .filter(Boolean)
-        .sort();
+        .filter(Boolean);
     return generationPromptFingerprint(`${prompt.trim()}\n${referenceKeys.join("\n")}`);
 }
 
@@ -256,6 +258,7 @@ const LOCAL_ONLY_FAILURE_CATEGORIES: ReadonlySet<GenerationErrorCategory> = new 
     "local_storage",
     "local_disk_full",
     "local_credential",
+    "reference_upload_failed",
     "canvas_conflict",
     "result_apply_failed",
     "result_target_unavailable",
@@ -272,7 +275,7 @@ function normalizeComparableText(value: string) {
 function cleanUpstreamCandidate(raw: string | undefined, explanation: GenerationFailureExplanation): string {
     if (!raw || resourceStorageFailureMessage(raw) || /<\/?[a-z!][^>]*>/i.test(raw)) return "";
     const sanitized = sanitizeProviderText(providerPayloadMessage(raw));
-    if (sanitized.includes("[已隐藏]") || sanitized.includes("[路径已隐藏]") || /[{}]/.test(sanitized) || /(?<![A-Za-z0-9._-])\/+(?!v\d+\/)[A-Za-z0-9._-]+\/[A-Za-z0-9._/-]+/.test(sanitized)) return "";
+    if (sanitized.includes("[已隐藏]") || sanitized.includes("[路径已隐藏]") || /[{}]/.test(sanitized) || UNSAFE_SLASH_PATH_PATTERN.test(sanitized)) return "";
     const cleaned = sanitized
         .replace(/\{\s*\[已隐藏\]/g, "")
         .replace(/\[已隐藏\]/g, "")
@@ -293,7 +296,7 @@ function cleanUpstreamCandidate(raw: string | undefined, explanation: Generation
     const combined = normalizeComparableText(`${explanation.reason}${explanation.action}`);
     if (normalized === reason || normalized === action || normalized === combined) return "";
     if (reason && normalized.startsWith(reason) && (!action || normalized.includes(action))) return "";
-    for (const copy of [LOCAL_TASK_ADMISSION_FAILURE, ...Object.values(CATEGORY_COPY), ...Object.values(REFERENCE_PREPARATION_COPY)]) {
+    for (const copy of [LOCAL_TASK_ADMISSION_FAILURE, ...Object.values(CATEGORY_COPY)]) {
         if (normalized === normalizeComparableText(copy.reason) || normalized === normalizeComparableText(`${copy.reason}${copy.action}`)) return "";
     }
     return cleaned;
@@ -314,7 +317,6 @@ export function formatUpstreamFailureDetail(explanation: GenerationFailureExplan
         rawCode &&
             !/^\d+$/.test(rawCode) &&
             !BACKEND_FAILURE_CATEGORIES.has(rawCode.toLowerCase()) &&
-            !Object.hasOwn(REFERENCE_PREPARATION_COPY, rawCode) &&
             !isGenericProviderCode(rawCode) &&
             !detail.toLowerCase().includes(rawCode.toLowerCase()),
     );
@@ -334,7 +336,7 @@ export function formatGenerationDiagnostics(explanation: GenerationFailureExplan
         explanation.action ? `下一步：${sanitizeProviderText(explanation.action)}` : "",
         `类别：${explanation.category}`,
         explanation.category === "local_credential" ? `失败阶段：读取本地算力凭据${explanation.summary?.includes("尚未提交生成") ? "（尚未提交生成）" : ""}` : "",
-        `错误来源：${explanation.category === "local_credential" ? "本地算力连接" : explanation.category === "local_disk_full" ? "本地磁盘写入" : explanation.category === "local_storage" ? "本地任务存储" : ({ local_validation: "本地参数校验", local_network: "本地网络", upstream_http: "上游 HTTP 响应", upstream_response: "上游业务响应", local_result: "本地结果处理", local_response: "本地响应大小限制", reference_upload: "参考素材上传", client_result: "画布应用结果", unknown: "未记录" } as Record<string, string>)[evidence?.source || "unknown"] || "未记录"}`,
+        `错误来源：${explanation.category === "local_credential" ? "本地算力连接" : explanation.category === "local_disk_full" ? "本地磁盘写入" : explanation.category === "local_storage" ? "本地任务存储" : explanation.category === "reference_upload_failed" && (!evidence?.source || evidence.source === "unknown") ? "参考素材上传" : ({ local_validation: "本地参数校验", local_network: "本地网络", upstream_http: "上游 HTTP 响应", upstream_response: "上游业务响应", local_result: "本地结果处理", local_response: "本地响应大小限制", reference_upload: "参考素材上传", client_result: "画布应用结果", unknown: "未记录" } as Record<string, string>)[evidence?.source || "unknown"] || "未记录"}`,
         `错误摘要：${sanitizeProviderText(evidence?.summary || context.errorSummary || explanation.summary || "") || "未记录"}`,
         evidence && ["upstream_http", "upstream_response", "reference_upload"].includes(evidence.source) && sanitizeProviderCode(evidence.providerCode || "") ? `${evidence.source === "reference_upload" ? "存储返回代码" : "上游代码"}：${sanitizeProviderCode(evidence.providerCode || "")}` : "",
         evidence?.httpStatus && Number.isInteger(evidence.httpStatus) && evidence.httpStatus >= 100 && evidence.httpStatus <= 599 ? `HTTP 状态：${evidence.httpStatus}` : "",
@@ -382,7 +384,7 @@ function formatExecutionEvidence(evidence?: GenerationFailureDiagnostics): strin
 }
 
 function diagnosticToken(value?: string): string {
-    return value && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(value) && !value.includes("://") && !/(?:bearer|api[_-]?key|secret|token|sk-|^[a-z]:[\\/]|\/(?:Users|home|private|tmp|var|Volumes|mnt|media|run|root|opt|srv|etc)\/)/i.test(value) ? value : "未记录";
+    return value && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(value) && !value.includes("://") && !/(?:bearer|api[_-]?key|secret|token|sk-|^[a-z]:[\\/]|\/+(?:Users|home|private|tmp|var|Volumes|mnt|media|run|root|opt|srv|etc|data|app|workspace|usr|proc|sys|dev|lib|bin|sbin)\/)/i.test(value) ? value : "未记录";
 }
 
 export function isGenerationErrorCode(code: string) {
@@ -398,9 +400,27 @@ function classifyUnknown(error: unknown, context: GenerationFailureContext): Cla
     if (!error) return { category: "unknown", retryable: false };
     if (typeof error === "object" && error) {
         const record = error as Record<string, unknown>;
+        // The custom relay backend classifies upstream bodies itself; use that
+        // category instead of re-reading provider text with local rules.
+        if (record.name === "ChannelResponseError" && typeof record.category === "string") {
+            const category = record.category.trim();
+            if ((GENERATION_ERROR_CATEGORIES as readonly string[]).includes(category)) {
+                return { category: category as GenerationErrorCategory, status: numericStatus(record.status), fromCode: true, retryable: retryableCategory(category as GenerationErrorCategory) };
+            }
+        }
         if (record.reason === "local_credential_failed") return { category: "local_credential", status: numericStatus(record.status), fromCode: true, retryable: false };
         if (record.reason === "local_disk_full") return { category: "local_disk_full", status: numericStatus(record.status), fromCode: true, retryable: false };
         if (record.reason === "local_storage_failed") return { category: "local_storage", ...LOCAL_TASK_ADMISSION_FAILURE, fromCode: true, retryable: false };
+        if (record.reason === "local_resource_write_failed") {
+            return { category: "input_inaccessible", reason: "本地参考素材保存失败，请检查本地资源目录后重试", action: "", status: numericStatus(record.status), fromCode: true, retryable: false };
+        }
+        if (record.reason === "reference_upload_forbidden") {
+            const st = numericStatus(record.status) || 403;
+            return { category: "input_inaccessible", reason: `参考素材上传被拒绝（HTTP ${st}），请检查对象存储密钥和存储桶权限后重试`, action: "", status: st, fromCode: true, retryable: false };
+        }
+        if (record.reason === "reference_public_read_failed") {
+            return { category: "input_inaccessible", reason: "参考素材已上传，但公网地址无法读取，请检查对象存储公开读取权限后重试", action: "", status: numericStatus(record.status), fromCode: true, retryable: false };
+        }
         if (record.name === "ApiError" && record.reason === "quota_exceeded") {
             return { category: "quota_limit", reason: sanitizeProviderText(String(record.message || "工作区用量已达到上限")), action: "请清理不需要的任务记录或素材后重试", fromCode: true, retryable: false };
         }
@@ -451,11 +471,12 @@ const BACKEND_UNCERTAIN_CATEGORIES: ReadonlySet<string> = new Set(["submission_u
 function backendTaskFailure(record: Record<string, unknown>): Classified | undefined {
     const category = record.code;
     if (typeof category !== "string" || !BACKEND_FAILURE_CATEGORIES.has(category) || typeof record.message !== "string") return undefined;
+    if (record.status !== undefined || record.statusCode !== undefined || record.response !== undefined || record.data !== undefined || record.body !== undefined) {
+        return undefined;
+    }
     const text = record.message.trim();
     if (!text) return undefined;
     // 回传给后端的排查编号会被 explainGenerationError 重新拼上，这里先拆下来。
-    const preparation = category === "provider_unavailable" ? persistedReferencePreparation(text) : undefined;
-    if (preparation) return preparation;
     const debugMatch = text.match(/。排查编号：([^。]+)。?$/);
     const debug = debugMatch?.[1] || "";
     const [reason = "", ...action] = (debugMatch ? text.slice(0, debugMatch.index) : text).split("。").map((part) => part.trim()).filter(Boolean);
@@ -473,11 +494,17 @@ function backendTaskFailure(record: Record<string, unknown>): Classified | undef
 
 function classifyHttp(status: number | undefined, body: unknown): Classified {
     const text = typeof body === "string" ? body : providerPayloadMessage(body) || (body && typeof body === "object" ? JSON.stringify(body) : "");
-    if (persistedReferencePreparation(text)) return { category: "submission_uncertain", status, uncertain: true, retryable: false };
+    if (text.includes(UNSENT_PREPARATION_MARKER)) return { category: "submission_uncertain", status, uncertain: true, retryable: false };
     let classified = classifyText(text || (body && typeof body === "object" ? stringifyAllowlisted(body) : ""));
     if (body && typeof body === "object") {
         const fromObject = classifyText(stringifyAllowlisted(body));
-        if (fromObject.fromCode || (fromObject.category !== "unknown" && classified.category === "unknown")) classified = fromObject;
+        if (fromObject.fromCode || fromObject.preserveOverHttpStatus || (fromObject.category !== "unknown" && classified.category === "unknown")) {
+            classified = fromObject;
+        } else {
+            classified.providerCode ||= fromObject.providerCode;
+            classified.requestId ||= fromObject.requestId;
+            classified.taskId ||= fromObject.taskId;
+        }
     }
     const fields = extractProviderFields(typeof body === "string" ? body : body && typeof body === "object" ? stringifyAllowlisted(body) : "");
     // Local API reasons are handled before this provider-response fallback.
@@ -485,23 +512,23 @@ function classifyHttp(status: number | undefined, body: unknown): Classified {
     if (status === 402 && fields.code === "video_reservation_failed" && fields.message.startsWith("insufficient balance for this video request")) {
         classified = { ...classified, category: "quota_user", fromCode: true, reason: undefined, action: undefined };
     }
-    if (classified.category !== "unknown" && !classified.fromCode && !trustProviderMessageStatus(status)) {
+    if (classified.category !== "unknown" && !classified.fromCode && !classified.preserveOverHttpStatus && !trustProviderMessageStatus(status)) {
         classified = { ...classified, category: "unknown", reason: undefined, action: undefined, retryable: false };
     }
-    if (!classified.fromCode && (classified.category === "unknown" || classified.category === "malformed_response" || (classified.category === "invalid_params" && status && status !== 400 && status !== 422 && status !== 409)) && status) {
+    if (!classified.fromCode && !classified.preserveOverHttpStatus && (classified.category === "unknown" || classified.category === "malformed_response" || (classified.category === "invalid_params" && status && status !== 400 && status !== 422 && status !== 409)) && status) {
         classified = { ...classified, category: categoryFromHttpStatus(status), reason: undefined, action: undefined, status, retryable: false };
         if (status === 524) {
             classified.category = "timeout";
             classified.uncertain = true;
-            classified.reason = "模型服务响应超时，请求可能仍在服务端执行";
-            classified.action = "请先查询原任务或到供应商核对状态，不要立即重新提交";
+            classified.reason = "上游网关响应超时（HTTP 524），请求可能仍在服务端执行";
+            classified.action = "请先到供应商或中转后台核对状态，不要立即重新提交；若频繁超时，请检查中转网关超时或连接保活（keep-alive）配置，确认未出图后再重新生成";
         }
     }
     if (status === 524 && (classified.category === "unknown" || classified.category === "timeout" || classified.category === "provider_unavailable" || classified.category === "malformed_response")) {
         classified.category = "timeout";
         classified.uncertain = true;
-        classified.reason = "模型服务响应超时，请求可能仍在服务端执行";
-        classified.action = "请先查询原任务或到供应商核对状态，不要立即重新提交";
+        classified.reason = "上游网关响应超时（HTTP 524），请求可能仍在服务端执行";
+        classified.action = "请先到供应商或中转后台核对状态，不要立即重新提交；若频繁超时，请检查中转网关超时或连接保活（keep-alive）配置，确认未出图后再重新生成";
     }
     if (status === 413 && classified.category === "input_too_large" && !classified.reason) {
         classified.reason = "整次请求的数据量超过接口上限";
@@ -551,7 +578,18 @@ function classifyText(raw: string): Classified {
         return { category: "malformed_response", retryable: false };
     }
     const storage = resourceStorageFailureMessage(text);
-    if (storage) return { category: "input_inaccessible", reason: storage.replace(/。$/, ""), action: "", retryable: false };
+    if (storage) {
+        const debug = text.match(/。排查编号：([^。]+)。?$/)?.[1] || "";
+        return {
+            category: "input_inaccessible",
+            reason: storage.replace(/。$/, ""),
+            action: "",
+            preserveOverHttpStatus: true,
+            requestId: sanitizeDebugId(debug.match(/(?:^| · )请求 ([A-Za-z0-9._:-]{6,127})$/)?.[1]),
+            taskId: sanitizeDebugId(debug.match(/^任务 ([A-Za-z0-9._:-]{6,127})$/)?.[1]),
+            retryable: false,
+        };
+    }
     const fields = extractProviderFields(text);
     // Inspect only the error message, never JSON request echoes or debug fields.
     const databaseMessage = fields.code || fields.type || fields.message || fields.status || /^[{[]/.test(text) ? fields.message : text;
@@ -559,23 +597,42 @@ function classifyText(raw: string): Classified {
     if (LOCAL_DATABASE_ERROR.test(databaseMessage)) return { category: "local_storage", fromCode: true, requestId: sanitizeDebugId(fields.requestId), taskId: sanitizeDebugId(fields.taskId), retryable: false };
     if (fields.code || fields.type || fields.message || fields.status) {
         const fromCode = categoryFromProviderCode(fields.code, fields.type, fields.status);
-        const codeOrStatusKnown = Boolean(categoryFromProviderCode(fields.code, fields.status));
+        const codeOrStatusAuthoritative =
+            (Boolean(categoryFromProviderCode(fields.code)) && !isNonAuthoritativeInvalidParamsCode(fields.code)) ||
+            (Boolean(categoryFromProviderCode(fields.status)) && !isNonAuthoritativeInvalidParamsCode(fields.status));
         if (fromCode) {
             const specialized = specialize(
                 {
                     category: fromCode,
-                    fromCode: codeOrStatusKnown || !isGenericProviderCode(fields.type),
+                    fromCode: codeOrStatusAuthoritative || !isGenericProviderCode(fields.type),
                     providerCode: sanitizeProviderCode(fields.code),
                     requestId: sanitizeDebugId(fields.requestId),
                     taskId: sanitizeDebugId(fields.taskId),
                 },
                 fields,
             );
-            if (specialized.category !== "invalid_params" || specialized.reason) specialized.fromCode = true;
+            if (specialized.category !== "invalid_params") specialized.fromCode = true;
+            if (!specialized.fromCode && specialized.category === "invalid_params" && !specialized.reason) {
+                const terminal = terminalMessageClassified(fields);
+                if (terminal) return terminal;
+            }
             return specialized;
         }
         const fromMessage = categoryFromProviderMessage(`${fields.message} ${fields.type} ${fields.status}`);
         if (fromMessage) return specialize({ category: fromMessage, providerCode: sanitizeProviderCode(fields.code), requestId: sanitizeDebugId(fields.requestId), taskId: sanitizeDebugId(fields.taskId) }, fields);
+        const terminal = terminalMessageClassified(fields);
+        if (terminal) return terminal;
+        const chineseCopy = userFacingChineseCopy(fields.message);
+        if (chineseCopy && isActionableParameterCopy(chineseCopy)) {
+            return {
+                category: "invalid_params",
+                ...chineseCopy,
+                providerCode: sanitizeProviderCode(fields.code),
+                requestId: sanitizeDebugId(fields.requestId) || sanitizeDebugId(fields.message.match(EMBEDDED_REQUEST_ID)?.[1]),
+                taskId: sanitizeDebugId(fields.taskId),
+                retryable: false,
+            };
+        }
     }
     if (/^[{[]/.test(text)) return { category: "unknown", providerCode: sanitizeProviderCode(fields.code), requestId: sanitizeDebugId(fields.requestId), taskId: sanitizeDebugId(fields.taskId), retryable: false };
     if (isMalformedText(text)) return { category: "malformed_response", retryable: false };
@@ -587,7 +644,22 @@ function classifyText(raw: string): Classified {
     if (isResultsMissingText(text)) return { category: "results_missing", retryable: false };
     const status = extractExplicitHttpStatus(text);
     if (status) return classifyHttp(status, "");
-    if (/[\u4e00-\u9fff]/.test(text) && !containsInfrastructureDetails(text)) return { category: "unknown", reason: sanitizeProviderText(text), action: "", retryable: false };
+    if (/[\u4e00-\u9fff]/.test(text) && !containsInfrastructureDetails(text)) {
+        const debugMatch = text.match(/。排查编号：([^。]+)。?$/);
+        const debug = debugMatch?.[1] || "";
+        const bodyWithoutDebug = debugMatch ? text.slice(0, debugMatch.index) : text;
+        const isReferenceItem = /^参考(?:图片|图|视频|音频|素材) \d+：/.test(bodyWithoutDebug);
+        const chineseCopy = userFacingChineseCopy(bodyWithoutDebug);
+        return {
+            category: isReferenceItem || (chineseCopy && isActionableParameterCopy(chineseCopy)) ? "invalid_params" : "unknown",
+            fromCode: isReferenceItem || undefined,
+            reason: chineseCopy?.reason || sanitizeProviderText(bodyWithoutDebug),
+            action: chineseCopy?.action || "",
+            requestId: sanitizeDebugId(debug.match(/(?:^| · )请求 ([A-Za-z0-9._:-]{6,127})$/)?.[1]),
+            taskId: sanitizeDebugId(debug.match(/^任务 ([A-Za-z0-9._:-]{6,127})(?: · |$)/)?.[1]),
+            retryable: false,
+        };
+    }
     return { category: "unknown", retryable: false };
 }
 
@@ -596,6 +668,19 @@ function isGenericProviderCode(code: string) {
         ["", "unknown", "failed", "badrequest", "api_error", "upstream_error", "upstream_rejected", "invalid_request", "invalid_request_error", "invalid_parameter", "invalidparameter", "invalid_argument"].includes(normalizeCode(code)) ||
         /^\d{3}$/.test(code.trim())
     );
+}
+
+function isNonAuthoritativeInvalidParamsCode(code: string) {
+    return ["", "badrequest", "invalid_request_error", "invalid_parameter", "invalidparameter", "invalid_argument"].includes(normalizeCode(code)) || /^\d{3}$/.test(code.trim());
+}
+
+function terminalMessageClassified(fields: ExtractedFields): Classified | undefined {
+    const ids = { providerCode: sanitizeProviderCode(fields.code), requestId: sanitizeDebugId(fields.requestId), taskId: sanitizeDebugId(fields.taskId) };
+    if (isNetworkText(fields.message)) return { category: "network", ...ids, retryable: true };
+    if (isDownloadText(fields.message)) return { category: "download_failed", uncertain: true, ...ids, retryable: false };
+    if (isCancelledText(fields.message)) return { category: "cancelled", ...ids, retryable: false };
+    if (isResultsMissingText(fields.message)) return { category: "results_missing", ...ids, retryable: false };
+    return undefined;
 }
 
 function hasAuthoritativeProviderCode(fields: ExtractedFields) {
@@ -607,8 +692,9 @@ function hasAuthoritativeProviderCode(fields: ExtractedFields) {
 }
 
 function specialize(classified: Classified, fields: ExtractedFields): Classified {
+    const rawMessage = fields.message;
     fields = { ...fields, message: sanitizeProviderText(fields.message) };
-    classified.requestId ||= sanitizeDebugId(fields.message.match(/\brequest\s*id:\s*([A-Za-z0-9._:-]{6,127})\b/i)?.[1]);
+    classified.requestId ||= sanitizeDebugId(fields.message.match(EMBEDDED_REQUEST_ID)?.[1]);
     // Only broad wrappers (or unrecognized codes paired with a generic type) may be refined by a more specific provider message.
     const genericCode = !hasAuthoritativeProviderCode(fields);
     if (genericCode && ["unknown", "invalid_params"].includes(classified.category)) {
@@ -678,42 +764,13 @@ function specialize(classified: Classified, fields: ExtractedFields): Classified
         classified.action = "请改用自动工具选择或更换非思考模式模型";
     }
     if (classified.reason) classified.fromCode = true;
-    classified.retryable = retryableCategory(classified.category);
-    return classified;
-}
-
-const REFERENCE_PREPARATION_COPY: Record<string, CategoryCopy> = {
-    image_reference_upload_failed: { reason: "参考图片上传失败，本次尚未开始生成", action: "请稍后重试" },
-    reference_media_upload_failed: { reason: "参考素材上传失败，本次尚未开始生成", action: "请检查对象存储配置和公开读取权限后重试" },
-    reference_preupload_failed: { reason: "参考素材上传失败，本次尚未开始生成", action: "请检查网络或稍后重试" },
-};
-
-function persistedReferencePreparation(raw: string): Classified | undefined {
-    const text = raw.trim();
-    const debug = text.match(/。排查编号：([^。]+)。?$/)?.[1] || "";
-    const requestId = sanitizeDebugId(debug.match(/(?:^| · )请求 ([A-Za-z0-9._:-]{6,127})$/)?.[1]);
-    const taskId = sanitizeDebugId(debug.match(/^任务 ([A-Za-z0-9._:-]{6,127})(?: · |$)/)?.[1]);
-    for (const [providerCode, copy] of Object.entries(REFERENCE_PREPARATION_COPY)) {
-        const message = joinSentences(copy.reason, copy.action, debugIdLine(taskId, requestId));
-        if (text === message || text === message.replace(/。$/, "")) {
-            return { category: "provider_unavailable", ...copy, providerCode, requestId, taskId, fromCode: true, retryable: false };
+    if (classified.category === "invalid_params" && !classified.reason) {
+        const chineseCopy = userFacingChineseCopy(rawMessage);
+        if (chineseCopy) {
+            classified.reason = chineseCopy.reason;
+            classified.action = chineseCopy.action;
         }
     }
-}
-
-function confirmedReferencePreparation(classified: Classified) {
-    const copy = REFERENCE_PREPARATION_COPY[classified.providerCode || ""];
-    return Boolean(copy && !classified.uncertain && classified.category === "provider_unavailable" && classified.reason === copy.reason && classified.action === copy.action);
-}
-
-function resourceStorageFailureMessage(value: string) {
-    if (!value) return "";
-    if (isLocalRuntimeMode() && /(?:参考(?:图片|媒体)上传失败|OSS 上传失败|对象存储|腾讯云 COS|七牛云)/i.test(value)) {
-        return "本地参考素材保存失败，请检查本地资源目录后重试。";
-    }
-    if (/\bUserDisable\b/i.test(value)) return "对象存储账号已停用，请检查或更换对象存储配置。";
-    if (/(?:参考(?:图片|媒体)上传失败|OSS 上传失败|对象存储|腾讯云 COS|七牛云)/i.test(value)) {
-        return "参考素材上传到对象存储失败，请检查对象存储配置后重试。";
-    }
-    return "";
+    classified.retryable = retryableCategory(classified.category);
+    return classified;
 }

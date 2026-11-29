@@ -72,8 +72,8 @@ func newMultiSourceFixture(t *testing.T, cfg multiSourceConfig) *multiSourceFixt
 
 	const (
 		cnbZipURL = "https://cnb.cool/beeftv-downloads/desktop/-/releases/download/v2.1.0/BeefTV-v2.1.0-darwin-arm64.zip"
-		r2ZipURL  = "https://updates.beefapi.com/beeftv/v2.1.0/BeefTV-v2.1.0-darwin-arm64.zip"
-		feedURL   = "https://updates.beefapi.com/beeftv/desktop-update-v2.json"
+		r2ZipURL  = "https://updates.beeftv.app/beeftv/v2.1.0/BeefTV-v2.1.0-darwin-arm64.zip"
+		feedURL   = "https://updates.beeftv.app/beeftv/desktop-update-v2.json"
 	)
 
 	var cnbCalls, assetCalls, r2Calls int
@@ -136,7 +136,7 @@ func newMultiSourceFixture(t *testing.T, cfg multiSourceConfig) *multiSourceFixt
 		r2Calls++
 		call := r2Calls
 		f.r2Ranges = append(f.r2Ranges, r.Header.Get("Range"))
-		f.requestOrder = append(f.requestOrder, "updates.beefapi.com")
+		f.requestOrder = append(f.requestOrder, "updates.beeftv.app")
 		f.mu.Unlock()
 		if cfg.serveR2 != nil {
 			cfg.serveR2(w, r, zipBytes, call)
@@ -154,7 +154,7 @@ func newMultiSourceFixture(t *testing.T, cfg multiSourceConfig) *multiSourceFixt
 	hostAddrs := map[string]string{
 		"cnb.cool":            cnbServer.Listener.Addr().String(),
 		"asset.cnb.cool":      assetServer.Listener.Addr().String(),
-		"updates.beefapi.com": r2Server.Listener.Addr().String(),
+		"updates.beeftv.app":  r2Server.Listener.Addr().String(),
 	}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	transport := &http.Transport{
@@ -359,23 +359,27 @@ func TestMultiSourceSwitchesOnIdleTimeoutAndSustainedLowSpeed(t *testing.T) {
 			locale:              "zh-CN",
 			timezone:            "Asia/Shanghai",
 			idleTimeout:         2 * time.Second,
-			minSpeedBytesPerSec: 256 * 1024, // require 256 KiB/s
+			minSpeedBytesPerSec: 64 * 1024, // require 64 KiB/s (~5.1 KiB per 80ms)
 			slowSpeedWindow:     80 * time.Millisecond,
 			serveAsset: func(w http.ResponseWriter, r *http.Request, zip []byte, call int) {
 				w.Header().Set("Content-Length", strconv.Itoa(len(zip)))
 				w.WriteHeader(http.StatusOK)
-				// Drip 1 KiB every 20ms (~50 KiB/s): keeps idle timer alive, but
-				// stays well below the 256 KiB/s threshold over 80ms.
-				for offset := 0; offset < len(zip); offset += 1024 {
+				// Flush an initial 2 KiB prefix immediately so partial progress is
+				// guaranteed before the slow window elapses, then drip 64 B every
+				// 15ms (~4.2 KiB/s): keeps idle timer alive while staying well
+				// below 64 KiB/s over 80ms.
+				const initialPrefix = 2048
+				_, _ = w.Write(zip[:initialPrefix])
+				w.(http.Flusher).Flush()
+				for offset := initialPrefix; offset < len(zip); offset += 64 {
 					select {
 					case <-r.Context().Done():
 						return
-					default:
+					case <-time.After(15 * time.Millisecond):
 					}
-					end := min(offset+1024, len(zip))
+					end := min(offset+64, len(zip))
 					_, _ = w.Write(zip[offset:end])
 					w.(http.Flusher).Flush()
-					time.Sleep(20 * time.Millisecond)
 				}
 			},
 		})

@@ -35,21 +35,39 @@ func DeclarativeProtocolPollPolicy(mode string) VideoPollPolicy {
 	if mode == "video" {
 		return DefaultVideoPollPolicy()
 	}
-	return VideoPollPolicy{
+	policy := VideoPollPolicy{
+		// An accepted asynchronous task remains queryable after a transient HTTP failure.
+		RetryTransient:    true,
+		Notify:            NotifyPollEvent,
 		Interval:          2500 * time.Millisecond,
-		MaxNotFoundMisses: 1,
+		MaxNotFoundMisses: 3,
 		MaxDownloadTries:  3,
 		Sleep:             SleepContext,
 	}
+	if mode == "image" {
+		// A channel that stays down must end the task with the real upstream
+		// error instead of polling until the image timeout.
+		policy.MaxTransientFailures = 6
+	}
+	return policy
 }
 
 func RunProtocolAdapterTaskWithPolicy(ctx context.Context, input Input, adapter protocol.Adapter, policy VideoPollPolicy) (map[string]interface{}, error) {
 	if input.Mode == "video" {
 		policy = videoPollPolicyForConfig(ctx, input.Config, policy)
 	}
+	if provider, ok := adapter.(protocol.ModuleProvider); ok {
+		return runModuleProviderTask(ctx, input, provider, policy)
+	}
+	if ResumedProviderRequestID(ctx) == "" {
+		runtime, _ := RuntimeFromContext(ctx)
+		if err := prepareProtocolMediaUploads(ctx, strings.TrimSpace(runtime.Call.UserID), &input); err != nil {
+			return nil, err
+		}
+	}
 	// create、poll、download 是同一个外部任务的三个阶段：任一阶段失败都向上返回真实错误，
 	// 不把“已提交但结果未知”伪装成成功，也不把下载失败降级成空结果。
-	request := ProtocolRequestFromInput(input)
+	request := ProtocolRequestFor(input, adapter)
 	taskID := ResumedProviderRequestID(ctx)
 	var created protocol.CreateResult
 	if taskID == "" {
@@ -74,7 +92,12 @@ func RunProtocolAdapterTaskWithPolicy(ctx context.Context, input Input, adapter 
 					err = ValidateImageArtifact(data, mime)
 				}
 				if err != nil {
-					return nil, RequestPreparationError{Cause: fmt.Errorf("参考图片 %d MIME 类型无效或内容不是图片：%w", index+1, err)}
+					return nil, RequestPreparationError{Cause: PreparationUserError{
+						Category: CategoryInvalidParams,
+						Reason:   fmt.Sprintf("参考图片 %d MIME 类型无效或内容不是图片", index+1),
+						Action:   "请重新导出为 PNG/JPG/WEBP 后重试",
+						Cause:    err,
+					}}
 				}
 			}
 		}
@@ -113,18 +136,23 @@ func RunProtocolAdapterTaskWithPolicy(ctx context.Context, input Input, adapter 
 			return nil, err
 		}
 		taskID = created.TaskID
-		if taskID == "" {
-			extracted, extractErr := ExtractProviderTaskID(body)
-			if extractErr != nil {
-				return nil, extractErr
+		if taskID == "" && (created.Status == protocol.StatusFailed || created.Status == protocol.StatusCancelled) {
+			if explicitID, _ := extractExplicitProviderJobID(body); explicitID != "" {
+				taskID = explicitID
 			}
-			taskID = extracted
 		}
 		if created.Status == protocol.StatusFailed || created.Status == protocol.StatusCancelled {
 			return nil, ProtocolResultError(created.Message, taskID, body)
 		}
 		if created.Status == protocol.StatusSucceeded {
 			return FinishProtocolAdapterResult(ctx, input, adapter, request, taskID, created.Result, policy)
+		}
+		if taskID == "" {
+			extracted, extractErr := ExtractProviderTaskID(body)
+			if extractErr != nil {
+				return nil, extractErr
+			}
+			taskID = extracted
 		}
 		if taskID == "" {
 			return nil, SubmissionUnknownError{Cause: errors.New("创建请求未返回可查询的任务 ID，请核对供应商任务记录")}
@@ -138,6 +166,13 @@ func RunProtocolAdapterTaskWithPolicy(ctx context.Context, input Input, adapter 
 		}
 		body, err := ExecuteProtocolRequest(WithRequestKind(ctx, "poll"), input.Config, spec)
 		if err != nil {
+			var httpErr HTTPError
+			if input.Mode == "image" && errors.As(err, &httpErr) && httpErr.StatusCode == 404 {
+				// Losing an accepted image task's query endpoint does not prove
+				// that its model is missing or that generation failed. Video and
+				// audio keep their previous outcome: a repeated 404 ends the task.
+				return VideoPollOutcome{}, StatePendingError{TaskID: taskID, Cause: err}
+			}
 			return VideoPollOutcome{}, err
 		}
 		state, err := adapter.ParsePoll(ctx, protocol.PollContext{BaseURL: input.Config.BaseURL, Model: request.Model, Request: request, TaskID: taskID}, body)
@@ -158,31 +193,88 @@ func RunProtocolAdapterTaskWithPolicy(ctx context.Context, input Input, adapter 
 	})
 }
 
+func extractProviderTaskIDFromMap(payload map[string]any, allowRequestID bool) (string, error) {
+	if payload == nil {
+		return "", nil
+	}
+	var firstErr error
+	recordErr := func(err error) {
+		if firstErr == nil && err != nil {
+			firstErr = err
+		}
+	}
+
+	// 1. Top-level explicit task_id / taskId / TaskId always takes precedence.
+	if id, err := firstJSONString(payload, "task_id", "taskId", "TaskId"); id != "" {
+		return id, nil
+	} else {
+		recordErr(err)
+	}
+
+	// 2. DashScope envelopes always wrap results in an "output" object and include
+	// a tracing request_id. Only accept explicit task_id / taskId / TaskId inside
+	// output (never generic output.id) and never fall back to tracing request_id.
+	output, hasDashScopeOutput := payload["output"].(map[string]any)
+	if hasDashScopeOutput {
+		if id, err := firstJSONString(output, "task_id", "taskId", "TaskId"); id != "" {
+			return id, nil
+		} else {
+			recordErr(err)
+		}
+	}
+
+	// 3. Legacy compatibility order on top-level fields.
+	topKeys := []string{"id", "name"}
+	if allowRequestID && !hasDashScopeOutput {
+		topKeys = []string{"id", "request_id", "requestId", "name"}
+	}
+	if id, err := firstJSONString(payload, topKeys...); id != "" {
+		return id, nil
+	} else {
+		recordErr(err)
+	}
+
+	// 4. Nested data / Response containers.
+	nestedKeys := []string{"task_id", "taskId", "TaskId", "id"}
+	if allowRequestID && !hasDashScopeOutput {
+		nestedKeys = []string{"task_id", "taskId", "TaskId", "id", "request_id", "requestId"}
+	}
+	for _, key := range []string{"data", "Response"} {
+		if data, ok := payload[key].(map[string]any); ok {
+			if id, err := firstJSONString(data, nestedKeys...); id != "" {
+				return id, nil
+			} else {
+				recordErr(err)
+			}
+		}
+	}
+
+	return "", firstErr
+}
+
 func ExtractProviderTaskID(body []byte) (string, error) {
-	var payload map[string]interface{}
+	var payload map[string]any
 	if json.Unmarshal(body, &payload) != nil {
 		return "", nil
 	}
-	id, err := firstJSONString(payload, "id", "task_id", "taskId", "request_id", "name")
-	if id != "" {
-		return id, nil
+	return extractProviderTaskIDFromMap(payload, true)
+}
+
+func extractExplicitProviderJobID(body []byte) (string, error) {
+	var payload map[string]any
+	if json.Unmarshal(body, &payload) != nil {
+		return "", nil
 	}
-	if data, ok := payload["data"].(map[string]interface{}); ok {
-		nested, nestedErr := firstJSONString(data, "id", "task_id", "taskId", "request_id")
-		if nested != "" {
-			return nested, nil
-		}
-		if nestedErr != nil {
-			return "", nestedErr
-		}
-	}
-	return "", err
+	return extractProviderTaskIDFromMap(payload, false)
 }
 
 // queryProtocolAdapterVideoTask 只读取一次已有的声明式 Provider 任务。
 // 人工恢复走此路径，因此检查本地失败任务时绝不会创建第二个上游任务。
 func QueryProtocolAdapterVideoTask(ctx context.Context, input Input, adapter protocol.Adapter, taskID string) (map[string]interface{}, string, error) {
-	request := ProtocolRequestFromInput(input)
+	if provider, ok := adapter.(protocol.ModuleProvider); ok {
+		return queryModuleProviderOnce(ctx, input, provider, taskID)
+	}
+	request := ProtocolRequestFor(input, adapter)
 	pollContext := protocol.PollContext{BaseURL: input.Config.BaseURL, Model: request.Model, Request: request, TaskID: taskID}
 	spec, err := adapter.BuildPoll(ctx, pollContext)
 	if err != nil {
@@ -216,7 +308,9 @@ func tryStreamingDeclarativeTextCreate(ctx context.Context, input Input, adapter
 	if input.Mode != "text" || !input.StreamText {
 		return nil, false, nil
 	}
-	wire := streamingTextWire(input.Config.InterfaceType)
+	// The resolved ID, not the saved one: a model still saved with a retired
+	// alias runs the same interface and must stream the same way.
+	wire := streamingTextWire(adapter.Metadata().ID)
 	if wire == "" {
 		return nil, false, nil
 	}
@@ -257,9 +351,9 @@ func tryStreamingDeclarativeTextCreate(ctx context.Context, input Input, adapter
 		return nil, true, err
 	}
 	taskID := created.TaskID
-	if taskID == "" {
-		if extracted, extractErr := ExtractProviderTaskID(data); extractErr == nil {
-			taskID = extracted
+	if taskID == "" && (created.Status == protocol.StatusFailed || created.Status == protocol.StatusCancelled) {
+		if explicitID, _ := extractExplicitProviderJobID(data); explicitID != "" {
+			taskID = explicitID
 		}
 	}
 	if created.Status == protocol.StatusFailed || created.Status == protocol.StatusCancelled {
@@ -268,6 +362,11 @@ func tryStreamingDeclarativeTextCreate(ctx context.Context, input Input, adapter
 	if created.Status == protocol.StatusSucceeded {
 		result, finishErr := FinishProtocolAdapterResult(ctx, input, adapter, request, taskID, created.Result, policy)
 		return result, true, finishErr
+	}
+	if taskID == "" {
+		if extracted, extractErr := ExtractProviderTaskID(data); extractErr == nil {
+			taskID = extracted
+		}
 	}
 	return nil, true, SubmissionUnknownError{Cause: errors.New("流式文本创建未返回最终结果")}
 }

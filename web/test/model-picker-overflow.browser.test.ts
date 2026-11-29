@@ -2,7 +2,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { existsSync } from "node:fs";
 
-const css = await Bun.file(new URL("../src/styles/globals.css", import.meta.url)).text();
+import { readAppGlobalsSource } from "./helpers/app-styles";
+const css = readAppGlobalsSource();
 
 let browser: Browser;
 let page: Page;
@@ -28,7 +29,7 @@ test("model picker keeps a viewport-safe frame and scrolls long brand and model 
                     <div class="canvas-model-picker-two-pane">
                         <div class="canvas-model-picker-brand-rail">${brands}</div>
                         <section class="canvas-model-picker-group canvas-model-picker-model-pane">
-                            <div class="canvas-model-picker-secondary-head">BeefAPI</div>
+                            <div class="canvas-model-picker-secondary-head">BeefTV</div>
                             <div class="canvas-model-picker-options">${models}</div>
                         </section>
                     </div>

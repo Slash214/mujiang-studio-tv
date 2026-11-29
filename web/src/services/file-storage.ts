@@ -2,10 +2,12 @@ import { nanoid } from "nanoid";
 
 import { getActiveUserScope } from "@/lib/user-scope";
 import { captureVideoPoster, detectVideoAudioTrackFromBlob } from "@/lib/video-poster";
-import { resourceFileUrl, resourceIdFromStorageKey, resourceStorageKey, ResourceUploadError, uploadResourceFile } from "@/services/api/resources";
-import { apiBaseURL } from "@/services/api/request";
+import { ownedResourceStorageKey, renderableMediaUrl, resourceFileUrl, resourceIdFromStorageKey, resourceStorageKey, resolveResourceUrl, ResourceUploadError, uploadResourceFile } from "@/services/api/resources";
+import { resolveEmbeddedAssetUrl } from "@/lib/embedded-runtime";
+import { canUseLoopbackMediaTicket, resolveResourceMediaStream } from "@/services/media-asset-url";
 import { uploadImage, type UploadedImage } from "@/services/image-storage";
 import { createChannelTransport } from "@/services/api/channel-transport";
+import { isManagedGatewayEndpoint } from "@/lib/channel-url";
 import { useConfigStore } from "@/stores/use-config-store";
 import { cacheResourceObjectUrl, getCachedResourceBlob, getCachedResourceObjectUrl, primeResourceBlobCache } from "@/services/resource-blob-cache";
 import { cleanupLocalMedia, deleteLocalMedia, getLocalMediaBlob, resolveLocalMediaUrl, saveLocalMedia, setLocalMediaBlob } from "@/services/local-media-repository";
@@ -65,7 +67,7 @@ export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?:
         let meta: { width?: number; height?: number; durationMs?: number; hasAudio?: boolean };
         if (captured) {
             meta = { width: captured.poster ? captured.width : undefined, height: captured.poster ? captured.height : undefined, durationMs: captured.durationMs, hasAudio: resolvedHasAudio };
-        } else if (blob.type.startsWith("audio/")) {
+        } else if (prefix === "audio" || blob.type.startsWith("audio/")) {
             try {
                 meta = await readAudioMeta(previewUrl);
             } catch (error) {
@@ -142,30 +144,30 @@ export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?:
     }
 }
 
-export async function resolveMediaUrl(storageKey?: string, fallback = "") {
-    // Older canvas snapshots stored resource paths without the `/api` prefix.
-    // In desktop mode those paths are interpreted by Wails as asset-server
-    // paths and return its plain-text 404 page. Normalize them before handing
-    // the URL to a native media element.
-    if (!storageKey) {
-        const legacyResource = fallback.match(/^\/resources\/([^/?#]+)\/file(?:[?#].*)?$/u);
-        if (legacyResource) {
-            const suffix = fallback.slice(legacyResource[0].indexOf("/file") + "/file".length);
-            return `${String(apiBaseURL).replace(/\/+$/u, "")}/resources/${encodeURIComponent(legacyResource[1])}/file${suffix}`;
-        }
-        return await materializeExternalMedia(fallback);
+export async function resolveMediaUrl(storageKey?: string, fallback = "", options?: { renderable?: boolean }) {
+    // Historical resource URLs and bundled model paths must follow the current runtime.
+    const resolvedFallback = resolveEmbeddedAssetUrl(resolveResourceUrl(undefined, fallback));
+    const safeFallback = options?.renderable ? renderableMediaUrl(resolvedFallback) : resolvedFallback;
+    const effectiveStorageKey = ownedResourceStorageKey(storageKey, resolvedFallback || fallback);
+    if (!effectiveStorageKey) {
+        return await materializeExternalMedia(safeFallback);
     }
-    const resourceId = resourceIdFromStorageKey(storageKey);
+    const resourceId = resourceIdFromStorageKey(effectiveStorageKey);
     if (resourceId) {
-        const cached = await getCachedResourceObjectUrl(storageKey).catch(() => "");
-        // A native <video> cannot attach the desktop launch token. If the
-        // resource is not already cached, eagerly fetch it through the
-        // authenticated client and hand the player a Blob URL.
+        if (options?.renderable && canUseLoopbackMediaTicket()) {
+            try {
+                const stream = await resolveResourceMediaStream(resourceId, "original");
+                if (stream?.url) return stream.url;
+            } catch {
+                // Fall back to budgeted memory blob if media-ticket is unavailable.
+            }
+        }
+        const cached = await getCachedResourceObjectUrl(effectiveStorageKey).catch(() => "");
         if (cached) return cached;
-        const hydrated = await cacheResourceObjectUrl(storageKey).catch(() => "");
-        return hydrated || resourceFileUrl(resourceId);
+        const hydrated = await cacheResourceObjectUrl(effectiveStorageKey).catch(() => "");
+        return hydrated || (options?.renderable ? safeFallback : resourceFileUrl(resourceId));
     }
-    return resolveLocalMediaUrl(storageKey, fallback);
+    return resolveLocalMediaUrl(effectiveStorageKey, safeFallback);
 }
 
 // MCP-created generation nodes may contain a provider URL instead of a local
@@ -174,7 +176,7 @@ export async function resolveMediaUrl(storageKey?: string, fallback = "") {
 // resulting local/blob resource. This also makes old canvases self-healing.
 const externalMediaInflight = new Map<string, Promise<string>>();
 async function materializeExternalMedia(url: string) {
-    if (!/^https?:\/\//i.test(url) || !/enterprise\.beefapi\.com/i.test(url)) return url;
+    if (!/^https:\/\//i.test(url) || !isManagedGatewayEndpoint(url)) return url;
     const existing = externalMediaInflight.get(url);
     if (existing) return existing;
     const pending = (async () => {
@@ -186,7 +188,7 @@ async function materializeExternalMedia(url: string) {
                 } catch {
                     return false;
                 }
-            }) || config.channels.find((item) => /beefapi/i.test(`${item.id} ${item.name} ${item.baseUrl}`));
+            }) || config.channels.find((item) => /beeftv/i.test(`${item.id} ${item.name} ${item.baseUrl}`));
         if (!channel) return url;
         const blob = await createChannelTransport(
             {
@@ -194,7 +196,7 @@ async function materializeExternalMedia(url: string) {
                 apiKey: channel.credentialRef ? "" : channel.apiKey,
                 apiFormat: channel.apiFormat,
                 headers: channel.headers,
-                credentialRef: channel.credentialRef || (channel.id === "beefapi" ? "beefapi-enterprise" : undefined),
+                credentialRef: channel.credentialRef || (channel.id === "beeftv" ? "beeftv" : undefined),
             },
             "video",
         ).getBlob(url);
@@ -234,10 +236,14 @@ export async function deleteStoredMedia(keys: Iterable<string>) {
     await deleteLocalMedia(Array.from(keys).filter((key) => !resourceIdFromStorageKey(key)));
 }
 
-export async function cleanupUnusedMedia(usedData: unknown, scope = getActiveUserScope()) {
+export async function cleanupUnusedMedia(
+    usedData: unknown,
+    scope = getActiveUserScope(),
+    options?: { shouldAbort?: () => boolean },
+): Promise<boolean> {
     const usedKeys = collectMediaStorageKeys(usedData);
     const currentScope = scope;
-    await cleanupLocalMedia(usedKeys, currentScope);
+    return cleanupLocalMedia(usedKeys, currentScope, options);
 }
 
 export function collectMediaStorageKeys(value: unknown, keys = new Set<string>()) {
@@ -250,9 +256,27 @@ export function collectMediaStorageKeys(value: unknown, keys = new Set<string>()
 function readAudioMeta(url: string) {
     return new Promise<{ durationMs?: number }>((resolve) => {
         const audio = document.createElement("audio");
-        const done = () => resolve({ durationMs: Number.isFinite(audio.duration) ? Math.round(audio.duration * 1000) : undefined });
+        audio.preload = "metadata";
+        audio.muted = true;
+        let settled = false;
+        const finish = (durationMs?: number) => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            audio.onloadedmetadata = null;
+            audio.onerror = null;
+            try {
+                audio.removeAttribute("src");
+                audio.load();
+            } catch {
+                // Ignore cleanup errors on mocked or detached elements.
+            }
+            resolve({ durationMs });
+        };
+        const done = () => finish(Number.isFinite(audio.duration) && audio.duration > 0 ? Math.round(audio.duration * 1000) : undefined);
+        const timer = window.setTimeout(() => finish(undefined), 5000);
         audio.onloadedmetadata = done;
-        audio.onerror = done;
+        audio.onerror = () => finish(undefined);
         audio.src = url;
     });
 }

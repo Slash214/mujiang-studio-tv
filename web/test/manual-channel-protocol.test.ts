@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { defaultProtocolForModel, ensureModelProfilesWithUiDefaults, inferProtocolCapabilityFromModel } from "@/lib/model-protocols";
-import { createModelChannel, defaultConfig, resolveModelRequestConfig } from "@/stores/use-config-store";
+import { createModelChannel, defaultConfig, filterModelsByCapability, modelMatchesCapability, resolveModelRequestConfig } from "@/stores/use-config-store";
 
 describe("manual channel protocol defaults", () => {
     test("video models without an explicit protocol stay unconfigured through both list editing and submission", () => {
@@ -16,15 +16,15 @@ describe("manual channel protocol defaults", () => {
     });
     test.each(["gemini-generate-content", "google-gemini-generate-content"])("managed Gemini protocol %s preserves credentials and selects native transport", (protocol) => {
         const channel = createModelChannel({
-            id: "beefapi", pinned: true, credentialRef: "beefapi-enterprise", hasApiKey: true,
+            id: "beeftv", pinned: true, credentialRef: "beeftv", hasApiKey: true,
             baseUrl: "https://example.invalid", apiKey: "must-not-forward", apiFormat: "openai",
             models: ["gemini-test"], modelProfiles: [{ model: "gemini-test", capability: "text", protocol }],
         });
-        const resolved = resolveModelRequestConfig({ ...defaultConfig, channels: [channel] }, "beefapi::gemini-test");
+        const resolved = resolveModelRequestConfig({ ...defaultConfig, channels: [channel] }, "beeftv::gemini-test");
         expect(resolved.interfaceType).toBe("gemini-generate-content");
         expect(resolved.apiFormat).toBe("gemini");
         expect(resolved.apiKey).toBe("");
-        expect(resolved.credentialRef).toBe("beefapi-enterprise");
+        expect(resolved.credentialRef).toBe("beeftv");
     });
     test("typed gpt-4.1-mini uses the same Chat Completions default the settings radio shows", () => {
         expect(inferProtocolCapabilityFromModel("gpt-4.1-mini")).toBe("text");
@@ -69,10 +69,31 @@ describe("manual channel protocol defaults", () => {
         ]);
     });
 
-    test("manual MiniMax text names stay text", () => {
+    test("manual MiniMax text names stay text and slash-prefixed H3 names infer video", () => {
         expect(inferProtocolCapabilityFromModel("minimax-m2")).toBe("text");
+        expect(inferProtocolCapabilityFromModel("minimax/m2")).toBe("text");
         expect(defaultProtocolForModel("minimax-m2")).toBe("chat-completion");
         expect(ensureModelProfilesWithUiDefaults(["minimax-m2"], undefined)).toEqual([expect.objectContaining({ model: "minimax-m2", capability: "text", protocol: "chat-completion" })]);
+        expect(inferProtocolCapabilityFromModel("minimax/h3")).toBe("video");
+        expect(inferProtocolCapabilityFromModel("minimax/h3-fast")).toBe("video");
+        expect(inferProtocolCapabilityFromModel("minimax/video-01")).toBe("video");
+
+        // Store-layer capability matching and filtering must agree with protocol inference for slash-prefixed H3 names.
+        expect(modelMatchesCapability("goodput::minimax/h3", "video")).toBe(true);
+        expect(modelMatchesCapability("goodput::minimax/h3", "text")).toBe(false);
+        expect(modelMatchesCapability("goodput::minimax/h3-fast", "video")).toBe(true);
+        expect(modelMatchesCapability("goodput::minimax/video-01", "video")).toBe(true);
+        expect(modelMatchesCapability("goodput::minimax/m2", "text")).toBe(true);
+        expect(modelMatchesCapability("goodput::minimax/m2", "video")).toBe(false);
+        const channel = createModelChannel({
+            id: "goodput",
+            name: "GoodPut",
+            baseUrl: "https://api.example.com/v1",
+            apiKey: "test-key",
+            models: ["minimax/h3", "minimax/m2"],
+        });
+        expect(filterModelsByCapability(["goodput::minimax/h3", "goodput::minimax/m2"], "video", [channel])).toEqual(["goodput::minimax/h3"]);
+        expect(filterModelsByCapability(["goodput::minimax/h3", "goodput::minimax/m2"], "text", [channel])).toEqual(["goodput::minimax/m2"]);
     });
 
     test("explicit capability is kept when protocol is missing", () => {

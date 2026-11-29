@@ -1,8 +1,6 @@
 package app
 
 import (
-	"context"
-
 	"infinite-canvas/backend/internal/skills"
 )
 
@@ -44,12 +42,5 @@ func (s *Service) EnsureSkillPackages() error {
 }
 
 func (s *Service) SyncGitHubSkill(userID string, skillID string) (*SkillItem, error) {
-	if s.IsLocalMode() {
-		return nil, BadAuthRequest("本地工作区不支持从 GitHub 同步技能")
-	}
 	return s.skillDomain().SyncGitHubSkill(userID, skillID)
-}
-
-func (s *Service) startSkillSyncWorker(ctx context.Context) {
-	s.skillDomain().StartSyncWorker(ctx)
 }

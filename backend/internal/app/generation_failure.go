@@ -1,10 +1,11 @@
 package app
 
-import "infinite-canvas/backend/internal/generation"
+import (
+	"errors"
+	"strings"
 
-func classifyProviderHTTP(err providerHTTPError) generation.Failure {
-	return generation.ClassifyHTTP(err.StatusCode, err.Status, err.Body)
-}
+	"infinite-canvas/backend/internal/generation"
+)
 
 func classifyTaskFailure(err error) generation.Failure {
 	return generation.ClassifyTaskFailure(err)
@@ -22,14 +23,19 @@ func persistedFailureErrorCode(message string, stage string) string {
 	return generation.PersistedFailureErrorCode(message, stage)
 }
 
-func persistedFailureBlocksRetry(message string, stage string) bool {
-	return generation.PersistedFailureBlocksRetry(message, stage)
+func persistedFailureBlocksRetry(message, stage, errorCode string) bool {
+	return generation.PersistedFailureBlocksRetry(message, stage, errorCode)
+}
+
+// UserFacingErrorMessage projects a user-visible error message without altering stored upstream diagnostics.
+func (s *Service) UserFacingErrorMessage(err error) string {
+	var upstream providerHTTPError
+	if errors.As(err, &upstream) {
+		return strings.TrimSpace(providerUserFacingErrorMessage(err))
+	}
+	return strings.TrimSpace(taskFailureMessage(err))
 }
 
 func (s *Service) UserFacingProviderHTTPError(status int, statusText string, body string) string {
-	message := generation.ClassifyHTTP(status, statusText, body).UserMessage()
-	if s == nil {
-		return message
-	}
-	return s.InterceptResponseText(message)
+	return strings.TrimSpace(generation.ClassifyHTTP(status, statusText, body).UserMessage())
 }

@@ -1,5 +1,7 @@
-import { beefAPIImageContract } from "@/lib/beefapi-image-contracts";
-import { modelProtocolCapability, type ModelProtocol, type ModelProtocolWorkflow } from "@/lib/model-protocols";
+import { beefTVImageContract } from "@/lib/beeftv-image-contracts";
+import { channelForId } from "@/lib/channel-identity";
+import { isManagedGatewayEndpoint } from "@/lib/channel-url";
+import { modelProtocolDefinition, modelProtocolDefinitionFor, type ModelProtocol, type ModelProtocolDefinition, type ModelProtocolWorkflow } from "@/lib/model-protocols";
 import {
     defaultImageCapabilityConfig,
     imageResponseFormatSelectable,
@@ -13,14 +15,6 @@ import {
     sanitizeServerImageCapability,
     STANDARD_IMAGE_SIZE_VALUES,
     upgradeGPTImageCapability,
-    workflowFieldChoiceValues,
-    workflowFieldNumberBounds,
-    workflowFieldOptionValues,
-    workflowFieldPresetOptions,
-    workflowFieldSubmissionValue,
-    workflowImageCapabilityConfig,
-    workflowOutputSizeValue,
-    workflowVideoDefaultSize,
     type ImageCapabilityConfig,
     type ImageResponseFormat,
     type ImageResponseFormatConfig,
@@ -32,6 +26,8 @@ import {
     defaultVideoCapabilityConfig,
     isSeedance25Model,
     isSeedance2Family,
+    isVideoReferenceMode,
+    normalizeVideoGenerationControls,
     normalizeVideoValue,
     resolveVideoRatioValue,
     resolveVideoResolutionValue,
@@ -41,10 +37,18 @@ import {
     videoDurationAllowed,
     videoDurationOptions,
     videoDurationRequirement,
+    videoPrefersReferenceMode,
     videoReferencesForOperation,
     videoResolutionRequest,
+    videoSupportsAdvancedControls,
+    videoSupportsMiddleFrame,
+    videoSupportsReferenceOrder,
     videoSupportsTaskTypeConstraints,
     type VideoCapabilityConfig,
+    type VideoDamageLevel,
+    type VideoGenerationControls,
+    type VideoGenerationControlsCapability,
+    type VideoPromptExpansionMode,
 } from "./model-capabilities-video";
 
 export {
@@ -54,9 +58,11 @@ export {
     imageSizeRequest,
     isSeedance25Model,
     isSeedance2Family,
+    isVideoReferenceMode,
     normalizeCapabilityString,
     normalizeImageSizeSetting,
     normalizeImageValue,
+    normalizeVideoGenerationControls,
     normalizeVideoValue,
     resolveImageResponseFormat,
     resolveVideoRatioValue,
@@ -70,21 +76,22 @@ export {
     videoDurationAllowed,
     videoDurationOptions,
     videoDurationRequirement,
+    videoPrefersReferenceMode,
     videoReferencesForOperation,
     videoResolutionRequest,
+    videoSupportsAdvancedControls,
+    videoSupportsMiddleFrame,
+    videoSupportsReferenceOrder,
     videoSupportsTaskTypeConstraints,
-    workflowFieldChoiceValues,
-    workflowFieldNumberBounds,
-    workflowFieldPresetOptions,
-    workflowFieldSubmissionValue,
-    workflowImageCapabilityConfig,
-    workflowOutputSizeValue,
-    workflowVideoDefaultSize,
     type ImageCapabilityConfig,
     type ImageResponseFormat,
     type ImageResponseFormatConfig,
     type ImageSizeParameter,
     type VideoCapabilityConfig,
+    type VideoDamageLevel,
+    type VideoGenerationControls,
+    type VideoGenerationControlsCapability,
+    type VideoPromptExpansionMode,
 };
 
 export type ModelCapabilityConfig = {
@@ -107,6 +114,8 @@ export type TextCapabilityConfig = {
         maxImageBytes: number;
         maxVideos: number;
         maxVideoBytes: number;
+        maxAudios?: number;
+        maxAudioBytes?: number;
     };
 };
 
@@ -143,38 +152,231 @@ export function normalizeModelCapabilityConfig(config: ModelCapabilityConfig): M
     };
 }
 
-export function defaultModelCapabilityConfig(protocol?: ModelProtocol, model = ""): ModelCapabilityConfig {
+function normalizeWorkflowStrings(values?: string[]): string[] {
+    const result: string[] = [];
+    for (const raw of values || []) {
+        const trimmed = String(raw ?? "").trim();
+        if (trimmed && !result.some((item) => item.toLowerCase() === trimmed.toLowerCase())) {
+            result.push(trimmed);
+        }
+    }
+    return result;
+}
+
+function matchWorkflowString(options: string[], target: string): string {
+    const trimmed = target.trim();
+    if (!trimmed) return "";
+    return options.find((item) => item.trim().toLowerCase() === trimmed.toLowerCase()) || "";
+}
+
+function workflowDefaultString(defaults: Record<string, string | number | boolean> | undefined, ...keys: string[]): string {
+    if (!defaults) return "";
+    for (const key of keys) {
+        const trimmedKey = key.trim();
+        if (!trimmedKey) continue;
+        const value = defaults[trimmedKey];
+        const text = typeof value === "string" ? value : typeof value === "number" && Number.isFinite(value) ? String(value) : typeof value === "boolean" ? String(value) : "";
+        if (text.trim()) return text.trim();
+    }
+    return "";
+}
+
+function workflowDefaultInt(defaults: Record<string, string | number | boolean> | undefined, ...keys: string[]): number | undefined {
+    if (!defaults) return undefined;
+    for (const key of keys) {
+        const trimmedKey = key.trim();
+        if (!trimmedKey) continue;
+        const value = defaults[trimmedKey];
+        if (typeof value === "number" && Number.isFinite(value) && Number.isInteger(value)) return value;
+        if (typeof value === "string" && /^-?\d+$/.test(value.trim())) return Number.parseInt(value.trim(), 10);
+    }
+    return undefined;
+}
+
+export function applyProtocolWorkflowVideoCapability(video: VideoCapabilityConfig, workflow: ModelProtocolWorkflow) {
+    const findParam = (...names: string[]) => {
+        for (const target of names) {
+            const targetLower = target.toLowerCase();
+            const found = workflow.parameters.find((item) => {
+                const name = item.name.trim();
+                const mapped = (item.mapping?.trim() || name).toLowerCase();
+                return mapped === targetLower || name.toLowerCase() === targetLower;
+            });
+            if (found) return found;
+        }
+        return undefined;
+    };
+    const ratioParam = findParam("aspectRatio", "ratio", "size");
+    const resolutionParam = findParam("resolution");
+    const durationParam = findParam("duration");
+    const ratios = normalizeWorkflowStrings(ratioParam?.values);
+    const resolutions = normalizeWorkflowStrings(resolutionParam?.values);
+    if (ratios.length) {
+        video.ratios = ratios;
+        const defRatio = workflowDefaultString(workflow.defaults, ratioParam!.name, "aspectRatio", "ratio");
+        video.defaultRatio = matchWorkflowString(video.ratios, defRatio) || video.ratios[0]!;
+    } else if (resolutions.length) {
+        video.ratios = [];
+        video.defaultRatio = "";
+    }
+    if (resolutions.length) {
+        video.resolutions = resolutions;
+        const defRes = workflowDefaultString(workflow.defaults, resolutionParam!.name, "resolution");
+        video.defaultResolution = matchWorkflowString(video.resolutions, defRes) || video.resolutions[0]!;
+    }
+    if (durationParam) {
+        const defDuration = workflowDefaultInt(workflow.defaults, durationParam.name, "duration");
+        if (durationParam.values?.length) {
+            const values: number[] = [];
+            for (const raw of durationParam.values) {
+                const trimmed = String(raw ?? "").trim();
+                if (!/^-?\d+$/.test(trimmed)) continue;
+                const parsed = Number.parseInt(trimmed, 10);
+                if (parsed > 0 && !values.includes(parsed)) values.push(parsed);
+            }
+            if (values.length) {
+                video.duration = { selection: "enum", values, default: defDuration !== undefined && values.includes(defDuration) ? defDuration : values[0]! };
+            }
+        } else if (typeof durationParam.min === "number" && typeof durationParam.max === "number" && durationParam.min >= 1 && durationParam.max >= durationParam.min) {
+            const min = Math.trunc(durationParam.min);
+            const max = Math.trunc(durationParam.max);
+            const fallbackDefault = defDuration !== undefined && defDuration >= min && defDuration <= max ? defDuration : Math.min(max, Math.max(min, video.duration.default));
+            video.duration = { selection: "range", min, max, step: 1, default: fallbackDefault };
+        } else if (defDuration !== undefined && defDuration > 0) {
+            video.duration = { selection: "enum", values: [defDuration], default: defDuration };
+        }
+    }
+
+    const imagesParam = findParam("images", "image");
+    const videosParam = findParam("videos", "video");
+    const audiosParam = findParam("audios", "audio");
+    if (imagesParam || videosParam || audiosParam) {
+        const mediaBounds = (param: ModelProtocolWorkflow["parameters"][number] | undefined, defaultMax: number): [number, number] => {
+            if (!param) return [0, 0];
+            let maxCount = param.type.trim().toLowerCase() !== "array" ? 1 : defaultMax;
+            if (typeof param.max === "number" && Number.isFinite(param.max) && param.max >= 0) {
+                maxCount = Math.trunc(param.max);
+            }
+            let minCount = 0;
+            if (typeof param.min === "number" && Number.isFinite(param.min) && param.min > 0) {
+                minCount = Math.trunc(param.min);
+            } else if (param.required && maxCount > 0) {
+                minCount = 1;
+            }
+            if (minCount > maxCount) minCount = maxCount;
+            return [minCount, maxCount];
+        };
+        const [imgMin, imgMax] = mediaBounds(imagesParam, 9);
+        const [, vidMax] = mediaBounds(videosParam, 3);
+        const [, audMax] = mediaBounds(audiosParam, 3);
+        video.references.minImages = imgMin;
+        video.references.maxImages = imgMax;
+        if (videosParam) {
+            video.references.maxVideos = vidMax;
+            if (vidMax > 0 && video.references.maxVideoBytes === 0) {
+                video.references.maxVideoBytes = 200 * 1024 * 1024;
+                video.references.maxVideoDurationSeconds = 15;
+            }
+        }
+        if (audiosParam) {
+            video.references.maxAudios = audMax;
+            if (audMax > 0 && video.references.maxAudioBytes === 0) {
+                video.references.maxAudioBytes = 15 * 1024 * 1024;
+                video.references.maxAudioDurationSeconds = 15;
+            }
+        }
+        const promptParam = findParam("prompt");
+        const ops: string[] = [];
+        const allowsTextToVideo =
+            imgMin === 0 &&
+            !videosParam?.required &&
+            !audiosParam?.required &&
+            (Boolean(promptParam) || (imgMax === 0 && vidMax === 0 && audMax === 0));
+        if (allowsTextToVideo) ops.push("text_to_video");
+        if (imgMax > 0) ops.push("image_to_video");
+        if (imgMax > 1 || vidMax > 0 || audMax > 0) ops.push("reference_to_video");
+        if (ops.length === 0) ops.push("text_to_video");
+        video.operations = ops;
+        if (!video.operations.includes(video.defaultOperation)) {
+            video.defaultOperation = video.operations[0]!;
+        }
+    }
+}
+
+export function hasUserModelCapability(
+    profile?: { capabilitySource?: "user"; capabilityConfig?: ModelCapabilityConfig } | null,
+): boolean {
+    return profile?.capabilitySource === "user" && Boolean(profile.capabilityConfig);
+}
+
+export function hasVersionedModelCapability(
+    profile?: {
+        capability?: string;
+        capabilityConfig?: ModelCapabilityConfig;
+        imageCapabilitiesVersion?: string;
+        videoCapabilitiesVersion?: string;
+        mediaCapabilitiesVersion?: string;
+    } | null,
+    capability?: string,
+): boolean {
+    const cap = (capability || profile?.capability || "").trim();
+    if (cap === "image") {
+        return Boolean(profile?.imageCapabilitiesVersion?.trim() && sanitizeServerImageCapability(profile.capabilityConfig?.image));
+    }
+    if (cap === "video") {
+        return Boolean(versionedVideoCapability(profile?.capabilityConfig?.video, profile?.videoCapabilitiesVersion));
+    }
+    if (cap === "audio") {
+        return Boolean(profile?.mediaCapabilitiesVersion?.trim());
+    }
+    return false;
+}
+
+export function capabilityForAssignedProtocol(
+    profile: { model: string; capability?: string; capabilitySource?: "user"; capabilityConfig?: ModelCapabilityConfig },
+    protocol: ModelProtocol | undefined,
+    protocols?: ModelProtocolDefinition[],
+    options?: { keepNonMediaExisting?: boolean },
+): { capabilitySource?: "user"; capabilityConfig?: ModelCapabilityConfig } {
+    if (hasUserModelCapability(profile)) {
+        return { capabilitySource: "user", capabilityConfig: profile.capabilityConfig };
+    }
+    if ((profile.capability === "image" || profile.capability === "video") && protocol) {
+        return { capabilitySource: undefined, capabilityConfig: defaultModelCapabilityConfig(protocol, profile.model, protocols) };
+    }
+    return {
+        capabilitySource: undefined,
+        capabilityConfig: options?.keepNonMediaExisting ? profile.capabilityConfig : undefined,
+    };
+}
+
+export function defaultModelCapabilityConfig(protocol?: ModelProtocol, model = "", protocols?: ModelProtocolDefinition[]): ModelCapabilityConfig {
     const text: TextCapabilityConfig = {
         streaming: true,
         // 文本模型的视觉能力必须由管理员明确开启，不能根据模型名猜测。
-        references: { promptMaxChars: 32000, maxImages: 0, maxImageBytes: 0, maxVideos: 0, maxVideoBytes: 0 },
+        references: { promptMaxChars: 32000, maxImages: 0, maxImageBytes: 0, maxVideos: 0, maxVideoBytes: 0, maxAudios: 0, maxAudioBytes: 0 },
     };
+    const video = defaultVideoCapabilityConfig(protocol, model);
+    const separator = model.lastIndexOf("::");
+    const wantModel = (separator >= 0 ? model.slice(separator + 2) : model).trim();
+    const workflow = protocols?.length && wantModel
+        ? (modelProtocolDefinitionFor(protocol, "video", protocols) || modelProtocolDefinition(protocol, protocols))?.workflows?.find((item) => item.id === wantModel && item.capability === "video")
+        : undefined;
+    if (workflow) applyProtocolWorkflowVideoCapability(video, workflow);
     return {
         version: 1,
         text,
         image: defaultImageCapabilityConfig(protocol, model),
-        video: defaultVideoCapabilityConfig(protocol, model),
+        video,
     };
 }
 
-export function pluginWorkflowCapabilityConfig(protocol: ModelProtocol, workflow: ModelProtocolWorkflow): ModelCapabilityConfig | undefined {
-    if (workflow.capability !== "image" && workflow.capability !== "video") return undefined;
-    const fallback = defaultModelCapabilityConfig(protocol, workflow.id);
-    const fields: WorkflowVideoFieldLike[] = workflow.parameters.map((parameter) => ({
-        fieldName: parameter.name,
-        source: parameter.mapping,
-        fieldType: parameter.type,
-        options: parameter.values,
-        defaultValue: workflow.defaults?.[parameter.name],
-    }));
-    if (workflow.capability === "image") {
-        return { ...fallback, image: workflowImageCapabilityConfig(fields, fallback.image!) };
-    }
-    return { ...fallback, video: workflowVideoCapabilityConfig(fields, fallback.video!) };
-}
-
 export function modelCapabilityConfigFor(
+<<<<<<< HEAD
     config: { channels: Array<{ id: string; models: string[]; baseUrl?: string; credentialRef?: string; interfaceType?: ModelProtocol; modelProfiles?: Array<{ model: string; capability?: string; capabilityConfig?: ModelCapabilityConfig; protocol?: ModelProtocol; imageCapabilitiesVersion?: string; videoCapabilitiesVersion?: string }> }>; taskWorkflowProvider?: string; comfyUI?: { workflowId: string; workflows: Array<{ workflowId: string; workflowJson?: Record<string, unknown>; fields?: WorkflowVideoFieldLike[] }> } },
+=======
+    config: { channels: Array<{ id: string; legacyIds?: string[]; models: string[]; baseUrl?: string; credentialRef?: string; interfaceType?: ModelProtocol; modelProfiles?: Array<{ model: string; capability?: string; capabilityConfig?: ModelCapabilityConfig; protocol?: ModelProtocol; imageCapabilitiesVersion?: string; videoCapabilitiesVersion?: string }> }> },
+>>>>>>> upstream/main
     model: string,
 ): ModelCapabilityConfig {
     if (config.taskWorkflowProvider === "comfyui" || model.startsWith("comfyui::")) {
@@ -187,7 +389,7 @@ export function modelCapabilityConfigFor(
     const separator = model.indexOf("::");
     const channelId = separator >= 0 ? model.slice(0, separator) : "";
     const modelName = separator >= 0 ? model.slice(separator + 2) : model;
-    const channel = config.channels.find((item) => item.id === channelId) || config.channels.find((item) => item.models.includes(modelName));
+    const channel = channelForId(config.channels, channelId) || config.channels.find((item) => item.models.includes(modelName));
     // Older desktop config migrations can leave two entries for the same model:
     // a legacy operation-only array followed by the real capability object. The
     // first-match lookup silently selected the malformed legacy entry, so video
@@ -200,9 +402,9 @@ export function modelCapabilityConfigFor(
     if (sourcedVideo) return { ...defaultModelCapabilityConfig(), video: sourcedVideo };
     const fallback = defaultModelCapabilityConfig(protocol, modelName);
     // Official gateway contracts also upgrade capabilities cached by older installs.
-    try {
-        if (protocol === "openai-image" && beefAPIImageContract(modelName)?.fixedOutputs && ["beeftv.app", "beefapi.com", "enterprise.beefapi.com", "whatstoken.ai", "www.whatstoken.ai"].includes(new URL(channel?.baseUrl || "").hostname.toLowerCase())) return fallback;
-    } catch { /* Config without a public endpoint uses its stored capabilities. */ }
+    if (protocol === "openai-image" && beefTVImageContract(modelName)?.fixedOutputs && isManagedGatewayEndpoint(channel?.baseUrl)) {
+        return fallback;
+    }
     if (!profile?.capabilityConfig) {
         alignDocumentedVideoRouteLimits(fallback.video, protocol, modelName, channel);
         return fallback;
@@ -214,6 +416,7 @@ export function modelCapabilityConfigFor(
     const image = upgradeGPTImageCapability(mergeConfiguredImageCapability(fallback.image!, capabilityConfig.image), protocol, modelName);
     return { ...fallback, ...capabilityConfig, text, image, video };
 }
+<<<<<<< HEAD
 
 // 工作流字段是供应商参数的唯一事实来源；不能用普通视频模型的固定清晰度列表覆盖它。
 export type WorkflowVideoFieldLike = {
@@ -584,3 +787,5 @@ function matchWorkflowValue(value: string, options: string[]) {
     if (!value) return "";
     return options.find((option) => option.toLowerCase() === value.toLowerCase()) || options.find((option) => option.replace(/p$/i, "").toLowerCase() === value.replace(/p$/i, "").toLowerCase()) || "";
 }
+=======
+>>>>>>> upstream/main

@@ -1,3 +1,15 @@
+import {
+    equalSerializedValue,
+    GENERATION_BIND_METADATA_KEYS,
+    GENERATION_ERROR_METADATA_KEYS,
+    GENERATION_MEDIA_RESULT_KEYS,
+    isInFlightGenerationTelemetryState,
+    isNonEmptyMediaRef,
+    stripStaleFileUploadMetadata,
+    TRANSIENT_TASK_TELEMETRY_KEYS,
+} from "@/lib/canvas/canvas-node-metadata-contract";
+import { reconcileCanvasUploadNode } from "@/lib/canvas/canvas-upload-rebase";
+import { readyTaskOutcome } from "@/lib/task-outcome";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 import type { CanvasConnection, CanvasNodeData } from "@/types/canvas";
 
@@ -10,28 +22,28 @@ const VIEW_PREFERENCE_KEYS = new Set(["viewport", "appearance", "backgroundMode"
 const SERVER_OWNED_KEYS = new Set(["revision", "updatedAt", "remoteContentHash", "createdAt"]);
 const ENTITY_LIST_KEYS = new Set(["nodes", "connections", "chatSessions"]);
 const SKIP_GENERIC_KEYS = new Set(["id", ...VIEW_PREFERENCE_KEYS, ...SERVER_OWNED_KEYS, ...ENTITY_LIST_KEYS]);
+const GENERATION_MEDIA_RESULT_KEY_SET = new Set<string>(GENERATION_MEDIA_RESULT_KEYS);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
     return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function equal(left: unknown, right: unknown) {
-    if (Object.is(left, right)) return true;
-    try {
-        return JSON.stringify(left) === JSON.stringify(right);
-    } catch {
-        return false;
-    }
-}
-
 function mergeField(base: unknown, local: unknown, remote: unknown, conflict: { value: boolean }): unknown {
-    if (equal(local, base)) return remote;
-    if (equal(remote, base) || equal(local, remote)) return local;
+    if (equalSerializedValue(local, base)) return remote;
+    if (equalSerializedValue(remote, base) || equalSerializedValue(local, remote)) return local;
     if (isPlainObject(local) && isPlainObject(remote)) {
         return mergeObject(isPlainObject(base) ? base : {}, local, remote, conflict);
     }
     conflict.value = true;
     return local;
+}
+
+function hasDefinedProperty(object: Record<string, unknown>, key: string): boolean {
+    return Object.prototype.hasOwnProperty.call(object, key) && object[key] !== undefined;
+}
+
+function isClearedProperty(object: Record<string, unknown>, key: string): boolean {
+    return !hasDefinedProperty(object, key) || object[key] === null;
 }
 
 function mergeObject(
@@ -43,19 +55,20 @@ function mergeObject(
     const merged: Record<string, unknown> = {};
     for (const key of new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)])) {
         if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
-        const baseHas = Object.prototype.hasOwnProperty.call(base, key);
-        const localHas = Object.prototype.hasOwnProperty.call(local, key);
-        const remoteHas = Object.prototype.hasOwnProperty.call(remote, key);
+        const baseHas = hasDefinedProperty(base, key);
+        const localHas = hasDefinedProperty(local, key);
+        const remoteHas = hasDefinedProperty(remote, key);
         if (!localHas && baseHas) {
-            if (remoteHas && !equal(remote[key], base[key])) conflict.value = true;
+            if (remoteHas && !isClearedProperty(remote, key) && !equalSerializedValue(remote[key], base[key])) conflict.value = true;
             continue;
         }
         if (!localHas) {
-            if (remoteHas) merged[key] = remote[key];
+            if (remoteHas && !isClearedProperty(remote, key)) merged[key] = remote[key];
             continue;
         }
         if (!remoteHas) {
-            if (baseHas && !equal(local[key], base[key])) {
+            if (isClearedProperty(local, key)) continue;
+            if (baseHas && !equalSerializedValue(local[key], base[key])) {
                 conflict.value = true;
                 merged[key] = local[key];
             } else if (!baseHas) {
@@ -72,42 +85,6 @@ function mergeObject(
     return merged;
 }
 
-const GENERATION_MEDIA_RESULT_KEYS = ["content", "storageKey", "assetId"] as const;
-const GENERATION_MEDIA_RESULT_KEY_SET = new Set<string>(GENERATION_MEDIA_RESULT_KEYS);
-
-const GENERATION_BIND_METADATA_KEYS = [
-    ...GENERATION_MEDIA_RESULT_KEYS,
-    "mimeType",
-    "bytes",
-    "naturalWidth",
-    "naturalHeight",
-    "durationMs",
-    "nodeRole",
-    "resultOrigin",
-    "generationEffectKeys",
-    "status",
-    "taskOutcome",
-    "taskStatus",
-    "taskProgress",
-    "taskStage",
-    "taskCompletedAt",
-    "taskUpdatedAt",
-] as const;
-
-const GENERATION_ERROR_METADATA_KEYS = [
-    "errorDetails",
-    "generationErrorCode",
-    "generationErrorSummary",
-    "generationProviderCode",
-    "taskFailureDiagnostics",
-    "generationFailure",
-    "generationPreflightError",
-    "taskOutcomeSource",
-    "failedPromptFingerprint",
-    "failedInputFingerprint",
-    "processingLabel",
-] as const;
-
 function nodeTaskId(node: CanvasNodeData | undefined) {
     const taskId = node?.metadata?.taskId;
     return typeof taskId === "string" ? taskId.trim() : "";
@@ -117,10 +94,6 @@ function ownMetadataString(metadata: CanvasNodeData["metadata"] | undefined, key
     if (!metadata || !Object.prototype.hasOwnProperty.call(metadata, key)) return undefined;
     const value = (metadata as Record<string, unknown>)[key];
     return typeof value === "string" ? value : undefined;
-}
-
-function nonemptyMediaRef(value: unknown): value is string {
-    return typeof value === "string" && value.trim().length > 0;
 }
 
 function hasInFlightTaskOutcome(value: unknown) {
@@ -141,14 +114,14 @@ function isInFlightGenerationOverlay(node: CanvasNodeData) {
 function remoteHasBoundGenerationResult(node: CanvasNodeData | undefined) {
     const meta = node?.metadata;
     if (!meta || meta.status !== "success") return false;
-    return nonemptyMediaRef(meta.content) || nonemptyMediaRef(meta.storageKey) || nonemptyMediaRef(meta.assetId);
+    return isNonEmptyMediaRef(meta.content) || isNonEmptyMediaRef(meta.storageKey) || isNonEmptyMediaRef(meta.assetId);
 }
 
 function hasTrueGenerationContentConflict(base: CanvasNodeData | undefined, local: CanvasNodeData, remote: CanvasNodeData) {
     const localContent = ownMetadataString(local.metadata, "content");
     if (localContent === undefined) return false;
     // loading/error + 空串是恢复 overlay，不是人把已绑定 success 清掉。
-    if (!nonemptyMediaRef(localContent) && isInFlightGenerationOverlay(local)) return false;
+    if (!isNonEmptyMediaRef(localContent) && isInFlightGenerationOverlay(local)) return false;
     const remoteContent = ownMetadataString(remote.metadata, "content") ?? "";
     const baseContent = ownMetadataString(base?.metadata, "content") ?? "";
     return localContent !== remoteContent && localContent !== baseContent;
@@ -180,12 +153,12 @@ export function settleInFlightGenerationOverlay(input: {
         for (const key of GENERATION_BIND_METADATA_KEYS) {
             if (GENERATION_MEDIA_RESULT_KEY_SET.has(key)) {
                 const value = remoteMeta[key];
-                if (nonemptyMediaRef(value)) {
+                if (isNonEmptyMediaRef(value)) {
                     (metadata as Record<string, unknown>)[key] = value;
                 }
                 continue;
             }
-            if (Object.prototype.hasOwnProperty.call(remoteMeta, key) && remoteMeta[key] !== undefined) {
+            if (Object.prototype.hasOwnProperty.call(remoteMeta, key) && remoteMeta[key] !== undefined && remoteMeta[key] !== null) {
                 (metadata as Record<string, unknown>)[key] = remoteMeta[key];
             } else {
                 delete (metadata as Record<string, unknown>)[key];
@@ -195,7 +168,7 @@ export function settleInFlightGenerationOverlay(input: {
             delete (metadata as Record<string, unknown>)[key];
         }
         if (!isPlainObject(metadata.taskOutcome) || hasInFlightTaskOutcome(metadata.taskOutcome)) {
-            metadata.taskOutcome = { phase: "ready", regenerate: "allowed", reason: "result_ready" };
+            metadata.taskOutcome = readyTaskOutcome();
         }
         changed = true;
         return { ...localNode, metadata };
@@ -205,9 +178,194 @@ export function settleInFlightGenerationOverlay(input: {
 
 // 节点级 createdAt/updatedAt 由编辑器在打开和编辑时补写，服务端写入的节点常常没有；
 // 它们不是用户编辑，远端删掉的节点不能只因为这两个字段不同就被留下。
+function stripNodeTimestamps(node: CanvasNodeData | undefined): Record<string, unknown> {
+    if (!node) return {};
+    const { createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = node;
+    return rest as unknown as Record<string, unknown>;
+}
+
 function sameNodeIgnoringTimestamps(left: CanvasNodeData, right: CanvasNodeData) {
-    const strip = ({ createdAt: _createdAt, updatedAt: _updatedAt, ...rest }: CanvasNodeData) => rest;
-    return equal(strip(left), strip(right));
+    return equalSerializedValue(stripNodeTimestamps(left), stripNodeTimestamps(right));
+}
+
+const TASK_LIFECYCLE_NON_MEDIA_KEYS = [
+    "taskId",
+    ...GENERATION_BIND_METADATA_KEYS.filter((key) => !GENERATION_MEDIA_RESULT_KEY_SET.has(key)),
+    ...GENERATION_ERROR_METADATA_KEYS,
+] as const;
+
+const SAME_ACTIVE_TASK_SETTLED_TELEMETRY_KEYS = [
+    ...TRANSIENT_TASK_TELEMETRY_KEYS,
+    "processingLabel",
+    "taskOutcome",
+] as const;
+
+function outcomePhaseRank(value: unknown): number {
+    if (!isPlainObject(value)) return 0;
+    const phase = value.phase;
+    if (phase === "ready" || phase === "failed") return 4;
+    if (phase === "retrievable") return 3;
+    if (phase === "fetching") return 2;
+    if (phase === "running") return 1;
+    return 0;
+}
+
+function resolveSameActiveTaskTelemetryField(
+    key: (typeof SAME_ACTIVE_TASK_SETTLED_TELEMETRY_KEYS)[number],
+    baseMeta: Record<string, unknown>,
+    localMeta: Record<string, unknown>,
+    remoteMeta: Record<string, unknown>,
+    localInFlight: boolean,
+    remoteInFlight: boolean,
+    remoteIsNewer: boolean,
+): unknown {
+    const lHas = hasDefinedProperty(localMeta, key);
+    const rHas = hasDefinedProperty(remoteMeta, key);
+    const bHas = hasDefinedProperty(baseMeta, key);
+
+    if (key !== "taskOutcome") {
+        if (localInFlight && remoteInFlight) return undefined;
+        if (localInFlight && !remoteInFlight) return rHas ? remoteMeta[key] : undefined;
+        if (!localInFlight && remoteInFlight) return lHas ? localMeta[key] : undefined;
+    }
+
+    if (!lHas && !rHas) return undefined;
+    // 不因单侧缺失字段而清空对侧已落定的权威/追踪字段。
+    if (lHas && !rHas) return localMeta[key];
+    if (!lHas && rHas) return remoteMeta[key];
+
+    const lVal = localMeta[key];
+    const rVal = remoteMeta[key];
+    if (equalSerializedValue(lVal, rVal)) return lVal;
+    if (bHas && equalSerializedValue(lVal, baseMeta[key])) return rVal;
+    if (bHas && equalSerializedValue(rVal, baseMeta[key])) return lVal;
+
+    if (key === "taskOutcome") {
+        const lRank = outcomePhaseRank(lVal);
+        const rRank = outcomePhaseRank(rVal);
+        if (rRank !== lRank) return rRank > lRank ? rVal : lVal;
+    }
+    return remoteIsNewer ? rVal : lVal;
+}
+
+function isNodeInFlightTaskTelemetry(node: CanvasNodeData | undefined): boolean {
+    const metadata = node?.metadata;
+    if (!metadata || metadata.status !== "loading" || !nodeTaskId(node)) return false;
+    return isInFlightGenerationTelemetryState({
+        status: metadata.taskStatus,
+        stage: metadata.taskStage,
+        outcome: isPlainObject(metadata.taskOutcome) ? (metadata.taskOutcome as { phase?: string }) : undefined,
+    });
+}
+
+function stripInFlightTaskTelemetry(node: CanvasNodeData | undefined): CanvasNodeData | undefined {
+    const metadata = node?.metadata;
+    if (!metadata || !isNodeInFlightTaskTelemetry(node)) {
+        return node;
+    }
+    const record = metadata as Record<string, unknown>;
+    const stripDepthLabel = Boolean(metadata.depthSourceNodeId || metadata.taskType === "depth_capture") && record.processingLabel !== undefined;
+    if (!stripDepthLabel && !TRANSIENT_TASK_TELEMETRY_KEYS.some((key) => record[key] !== undefined)) {
+        return node;
+    }
+    const cleaned: Record<string, unknown> = { ...record };
+    for (const key of TRANSIENT_TASK_TELEMETRY_KEYS) {
+        delete cleaned[key];
+    }
+    if (stripDepthLabel) {
+        delete cleaned.processingLabel;
+    }
+    return { ...node, metadata: cleaned as CanvasNodeData["metadata"] };
+}
+
+function mergeCanvasNodeItem(
+    baseItem: CanvasNodeData | undefined,
+    localItem: CanvasNodeData,
+    remoteItem: CanvasNodeData,
+    conflict: { value: boolean },
+): CanvasNodeData {
+    const uploadReconciled = reconcileCanvasUploadNode(baseItem, localItem, remoteItem, conflict);
+    const localInFlight = isNodeInFlightTaskTelemetry(uploadReconciled.local);
+    const remoteInFlight = isNodeInFlightTaskTelemetry(uploadReconciled.remote);
+    const baseClean = stripInFlightTaskTelemetry(uploadReconciled.base);
+    let localNormalized = stripInFlightTaskTelemetry(uploadReconciled.local)!;
+    let remoteNormalized = stripInFlightTaskTelemetry(uploadReconciled.remote)!;
+
+    const taskId = nodeTaskId(localNormalized);
+    const baseMeta = (baseClean?.metadata || {}) as Record<string, unknown>;
+    const localMeta = (localNormalized.metadata || {}) as Record<string, unknown>;
+    const sameActiveTaskStatus =
+        Boolean(taskId) &&
+        nodeTaskId(remoteNormalized) === taskId &&
+        localNormalized.metadata?.status === "loading" &&
+        remoteNormalized.metadata?.status === "loading" &&
+        localNormalized.metadata?.taskStatus === remoteNormalized.metadata?.taskStatus;
+    if (
+        sameActiveTaskStatus &&
+        !remoteHasBoundGenerationResult(remoteNormalized) &&
+        !hasTrueGenerationContentConflict(baseClean, localNormalized, remoteNormalized)
+    ) {
+        // 同一活跃任务在取回结果/待恢复阶段按字段结合基线合并：本端未改时采纳远端新进度/结果状态，
+        // 单侧缺失字段时保留已定义值，双侧同时推进时按更新时间戳与结果阶段演进消解，不制造假三路冲突。
+        const remoteNormMeta = (remoteNormalized.metadata || {}) as Record<string, unknown>;
+        const localUpdatedAt = typeof localMeta.taskUpdatedAt === "string" ? localMeta.taskUpdatedAt : "";
+        const remoteUpdatedAt = typeof remoteNormMeta.taskUpdatedAt === "string" ? remoteNormMeta.taskUpdatedAt : "";
+        const remoteIsNewer = Boolean(localUpdatedAt && remoteUpdatedAt && remoteUpdatedAt > localUpdatedAt);
+        const alignedLocalMeta: Record<string, unknown> = { ...localMeta };
+        const alignedRemoteMeta: Record<string, unknown> = { ...remoteNormMeta };
+        for (const key of SAME_ACTIVE_TASK_SETTLED_TELEMETRY_KEYS) {
+            const resolved = resolveSameActiveTaskTelemetryField(
+                key,
+                baseMeta,
+                localMeta,
+                remoteNormMeta,
+                localInFlight,
+                remoteInFlight,
+                remoteIsNewer,
+            );
+            if (resolved !== undefined) {
+                alignedLocalMeta[key] = resolved;
+                alignedRemoteMeta[key] = resolved;
+            } else {
+                delete alignedLocalMeta[key];
+                delete alignedRemoteMeta[key];
+            }
+        }
+        localNormalized = { ...localNormalized, metadata: alignedLocalMeta as CanvasNodeData["metadata"] };
+        remoteNormalized = { ...remoteNormalized, metadata: alignedRemoteMeta as CanvasNodeData["metadata"] };
+    } else if (
+        !sameActiveTaskStatus &&
+        TASK_LIFECYCLE_NON_MEDIA_KEYS.some(key => !equalSerializedValue(baseMeta[key], localMeta[key])) &&
+        !remoteHasBoundGenerationResult(remoteNormalized) &&
+        !hasTrueGenerationContentConflict(baseClean, localNormalized, remoteNormalized) &&
+        (localNormalized.metadata?.status === "loading" || localNormalized.metadata?.status === "error") &&
+        (remoteNormalized.metadata?.status === "loading" || remoteNormalized.metadata?.status === "error")
+    ) {
+        const alignedMeta: Record<string, unknown> = { ...(remoteNormalized.metadata || {}) };
+        for (const key of TASK_LIFECYCLE_NON_MEDIA_KEYS) {
+            if (hasDefinedProperty(localMeta, key)) {
+                alignedMeta[key] = localMeta[key];
+            } else {
+                delete alignedMeta[key];
+            }
+        }
+        remoteNormalized = { ...remoteNormalized, metadata: alignedMeta as CanvasNodeData["metadata"] };
+    }
+    const merged = stripStaleFileUploadMetadata(
+        mergeObject(
+            stripNodeTimestamps(baseClean),
+            stripNodeTimestamps(localNormalized),
+            stripNodeTimestamps(remoteNormalized),
+            conflict,
+        ) as unknown as CanvasNodeData,
+    );
+    const createdAt = localItem.createdAt || remoteItem.createdAt || baseItem?.createdAt;
+    const updatedAt = localItem.updatedAt || remoteItem.updatedAt || baseItem?.updatedAt;
+    return {
+        ...merged,
+        ...(createdAt ? { createdAt } : {}),
+        ...(updatedAt ? { updatedAt } : {}),
+    };
 }
 
 function mergeEntityList<T extends { id: string }>(
@@ -215,7 +373,8 @@ function mergeEntityList<T extends { id: string }>(
     local: T[] | undefined,
     remote: T[] | undefined,
     conflict: { value: boolean },
-    sameAsBase: (local: T, base: T) => boolean = equal,
+    sameAsBase: (local: T, base: T) => boolean = equalSerializedValue,
+    mergeItem?: (baseItem: T | undefined, localItem: T, remoteItem: T, conflict: { value: boolean }) => T,
 ): T[] {
     const baseItems = Array.isArray(base) ? base : [];
     const localItems = Array.isArray(local) ? local : [];
@@ -233,7 +392,7 @@ function mergeEntityList<T extends { id: string }>(
         const localItem = localById.get(id);
         const remoteItem = remoteById.get(id);
         if (baseItem && !localItem) {
-            if (remoteItem && !equal(remoteItem, baseItem)) conflict.value = true;
+            if (remoteItem && !sameAsBase(remoteItem, baseItem)) conflict.value = true;
             return;
         }
         if (baseItem && !remoteItem) {
@@ -244,12 +403,16 @@ function mergeEntityList<T extends { id: string }>(
             return;
         }
         if (localItem && remoteItem) {
-            result.push(mergeObject(
-                (baseItem || {}) as unknown as Record<string, unknown>,
-                localItem as unknown as Record<string, unknown>,
-                remoteItem as unknown as Record<string, unknown>,
-                conflict,
-            ) as unknown as T);
+            result.push(
+                mergeItem
+                    ? mergeItem(baseItem, localItem, remoteItem, conflict)
+                    : (mergeObject(
+                          (baseItem || {}) as unknown as Record<string, unknown>,
+                          localItem as unknown as Record<string, unknown>,
+                          remoteItem as unknown as Record<string, unknown>,
+                          conflict,
+                      ) as unknown as T),
+            );
             return;
         }
         if (localItem) {
@@ -287,7 +450,14 @@ export function rebaseCanvasDocumentThreeWay(input: {
         ...generic,
         id: input.local.id,
         title: (generic.title as string | undefined) ?? input.local.title,
-        nodes: mergeEntityList<CanvasNodeData>(input.base.nodes, input.local.nodes, input.remote.nodes, conflict, sameNodeIgnoringTimestamps),
+        nodes: mergeEntityList<CanvasNodeData>(
+            input.base.nodes?.map((node) => stripStaleFileUploadMetadata(node)),
+            input.local.nodes?.map((node) => stripStaleFileUploadMetadata(node)),
+            input.remote.nodes?.map((node) => stripStaleFileUploadMetadata(node)),
+            conflict,
+            sameNodeIgnoringTimestamps,
+            mergeCanvasNodeItem,
+        ),
         connections: mergeEntityList<CanvasConnection>(input.base.connections, input.local.connections, input.remote.connections, conflict),
         chatSessions: mergeEntityList(input.base.chatSessions, input.local.chatSessions, input.remote.chatSessions, conflict),
         viewport: input.local.viewport || input.remote.viewport,

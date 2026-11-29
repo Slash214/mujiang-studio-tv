@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"github.com/gin-gonic/gin"
+	"infinite-canvas/backend/internal/generation"
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/topaz"
 	"net/http"
@@ -13,7 +14,7 @@ type mediaUpscaleService interface {
 	workspaceOwners
 	runtimePolicies
 	RecoverMediaUpscale(ctx context.Context, user, id string) (*model.Task, error)
-	MediaUpscaleCapabilities() map[string]any
+	MediaUpscaleCapabilities(ctx context.Context) map[string]any
 	EstimateMediaUpscale(ctx context.Context, user string, request topaz.Request) (map[string]any, error)
 	CreateMediaUpscale(ctx context.Context, user string, request topaz.Request) (*model.Task, error)
 }
@@ -36,11 +37,13 @@ func registerMediaUpscaleRoutes(r *gin.RouterGroup, svc mediaUpscaleService) {
 		ok(c, task)
 	})
 	r.GET("/media-upscale/capabilities", func(c *gin.Context) {
-		if _, e := currentUser(c, svc); e != nil {
+		user, e := currentUser(c, svc)
+		if e != nil {
 			failService(c, e)
 			return
 		}
-		ok(c, svc.MediaUpscaleCapabilities())
+		ctx := generation.WithCallMeta(c.Request.Context(), generation.CallMeta{UserID: user.ID})
+		ok(c, svc.MediaUpscaleCapabilities(ctx))
 	})
 	for _, path := range []string{"estimate", "tasks"} {
 		action := path
@@ -54,7 +57,7 @@ func registerMediaUpscaleRoutes(r *gin.RouterGroup, svc mediaUpscaleService) {
 				return
 			}
 			policy, available := loadRuntimePolicy(c, svc)
-			if !available || !enforceRateLimit(c, "media-upscale:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
+			if !available || !enforcePolicyRateLimit(c, policy, "media-upscale:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
 				return
 			}
 			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)

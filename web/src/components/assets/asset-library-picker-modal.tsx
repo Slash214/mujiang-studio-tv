@@ -8,14 +8,15 @@ import { useUserStore } from "@/stores/use-user-store";
 
 import { AssetMediaPreview } from "@/components/asset-media-preview";
 import { AssetLibraryCard } from "@/components/assets/asset-library-card";
-import { assetPickerQueryKey } from "@/components/assets/asset-view-session";
+import { assetFolderQueryKey, assetPickerQueryKey } from "@/components/assets/asset-view-session";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import { PaginationBar } from "@/components/layout/workspace-page";
 import { cn } from "@/lib/utils";
 import type { ExternalAssetPickerReference } from "@/lib/plugins/plugin-types";
 import type { Asset } from "@/stores/use-asset-store";
 import { loadAssetLibraryPage } from "@/services/local-workspace-sync";
-import { isUnsavedWorkspaceAsset, usesWorkspaceAssetLibraryApi, workspaceAssetTraversalTotal } from "@/services/workspace-asset-read";
+import { listWorkspaceAssetFolders, usesWorkspaceAssetFolderApi } from "@/services/workspace-asset-folders";
+import { isUnsavedWorkspaceAsset, usesWorkspaceAssetLibraryApi, workspaceAssetCountSum, workspaceAssetTraversalTotal } from "@/services/workspace-asset-read";
 
 export type AssetPickerMediaKind = "image" | "video" | "audio" | "text";
 
@@ -82,11 +83,39 @@ type Props = {
         };
     };
     onClose: () => void;
-    onConfirm: (ids: string[]) => Promise<void> | void;
+    onConfirm: (ids: string[], selectedItems: AssetLibraryPickerItem[]) => Promise<void> | void;
     onFolderAction?: (folderId: string) => Promise<void> | void;
 };
 
-export function AssetLibraryPickerModal({
+export function AssetLibraryPickerModal(props: Props) {
+    const [working, setWorking] = useState(false);
+
+    useEffect(() => {
+        if (!props.open) setWorking(false);
+    }, [props.open]);
+
+    return (
+        <AppModal
+            centered
+            open={props.open}
+            footer={null}
+            title={null}
+            destroyOnHidden
+            closable={!working}
+            mask={{ closable: !working }}
+            keyboard={!working}
+            onCancel={() => {
+                if (!working) props.onClose();
+            }}
+            className="workspace-modal workspace-modal-wide asset-library-picker-modal"
+            flush
+        >
+            <AssetLibraryPickerContent {...props} working={working} setWorking={setWorking} />
+        </AppModal>
+    );
+}
+
+export function AssetLibraryPickerContent({
     remoteLibrary = false,
     remoteKind,
     mediaKinds = DEFAULT_MEDIA_KINDS,
@@ -112,7 +141,9 @@ export function AssetLibraryPickerModal({
     onClose,
     onConfirm,
     onFolderAction,
-}: Props) {
+    working: controlledWorking,
+    setWorking: controlledSetWorking,
+}: Props & { working?: boolean; setWorking?: (working: boolean) => void }) {
     const [category, setCategory] = useState(initialCategory);
     const [mediaKind, setMediaKind] = useState<AssetPickerMediaKind | "all">("all");
     const [folderId, setFolderId] = useState(initialFolderId);
@@ -121,7 +152,10 @@ export function AssetLibraryPickerModal({
     const [keyword, setKeyword] = useState("");
     const [selected, setSelected] = useState<Set<string>>(new Set());
     const [uploadedItems, setUploadedItems] = useState<AssetLibraryPickerItem[]>([]);
-    const [working, setWorking] = useState(false);
+    const [uploadedLocalIds, setUploadedLocalIds] = useState<Set<string>>(new Set());
+    const [uncontrolledWorking, setUncontrolledWorking] = useState(false);
+    const working = controlledWorking ?? uncontrolledWorking;
+    const setWorking = controlledSetWorking ?? setUncontrolledWorking;
     const [uploadingCount, setUploadingCount] = useState(0);
     const [error, setError] = useState("");
     const userId = useUserStore((state) => state.user?.id);
@@ -134,17 +168,20 @@ export function AssetLibraryPickerModal({
         const timer = window.setTimeout(() => setRemoteKeyword(keyword.trim()), 250);
         return () => window.clearTimeout(timer);
     }, [keyword]);
-    useEffect(() => setRemotePage(1), [category, mediaKind, remoteKeyword, open]);
+    useEffect(() => setRemotePage(1), [category, folderId, mediaKind, remoteKeyword, open]);
     // remoteKind 是调用方写死的能力约束；媒体类型筛选只在没有该约束时参与服务端查询。
     const remoteQueryKind = remoteKind || (mediaKind === "all" ? undefined : mediaKind);
+    const remoteQueryFolderId = source === "local" && folderId !== "all" ? folderId : undefined;
     const remoteQuery = useQuery({
-        queryKey: assetPickerQueryKey(remotePage, remotePageSize, category, remoteKeyword, remoteQueryKind),
+        queryKey: assetPickerQueryKey(remotePage, remotePageSize, category, remoteKeyword, remoteQueryKind, remoteQueryFolderId),
         queryFn: ({ signal }) => loadAssetLibraryPage({
             page: remotePage,
             pageSize: remotePageSize,
             kind: remoteQueryKind,
             category: category === "all" || category === remoteQueryKind ? undefined : category,
+            folderId: remoteQueryFolderId,
             status: "active",
+            personal: true,
             query: remoteKeyword,
             signal,
         }),
@@ -158,6 +195,7 @@ export function AssetLibraryPickerModal({
             title: asset.title,
             category: asset.category || "other",
             archived: asset.status === "archived",
+            folderId: asset.folderId,
             asset,
             kindLabel: asset.kind === "image" ? "图片" : asset.kind === "video" ? "视频" : asset.kind === "audio" ? "音频" : "文本",
             mediaKind: pickerAssetMediaKind(asset),
@@ -168,6 +206,7 @@ export function AssetLibraryPickerModal({
     const uploadInputRef = useRef<HTMLInputElement>(null);
     const initialSelectedIdsRef = useRef(initialSelectedIds);
     const itemsRef = useRef(items);
+    const knownItemsRef = useRef<Map<string, AssetLibraryPickerItem>>(new Map());
     initialSelectedIdsRef.current = initialSelectedIds;
     const allItems = useMemo(() => {
         const known = new Set(items.map((item) => item.id));
@@ -175,6 +214,24 @@ export function AssetLibraryPickerModal({
     }, [items, uploadedItems]);
     itemsRef.current = allItems;
     const localItems = useMemo(() => allItems.filter((item) => !item.external), [allItems]);
+    const mergedRemoteItems = useMemo(() => {
+        const remoteIdSet = new Set(remoteItems.map((item) => item.id));
+        const pendingLocal = localItems.filter(
+            (item) =>
+                !remoteIdSet.has(item.id) &&
+                (!remoteKind || pickerItemMediaKind(item) === remoteKind) &&
+                (uploadedLocalIds.has(item.id) || selected.has(item.id) || Boolean(item.asset && isUnsavedWorkspaceAsset(item.asset))),
+        );
+        return pendingLocal.length ? [...pendingLocal, ...remoteItems] : remoteItems;
+    }, [localItems, remoteItems, remoteKind, selected, uploadedLocalIds]);
+    useEffect(() => {
+        if (!open) {
+            knownItemsRef.current.clear();
+            return;
+        }
+        allItems.forEach((item) => knownItemsRef.current.set(item.id, item));
+        mergedRemoteItems.forEach((item) => knownItemsRef.current.set(item.id, item));
+    }, [allItems, mergedRemoteItems, open]);
     const remoteTotal = remoteQuery.data?.total ?? 0;
     const remoteReady = remoteEnabled && remoteQuery.isSuccess;
     const useRemoteItems = Boolean(remoteReady);
@@ -189,13 +246,34 @@ export function AssetLibraryPickerModal({
     const hasPluginSource = useMemo(() => Object.keys(categoryLabels).some((value) => value.startsWith("external:")) || pluginItems.some((item) => item.category.startsWith("external:")), [categoryLabels, pluginItems]);
     // 媒体类型在分类之前收窄数据源，让左侧分类计数、网格和分页始终描述同一批素材。
     const sourceItems = useMemo(() => {
-        const base = source === "plugin" ? pluginItems : useRemoteItems ? remoteItems : localItems;
+        const base = source === "plugin" ? pluginItems : useRemoteItems ? mergedRemoteItems : localItems;
         if (mediaKind === "all") return base;
         return base.filter((item) => pickerItemMediaKind(item) === mediaKind);
-    }, [localItems, mediaKind, pluginItems, useRemoteItems, remoteItems, source]);
+    }, [localItems, mediaKind, mergedRemoteItems, pluginItems, useRemoteItems, source]);
     const activeSourceItems = useMemo(() => sourceItems.filter((item) => !item.archived), [sourceItems]);
     const mediaKindOptions = useMemo(() => (remoteKind ? [] : Array.from(new Set(mediaKinds))), [mediaKinds, remoteKind]);
-    const sourceFolders = source === "plugin" ? folders : [];
+    const hasCallerLocalFolders = useMemo(
+        () => folders.some((folder) => !folder.id.startsWith("external:") && !folder.id.startsWith("external-folder:")),
+        [folders],
+    );
+    const shouldLoadPersonalFolders = remoteLibrary && open && !hasCallerLocalFolders && (!usesWorkspaceAssetFolderApi() || (Boolean(userId) && sessionHydrated));
+    const personalFoldersQuery = useQuery({
+        queryKey: assetFolderQueryKey(),
+        queryFn: () => listWorkspaceAssetFolders(),
+        enabled: shouldLoadPersonalFolders,
+    });
+    const effectiveFolders = useMemo<AssetLibraryPickerFolder[]>(() => {
+        if (!remoteLibrary || hasCallerLocalFolders || !personalFoldersQuery.data?.length) return folders;
+        return [...personalFoldersQuery.data.map((folder) => ({ id: folder.id, name: folder.name })), ...folders];
+    }, [folders, hasCallerLocalFolders, personalFoldersQuery.data, remoteLibrary]);
+    const sourceFolders = useMemo(
+        () =>
+            effectiveFolders.filter((folder) => {
+                const isExternal = folder.id.startsWith("external:") || folder.id.startsWith("external-folder:");
+                return source === "plugin" ? isExternal : !isExternal;
+            }),
+        [effectiveFolders, source],
+    );
     const showCategories = source === "local" || !sourceFolders.length;
     const normalCategories = useMemo(() => useRemoteItems ? Object.keys(categoryLabels).filter((value) => value !== "archived" && !value.startsWith("external:")) : ["all", ...Array.from(new Set(activeSourceItems.map((item) => item.category || "other"))).filter((value) => value !== "all")], [activeSourceItems, categoryLabels, useRemoteItems]);
 
@@ -207,14 +285,15 @@ export function AssetLibraryPickerModal({
             return useRemoteItems || !query || [item.title, item.searchText || "", item.description || ""].join(" ").toLowerCase().includes(query);
         });
     }, [category, folderId, keyword, sourceItems, useRemoteItems]);
-    const selectedIds = useMemo(
+    const selectedItems = useMemo(
         () =>
-            Array.from(selected).filter((id) => {
-                const item = resolvePickerCatalogItem(id, allItems, useRemoteItems ? remoteItems : []);
-                return item ? !item.disabledReason : false;
+            Array.from(selected).flatMap((id) => {
+                const item = resolvePickerCatalogItem(id, allItems, useRemoteItems ? mergedRemoteItems : [], knownItemsRef.current);
+                return item && !item.disabledReason ? [item] : [];
             }),
-        [allItems, remoteItems, selected, useRemoteItems],
+        [allItems, mergedRemoteItems, selected, useRemoteItems],
     );
+    const selectedIds = useMemo(() => selectedItems.map((item) => item.id), [selectedItems]);
 
     useEffect(() => {
         if (!open) return;
@@ -225,6 +304,7 @@ export function AssetLibraryPickerModal({
         setSource("local");
         setKeyword("");
         setUploadedItems([]);
+        setUploadedLocalIds(new Set());
         const selectableIds = new Set(itemsRef.current.filter((item) => !item.disabledReason).map((item) => item.id));
         setSelected(new Set(Array.from(initialSelectedIdsRef.current || []).filter((id) => selectableIds.has(id))));
         setWorking(false);
@@ -272,7 +352,7 @@ export function AssetLibraryPickerModal({
         setWorking(true);
         setError("");
         try {
-            await onConfirm(selectedIds);
+            await onConfirm(selectedIds, selectedItems);
         } catch (reason) {
             setError(reason instanceof Error ? reason.message : "素材操作失败，请重试");
         } finally {
@@ -293,7 +373,11 @@ export function AssetLibraryPickerModal({
                 if (ids.length) setSelected((current) => new Set(multiple ? [...current, ...ids] : ids.slice(-1)));
             } else {
                 const ids = await upload!.onUpload(files);
-                if (ids.length) setSelected((current) => new Set(multiple ? [...current, ...ids] : ids.slice(-1)));
+                if (ids.length) {
+                    setUploadedLocalIds((current) => new Set([...current, ...ids]));
+                    setSelected((current) => new Set(multiple ? [...current, ...ids] : ids.slice(-1)));
+                    if (remoteEnabled) void remoteQuery.refetch();
+                }
             }
         } catch (reason) {
             setError(reason instanceof Error ? reason.message : "素材上传失败，请重试");
@@ -317,7 +401,25 @@ export function AssetLibraryPickerModal({
         }
     };
 
+    useEffect(() => {
+        if (folderId === "all") return;
+        if (shouldLoadPersonalFolders && personalFoldersQuery.isPending) return;
+        if (sourceFolders.some((folder) => folder.id === folderId)) return;
+        setFolderId("all");
+    }, [folderId, personalFoldersQuery.isPending, shouldLoadPersonalFolders, sourceFolders]);
+
     const countFor = (value: string) => (value === "all" ? activeSourceItems.length : activeSourceItems.filter((item) => item.category === value).length);
+    const localFolderScopedItems = useMemo(() => {
+        const query = keyword.trim().toLowerCase();
+        return activeSourceItems.filter((item) => {
+            if (category !== "all" && item.category !== category) return false;
+            return !query || [item.title, item.searchText || "", item.description || ""].join(" ").toLowerCase().includes(query);
+        });
+    }, [activeSourceItems, category, keyword]);
+    const remoteFolderCounts = useRemoteItems && source === "local" ? remoteQuery.data?.folderCounts : undefined;
+    const allFoldersCount = useRemoteItems && source === "local"
+        ? workspaceAssetCountSum(remoteFolderCounts)
+        : localFolderScopedItems.length;
     const sourceLabel = source === "plugin" ? "插件来源" : "本地素材";
     const sourceMenuItems: MenuProps["items"] = [
         {
@@ -347,24 +449,12 @@ export function AssetLibraryPickerModal({
     ];
     const activeUpload = source === "plugin" ? upload?.external : upload;
     const uploading = uploadingCount > 0;
+    useEffect(() => () => {
+        controlledSetWorking?.(false);
+    }, [controlledSetWorking]);
 
     return (
-        <AppModal
-            centered
-            open={open}
-            footer={null}
-            title={null}
-            destroyOnHidden
-            closable={!working}
-            mask={{ closable: !working }}
-            keyboard={!working}
-            onCancel={() => {
-                if (!working) onClose();
-            }}
-            className="workspace-modal workspace-modal-wide asset-library-picker-modal"
-            flush
-        >
-            <div className="asset-picker-shell">
+        <div className="asset-picker-shell">
                 <header className="asset-picker-toolbar">
                     <div className="asset-picker-heading">
                         <div className="asset-picker-heading-copy">
@@ -414,9 +504,9 @@ export function AssetLibraryPickerModal({
                                 <span className="asset-picker-nav-label">文件夹</span>
                                 <button type="button" className={cn("assets-filter-item", folderId === "all" && "is-active")} aria-pressed={folderId === "all"} onClick={() => setFolderId("all")}>
                                     <span className="assets-filter-item-label">全部文件夹</span>
-                                    <span className="assets-filter-count">{sourceItems.length}</span>
+                                    <span className="assets-filter-count">{allFoldersCount}</span>
                                 </button>
-                                {renderPickerFolders(sourceFolders, activeSourceItems, folderId, setFolderId)}
+                                {renderPickerFolders(sourceFolders, localFolderScopedItems, folderId, setFolderId, "", 0, new Set(), remoteFolderCounts)}
                             </>
                         ) : null}
                         {showCategories ? (
@@ -497,7 +587,6 @@ export function AssetLibraryPickerModal({
                     </div>
                 </footer>
             </div>
-        </AppModal>
     );
 }
 
@@ -528,8 +617,8 @@ export function workspaceAssetPickerDisabledReason(
     return undefined;
 }
 
-function resolvePickerCatalogItem(id: string, localItems: AssetLibraryPickerItem[], remoteItems: AssetLibraryPickerItem[]) {
-    return remoteItems.find((item) => item.id === id) || localItems.find((item) => item.id === id);
+function resolvePickerCatalogItem(id: string, localItems: AssetLibraryPickerItem[], remoteItems: AssetLibraryPickerItem[], knownItems?: ReadonlyMap<string, AssetLibraryPickerItem>) {
+    return remoteItems.find((item) => item.id === id) || localItems.find((item) => item.id === id) || knownItems?.get(id);
 }
 
 function PickerCard({ item, selected, onToggle }: { item: AssetLibraryPickerItem; selected: boolean; onToggle: () => void }) {
@@ -570,12 +659,22 @@ function PickerCard({ item, selected, onToggle }: { item: AssetLibraryPickerItem
     );
 }
 
-function renderPickerFolders(folders: AssetLibraryPickerFolder[], items: AssetLibraryPickerItem[], selectedId: string, onSelect: (folderId: string) => void, parentId = "", depth = 0, visited: ReadonlySet<string> = new Set()): ReactNode {
+function renderPickerFolders(
+    folders: AssetLibraryPickerFolder[],
+    items: AssetLibraryPickerItem[],
+    selectedId: string,
+    onSelect: (folderId: string) => void,
+    parentId = "",
+    depth = 0,
+    visited: ReadonlySet<string> = new Set(),
+    folderCounts?: Record<string, number>,
+): ReactNode {
     if (depth >= 8) return null;
     return folders
         .filter((folder) => (folder.parentId || "") === parentId && !visited.has(folder.id))
         .map((folder) => {
             const nextVisited = new Set(visited).add(folder.id);
+            const count = folderCounts ? (folderCounts[folder.id] ?? 0) : items.filter((item) => item.folderId === folder.id).length;
             return (
                 <span key={folder.id} className="contents">
                     <button
@@ -588,9 +687,9 @@ function renderPickerFolders(folders: AssetLibraryPickerFolder[], items: AssetLi
                         <span className="assets-filter-item-label" title={folder.name}>
                             {folder.name}
                         </span>
-                        <span className="assets-filter-count">{items.filter((item) => item.folderId === folder.id).length}</span>
+                        <span className="assets-filter-count">{count}</span>
                     </button>
-                    {renderPickerFolders(folders, items, selectedId, onSelect, folder.id, depth + 1, nextVisited)}
+                    {renderPickerFolders(folders, items, selectedId, onSelect, folder.id, depth + 1, nextVisited, folderCounts)}
                 </span>
             );
         });

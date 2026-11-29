@@ -17,17 +17,12 @@ import (
 // Service per call, so a Service-local mutex cannot serialize install or
 // availability updates.
 type Service struct {
-	runtime        *Runtime
-	store          Store
-	localWorkspace bool
+	runtime *Runtime
+	store   Store
 }
 
 func New(runtime *Runtime, store Store) *Service {
 	return &Service{runtime: runtime, store: store}
-}
-
-func NewLocalWorkspace(runtime *Runtime, store Store) *Service {
-	return &Service{runtime: runtime, store: store, localWorkspace: true}
 }
 
 func (s *Service) durableStore() Store {
@@ -128,6 +123,26 @@ func (s *Service) SetEnabled(id string, enabled bool) (View, error) {
 	return plugin, nil
 }
 
+func (s *Service) SetLoadError(id string, errText string, stage ...string) (View, error) {
+	stageVal := ""
+	if len(stage) > 0 {
+		stageVal = stage[0]
+	}
+	return s.SetLoadErrorAtRevision(id, errText, stageVal, "")
+}
+
+func (s *Service) SetLoadErrorAtRevision(id string, errText string, stage string, revision string) (View, error) {
+	if s == nil || s.runtime == nil {
+		return View{}, fmt.Errorf("插件运行时未初始化")
+	}
+	plugin, err := s.runtime.SetLoadErrorAtRevision(id, errText, stage, revision)
+	if err != nil {
+		return View{}, err
+	}
+	plugin.Management = ManagementFromView(plugin)
+	return plugin, nil
+}
+
 func (s *Service) Uninstall(id string) error {
 	if s == nil || s.runtime == nil {
 		return fmt.Errorf("插件运行时未初始化")
@@ -166,10 +181,6 @@ func (s *Service) StatesForUser(actor *model.User) (map[string]StateView, error)
 }
 
 func (s *Service) stateForUser(actor *model.User, pluginID string, items []View) (StateView, error) {
-	// The local workspace exposes native ComfyUI without plugin activation.
-	if s.localWorkspace && pluginID == WorkflowComfyUILocal {
-		return StateView{PluginID: pluginID, PlatformAvailable: true, UserEnabled: true, EffectiveEnabled: true, CanConfigure: true}, nil
-	}
 	runtimePlugin, hasRuntime := ByID(items, pluginID)
 	source := "bundled"
 	if hasRuntime {
@@ -178,6 +189,9 @@ func (s *Service) stateForUser(actor *model.User, pluginID string, items []View)
 		return StateView{}, fmt.Errorf("插件 %q 不存在", pluginID)
 	}
 	policy := Management(pluginID, source)
+	if hasRuntime {
+		policy = ManagementFromView(runtimePlugin)
+	}
 	platformAvailable := policy.Kind == KindApplication
 	store := s.durableStore()
 	if hasRuntime && (policy.ActivationScope == ScopeSystem || store == nil) {
@@ -205,15 +219,10 @@ func (s *Service) stateForUser(actor *model.User, pluginID string, items []View)
 				userEnabled, userConfigured = userState.Enabled, true
 			}
 		}
-		// Preserve the old globally-enabled workflow behavior until each user
-		// explicitly saves a personal choice. Other official applications were
-		// already controlled by each user's local installation state.
-		if !userConfigured {
-			if pluginID == MediaConversion {
-				userEnabled = true
-			} else if hasRuntime && pluginID == WorkflowRunningHub {
-				userEnabled = runtimePlugin.Status == StatusEnabled
-			}
+		// Official applications follow the local installation state until each
+		// user explicitly saves a personal choice.
+		if !userConfigured && hasRuntime && strings.TrimSpace(runtimePlugin.PackageDir) != "" {
+			userEnabled = runtimePlugin.Status == StatusEnabled
 		}
 	}
 	effective := platformAvailable
@@ -253,7 +262,11 @@ func (s *Service) SetUserEnabled(actor *model.User, pluginID string, enabled boo
 	if hasRuntime {
 		source = runtimePlugin.Source
 	}
-	if Management(pluginID, source).ActivationScope != ScopeUser {
+	policy := Management(pluginID, source)
+	if hasRuntime {
+		policy = ManagementFromView(runtimePlugin)
+	}
+	if policy.ActivationScope != ScopeUser {
 		return StateView{}, Forbidden("系统插件只能由管理员统一管理")
 	}
 	if !current.PlatformAvailable {
@@ -315,6 +328,9 @@ func (s *Service) SetPlatformAvailability(actor *model.User, pluginID string, av
 		return AdminStateView{}, ManagementView{}, fmt.Errorf("插件 %q 不存在", pluginID)
 	}
 	policy := Management(pluginID, source)
+	if hasRuntime {
+		policy = ManagementFromView(runtimePlugin)
+	}
 	now := time.Now()
 	platformState := &model.PluginPlatformState{PluginID: pluginID, Available: available, UpdatedBy: actor.ID, CreatedAt: now, UpdatedAt: now}
 	if policy.ActivationScope == ScopeSystem {
@@ -362,69 +378,4 @@ func (s *Service) RequireForUser(userID string, pluginID string) error {
 		return Forbidden("插件未启用")
 	}
 	return nil
-}
-
-func (s *Service) WorkflowStatuses() map[string]string {
-	statuses := make(map[string]string, 2)
-	for _, pluginID := range []string{WorkflowRunningHub, WorkflowComfyUILocal} {
-		state, err := s.stateForUser(nil, pluginID, s.List())
-		if err == nil && state.PlatformAvailable {
-			statuses[pluginID] = StatusEnabled
-		} else {
-			statuses[pluginID] = StatusDisabled
-		}
-	}
-	return statuses
-}
-
-func (s *Service) WorkflowStatusesForUser(userID string) (map[string]string, error) {
-	statuses := make(map[string]string, 2)
-	actor := &model.User{ID: strings.TrimSpace(userID)}
-	items := s.List()
-	for _, pluginID := range []string{WorkflowRunningHub, WorkflowComfyUILocal} {
-		state, err := s.stateForUser(actor, pluginID, items)
-		if err != nil {
-			return nil, err
-		}
-		if state.EffectiveEnabled {
-			statuses[pluginID] = StatusEnabled
-		} else {
-			statuses[pluginID] = StatusDisabled
-		}
-	}
-	return statuses, nil
-}
-
-func (s *Service) RequireWorkflowForInterface(interfaceType string) error {
-	pluginID, ok := WorkflowIDForInterface(interfaceType)
-	if !ok {
-		return Forbidden("未知工作流插件")
-	}
-	status, exists := s.WorkflowStatuses()[pluginID]
-	if !exists || status != StatusEnabled {
-		return Forbidden(workflowPluginDisabledMessage(pluginID))
-	}
-	return nil
-}
-
-func (s *Service) RequireWorkflowForUser(userID string, interfaceType string) error {
-	pluginID, ok := WorkflowIDForInterface(interfaceType)
-	if !ok {
-		return Forbidden("未知工作流插件")
-	}
-	if err := s.RequireForUser(userID, pluginID); err != nil {
-		return Forbidden(workflowPluginDisabledMessage(pluginID))
-	}
-	return nil
-}
-
-func workflowPluginDisabledMessage(pluginID string) string {
-	switch pluginID {
-	case WorkflowRunningHub:
-		return "RunningHub 工作流插件未启用"
-	case WorkflowComfyUILocal:
-		return "本机 ComfyUI 工作流插件未启用"
-	default:
-		return "工作流插件未启用"
-	}
 }

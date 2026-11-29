@@ -1,6 +1,21 @@
 [
   {
+    "id": "agent.guide",
+    "category": "canvas",
+    "summary": "读取 BeefTV 外部 Agent 使用说明（与一键接入安装的技能同一份）",
+    "readOnly": true,
+    "scope": "workspace_read",
+    "params": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "assistantModes": [],
+    "replay": "safe"
+  },
+  {
     "id": "asset.get",
+    "category": "library",
     "summary": "按 ID 读取单个素材",
     "readOnly": true,
     "scope": "workspace_read",
@@ -24,6 +39,7 @@
   },
   {
     "id": "asset.list",
+    "category": "library",
     "summary": "列出素材库中的素材",
     "readOnly": true,
     "scope": "workspace_read",
@@ -61,12 +77,205 @@
     },
     "assistantModes": [
       "full-access",
-      "read-only"
+      "read-only",
+      "canvas"
+    ],
+    "replay": "safe"
+  },
+  {
+    "id": "business.call",
+    "category": "workspace",
+    "summary": "调用 business_list 列出的工作区底层业务接口（仅完全访问模式；提交计费生成须走 canvas_generation_propose）",
+    "readOnly": false,
+    "scope": "workspace_read",
+    "params": {
+      "properties": {
+        "body": {
+          "additionalProperties": true,
+          "description": "JSON 请求体",
+          "type": "object"
+        },
+        "file": {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "description": "Base64 文件字节",
+              "type": "string"
+            },
+            "mimeType": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "data"
+          ],
+          "type": "object"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "path": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "路径参数",
+          "type": "object"
+        },
+        "query": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "查询参数",
+          "type": "object"
+        },
+        "tool": {
+          "description": "business_list 返回的接口 ID",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access"
+    ],
+    "replay": "unsafe",
+    "noTurnCanvas": true
+  },
+  {
+    "id": "business.list",
+    "category": "workspace",
+    "summary": "按能力分类或关键词列出当前工作区可调用的底层业务接口（仅完全访问模式，支持分类/方法筛选与分页）",
+    "readOnly": true,
+    "scope": "workspace_read",
+    "params": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "canvas",
+            "storyboard",
+            "generate",
+            "media",
+            "timeline",
+            "library",
+            "workspace"
+          ],
+          "description": "按能力命名空间筛选"
+        },
+        "query": {
+          "type": "string",
+          "description": "按接口名、路径或说明筛选"
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ],
+          "description": "按 HTTP 方法筛选"
+        },
+        "readOnly": {
+          "type": "boolean",
+          "description": "只列只读接口"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    },
+    "assistantModes": [
+      "full-access"
+    ],
+    "replay": "safe"
+  },
+  {
+    "id": "canvas.create",
+    "category": "canvas",
+    "summary": "创建新画布",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "properties": {
+        "canvasId": {
+          "description": "可选自定义画布 ID；省略时由服务端生成",
+          "type": "string"
+        },
+        "folderId": {
+          "description": "可选画布文件夹 ID",
+          "type": "string"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "projectId": {
+          "description": "可选关联项目 ID",
+          "type": "string"
+        },
+        "title": {
+          "description": "画布名称（默认：未命名画布）",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access"
+    ],
+    "replay": "safe",
+    "noTurnCanvas": true
+  },
+  {
+    "id": "canvas.digest",
+    "category": "canvas",
+    "summary": "获取画布轻量摘要（节点清单、状态、连线关系、分镜行数与时间线概况），省去整图 JSON 读取开销",
+    "readOnly": true,
+    "scope": "canvas",
+    "params": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "canvasId": {
+          "type": "string",
+          "description": "目标画布 ID"
+        }
+      },
+      "required": [
+        "canvasId"
+      ]
+    },
+    "assistantModes": [
+      "full-access",
+      "read-only",
+      "canvas"
     ],
     "replay": "safe"
   },
   {
     "id": "canvas.document.commit",
+    "category": "canvas",
     "summary": "按 revision 提交整份画布文档",
     "readOnly": false,
     "scope": "canvas",
@@ -100,7 +309,73 @@
     "replay": "safe"
   },
   {
+    "id": "canvas.document.patch",
+    "category": "canvas",
+    "summary": "按节点/连线增量提交画布改动并在服务端原子合并",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "properties": {
+        "baseRevision": {
+          "type": "integer"
+        },
+        "canvasId": {
+          "type": "string"
+        },
+        "deleteChatSessionIds": {
+          "type": "array"
+        },
+        "deleteConnectionIds": {
+          "type": "array"
+        },
+        "deleteNodeIds": {
+          "type": "array"
+        },
+        "expectedChatSessions": {
+          "type": "object"
+        },
+        "expectedConnections": {
+          "type": "object"
+        },
+        "expectedFields": {
+          "type": "object"
+        },
+        "expectedNodes": {
+          "type": "object"
+        },
+        "fields": {
+          "type": "object"
+        },
+        "forceHistorySnapshot": {
+          "type": "boolean"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "upsertChatSessions": {
+          "type": "array"
+        },
+        "upsertConnections": {
+          "type": "array"
+        },
+        "upsertNodes": {
+          "type": "array"
+        }
+      },
+      "required": [
+        "canvasId",
+        "baseRevision",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [],
+    "replay": "safe"
+  },
+  {
     "id": "canvas.edge.create",
+    "category": "canvas",
     "summary": "连接两个节点",
     "readOnly": false,
     "scope": "canvas",
@@ -140,6 +415,7 @@
   },
   {
     "id": "canvas.edge.delete",
+    "category": "canvas",
     "summary": "移除指定连线",
     "readOnly": false,
     "scope": "canvas",
@@ -174,8 +450,92 @@
     "replay": "safe"
   },
   {
+    "id": "canvas.external.write.list",
+    "category": "canvas",
+    "summary": "列出外部客户端对画布做过的改动（最近 50 条，含已撤销）；只读，不修改画布",
+    "readOnly": true,
+    "scope": "workspace_read",
+    "params": {
+      "type": "object",
+      "properties": {
+        "canvasId": {
+          "type": "string",
+          "description": "可选，只看某个画布"
+        }
+      }
+    },
+    "assistantModes": [],
+    "replay": "safe"
+  },
+  {
+    "id": "canvas.external.write.undo",
+    "category": "canvas",
+    "summary": "撤销一次外部写入。外部客户端只能撤销自己发起的改动；画布在那次改动后又被修改时拒绝撤销并说明原因",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "properties": {
+        "canvasId": {
+          "description": "改动所在的画布；省略时按写入记录查找",
+          "type": "string"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "writeOpId": {
+          "description": "要撤销的外部写入 ID；填 latest 表示该画布最近一次可撤销的外部写入",
+          "type": "string"
+        }
+      },
+      "required": [
+        "writeOpId",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [],
+    "replay": "safe"
+  },
+  {
+    "id": "canvas.generation.orders",
+    "category": "generate",
+    "summary": "列出生成单，可按画布和状态过滤并分页；只读，不创建任务也不扣费",
+    "readOnly": true,
+    "scope": "workspace_read",
+    "params": {
+      "type": "object",
+      "properties": {
+        "canvasId": {
+          "type": "string",
+          "description": "可选，只看某个画布"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "approved",
+            "submitted"
+          ],
+          "description": "可选，生成单状态"
+        },
+        "page": {
+          "type": "integer",
+          "description": "页码，从 1 开始，默认 1"
+        },
+        "pageSize": {
+          "type": "integer",
+          "description": "每页数量，默认 20，最多 100"
+        }
+      }
+    },
+    "assistantModes": [],
+    "replay": "safe"
+  },
+  {
     "id": "canvas.generation.propose",
-    "summary": "登记付费生成单提议（不直接扣费）",
+    "category": "generate",
+    "summary": "按节点参数冻结生成单与报价（支持多模型/混合媒体合并）。核对 targets.parameters 与 estimate 后再提交",
     "readOnly": true,
     "scope": "canvas",
     "params": {
@@ -189,15 +549,15 @@
           "items": {
             "type": "string"
           },
-          "minItems": 1,
-          "maxItems": 8
+          "minItems": 1
         },
         "kind": {
           "type": "string",
           "enum": [
             "image",
             "video",
-            "audio"
+            "audio",
+            "mixed"
           ]
         },
         "productionNodeIds": {
@@ -205,8 +565,11 @@
           "items": {
             "type": "string"
           },
-          "maxItems": 24,
-          "description": "整片制作时列出全部计划生成的节点，nodeIds 只列当前参考已就绪的首批"
+          "description": "本批生成的节点（不限数量，可一次列出全部计划素材）；nodeIds 只列已就绪首批"
+        },
+        "regenerate": {
+          "type": "boolean",
+          "description": "原地重做已结束节点，旧结果保留在素材库"
         },
         "note": {
           "type": "string"
@@ -214,8 +577,7 @@
       },
       "required": [
         "canvasId",
-        "nodeIds",
-        "kind"
+        "nodeIds"
       ]
     },
     "assistantModes": [
@@ -225,8 +587,9 @@
     "replay": "safe"
   },
   {
-    "id": "canvas.generation.submit",
-    "summary": "凭已批准生成单执行画布素材生成并按渠道计费（ask 需人工批准、caller 核对版本后自批、auto 自动批准）",
+    "id": "canvas.generation.regenerate",
+    "category": "generate",
+    "summary": "在原地重做已结束的画布生成并计费",
     "readOnly": false,
     "scope": "canvas",
     "params": {
@@ -246,7 +609,8 @@
           "enum": [
             "image",
             "video",
-            "audio"
+            "audio",
+            "mixed"
           ],
           "type": "string"
         },
@@ -254,7 +618,6 @@
           "items": {
             "type": "string"
           },
-          "maxItems": 8,
           "minItems": 1,
           "type": "array"
         },
@@ -280,10 +643,72 @@
       "full-access",
       "canvas"
     ],
-    "replay": "safe"
+    "replay": "safe",
+    "submitsGeneration": true
+  },
+  {
+    "id": "canvas.generation.submit",
+    "category": "generate",
+    "summary": "凭已批准生成单执行画布生成并计费",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "properties": {
+        "canvasId": {
+          "type": "string"
+        },
+        "expectedModelConfigRevision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expectedRevision": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "video",
+            "audio",
+            "mixed"
+          ],
+          "type": "string"
+        },
+        "nodeIds": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "orderId": {
+          "type": "string"
+        },
+        "proposalId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvasId",
+        "nodeIds",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access",
+      "canvas"
+    ],
+    "replay": "safe",
+    "submitsGeneration": true
   },
   {
     "id": "canvas.get",
+    "category": "canvas",
     "summary": "读取画布内容（节点与连线）",
     "readOnly": true,
     "scope": "canvas",
@@ -306,7 +731,88 @@
     "replay": "safe"
   },
   {
+    "id": "canvas.media.upscale",
+    "category": "media",
+    "summary": "对画布上的图片或视频节点执行官方 AI 画质超分（支持 estimateOnly: true 免费询价预览；正式提交走统一花费确认与预算包，创建并绑定新结果节点）",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "additionalProperties": false,
+      "properties": {
+        "canvasId": {
+          "type": "string"
+        },
+        "enhancementStrength": {
+          "description": "增强强度（可选，按所选模型支持项填写）",
+          "type": "string"
+        },
+        "estimateOnly": {
+          "description": "为 true 时仅免费询价与预览输出分辨率，不修改画布、不扣费",
+          "type": "boolean"
+        },
+        "expectedRevision": {
+          "description": "提交创建超分结果节点时必填的当前画布 revision（estimateOnly:true 时可省略）",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mode": {
+          "description": "超分模式：图片与视频均默认 precision（精准保真），可选 generative（生成增强）",
+          "enum": [
+            "precision",
+            "generative"
+          ],
+          "type": "string"
+        },
+        "model": {
+          "description": "可选模型 ID（省略时自动从当前可用能力目录选择默认模型）",
+          "type": "string"
+        },
+        "nodeId": {
+          "description": "源图片或视频节点 ID",
+          "type": "string"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "outputFormat": {
+          "description": "可选输出格式（图片 png/jpeg，视频 mp4）",
+          "type": "string"
+        },
+        "scale": {
+          "description": "放大倍率（1–4 整数倍率，默认 2）",
+          "maximum": 4,
+          "minimum": 1,
+          "type": "number"
+        },
+        "targetShortEdge": {
+          "description": "可选目标短边像素（仅支持按清晰度档位计费的视频超分模型）",
+          "maximum": 4320,
+          "minimum": 480,
+          "type": "integer"
+        },
+        "title": {
+          "description": "可选新结果节点标题",
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvasId",
+        "nodeId",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access",
+      "canvas"
+    ],
+    "replay": "safe",
+    "submitsGeneration": true
+  },
+  {
     "id": "canvas.node.bind_asset",
+    "category": "canvas",
     "summary": "把素材库素材绑定到同类型节点",
     "readOnly": false,
     "scope": "canvas",
@@ -351,6 +857,7 @@
   },
   {
     "id": "canvas.node.configure",
+    "category": "generate",
     "summary": "设置媒体节点的提示词草稿与生成参数；不启动生成",
     "readOnly": false,
     "scope": "canvas",
@@ -380,12 +887,39 @@
           "type": "string"
         },
         "patch": {
+          "additionalProperties": false,
           "minProperties": 1,
           "properties": {
-            "audioVoice": {
+            "audioFormat": {
+              "description": "草稿参数",
               "type": "string"
             },
+            "audioInstructions": {
+              "description": "草稿参数",
+              "type": "string"
+            },
+            "audioPitch": {
+              "description": "草稿参数",
+              "type": "string"
+            },
+            "audioSpeed": {
+              "description": "草稿参数",
+              "type": "string"
+            },
+            "audioVoice": {
+              "description": "草稿参数",
+              "type": "string"
+            },
+            "audioVolume": {
+              "description": "草稿参数",
+              "type": "string"
+            },
+            "count": {
+              "description": "图片生成数量",
+              "type": "integer"
+            },
             "generateAudio": {
+              "description": "草稿参数",
               "enum": [
                 "true",
                 "false"
@@ -393,15 +927,59 @@
               "type": "string"
             },
             "model": {
+              "description": "从 model.catalog 选择的完整模型键 channelId::modelKey",
               "type": "string"
             },
             "prompt": {
+              "description": "下次生成提示词草稿，不覆盖现有成品",
+              "type": "string"
+            },
+            "quality": {
+              "description": "草稿参数",
               "type": "string"
             },
             "seconds": {
+              "description": "视频输出时长，单位秒。从 model.catalog 的 capabilityConfig.video.duration 选择，以字符串传入",
               "type": "string"
             },
             "size": {
+              "description": "图片尺寸或视频画幅比例。视频从 model.catalog 的 capabilityConfig.video.ratios 选择，例如 16:9。视频分辨率使用 vquality",
+              "type": "string"
+            },
+            "transparentBackground": {
+              "description": "草稿参数",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            },
+            "videoEditOperation": {
+              "description": "草稿参数",
+              "type": "string"
+            },
+            "videoEndFrameNodeId": {
+              "description": "显式指定尾帧参考图片节点 ID（仅设尾帧可触发 L2V 反向接镜，同时设首尾帧触发 FL2V；传空字符串清除）",
+              "type": "string"
+            },
+            "videoMiddleFrameNodeId": {
+              "description": "显式指定中间关键帧参考图片节点 ID（仅支持中间帧的模型生效；传空字符串清除）",
+              "type": "string"
+            },
+            "videoStartFrameNodeId": {
+              "description": "显式指定首帧参考图片节点 ID（传空字符串清除；与该图片节点连线后生效）",
+              "type": "string"
+            },
+            "vquality": {
+              "description": "视频输出分辨率。从 model.catalog 的 capabilityConfig.video.resolutions 选择，例如 480p、768p、1080p",
+              "type": "string"
+            },
+            "watermark": {
+              "description": "草稿参数",
+              "enum": [
+                "true",
+                "false"
+              ],
               "type": "string"
             }
           },
@@ -426,6 +1004,7 @@
   },
   {
     "id": "canvas.node.delete",
+    "category": "canvas",
     "summary": "移除画布节点及连线",
     "readOnly": false,
     "scope": "canvas",
@@ -461,6 +1040,7 @@
   },
   {
     "id": "canvas.node.move",
+    "category": "canvas",
     "summary": "移动节点位置",
     "readOnly": false,
     "scope": "canvas",
@@ -512,6 +1092,7 @@
   },
   {
     "id": "canvas.node.update",
+    "category": "canvas",
     "summary": "局部修改节点（省略的字段保持原样）",
     "readOnly": false,
     "scope": "canvas",
@@ -563,7 +1144,168 @@
     "replay": "safe"
   },
   {
+    "id": "canvas.nodes.configure",
+    "category": "generate",
+    "summary": "一次设置多个媒体节点的提示词草稿与生成参数；全部校验通过后只增加一次画布版本",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "additionalProperties": false,
+      "properties": {
+        "canvasId": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "nodes": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "image",
+                  "video",
+                  "audio"
+                ],
+                "type": "string"
+              },
+              "nodeId": {
+                "type": "string"
+              },
+              "patch": {
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "audioFormat": {
+                    "description": "草稿参数",
+                    "type": "string"
+                  },
+                  "audioInstructions": {
+                    "description": "草稿参数",
+                    "type": "string"
+                  },
+                  "audioPitch": {
+                    "description": "草稿参数",
+                    "type": "string"
+                  },
+                  "audioSpeed": {
+                    "description": "草稿参数",
+                    "type": "string"
+                  },
+                  "audioVoice": {
+                    "description": "草稿参数",
+                    "type": "string"
+                  },
+                  "audioVolume": {
+                    "description": "草稿参数",
+                    "type": "string"
+                  },
+                  "count": {
+                    "description": "图片生成数量",
+                    "type": "integer"
+                  },
+                  "generateAudio": {
+                    "description": "草稿参数",
+                    "enum": [
+                      "true",
+                      "false"
+                    ],
+                    "type": "string"
+                  },
+                  "model": {
+                    "description": "从 model.catalog 选择的完整模型键 channelId::modelKey",
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "description": "下次生成提示词草稿，不覆盖现有成品",
+                    "type": "string"
+                  },
+                  "quality": {
+                    "description": "草稿参数",
+                    "type": "string"
+                  },
+                  "seconds": {
+                    "description": "视频输出时长，单位秒。从 model.catalog 的 capabilityConfig.video.duration 选择，以字符串传入",
+                    "type": "string"
+                  },
+                  "size": {
+                    "description": "图片尺寸或视频画幅比例。视频从 model.catalog 的 capabilityConfig.video.ratios 选择，例如 16:9。视频分辨率使用 vquality",
+                    "type": "string"
+                  },
+                  "transparentBackground": {
+                    "description": "草稿参数",
+                    "enum": [
+                      "true",
+                      "false"
+                    ],
+                    "type": "string"
+                  },
+                  "videoEditOperation": {
+                    "description": "草稿参数",
+                    "type": "string"
+                  },
+                  "videoEndFrameNodeId": {
+                    "description": "显式指定尾帧参考图片节点 ID（仅设尾帧可触发 L2V 反向接镜，同时设首尾帧触发 FL2V；传空字符串清除）",
+                    "type": "string"
+                  },
+                  "videoMiddleFrameNodeId": {
+                    "description": "显式指定中间关键帧参考图片节点 ID（仅支持中间帧的模型生效；传空字符串清除）",
+                    "type": "string"
+                  },
+                  "videoStartFrameNodeId": {
+                    "description": "显式指定首帧参考图片节点 ID（传空字符串清除；与该图片节点连线后生效）",
+                    "type": "string"
+                  },
+                  "vquality": {
+                    "description": "视频输出分辨率。从 model.catalog 的 capabilityConfig.video.resolutions 选择，例如 480p、768p、1080p",
+                    "type": "string"
+                  },
+                  "watermark": {
+                    "description": "草稿参数",
+                    "enum": [
+                      "true",
+                      "false"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "nodeId",
+              "kind",
+              "patch"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvasId",
+        "expectedRevision",
+        "nodes",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access",
+      "canvas"
+    ],
+    "replay": "safe"
+  },
+  {
     "id": "canvas.nodes.create",
+    "category": "canvas",
     "summary": "批量创建画布节点",
     "readOnly": false,
     "scope": "canvas",
@@ -616,7 +1358,41 @@
     "replay": "safe"
   },
   {
+    "id": "canvas.nodes.get",
+    "category": "canvas",
+    "summary": "一次读取指定的多个画布节点",
+    "readOnly": true,
+    "scope": "canvas",
+    "params": {
+      "additionalProperties": false,
+      "properties": {
+        "canvasId": {
+          "type": "string"
+        },
+        "nodeIds": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "canvasId",
+        "nodeIds"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access",
+      "read-only",
+      "canvas"
+    ],
+    "replay": "safe"
+  },
+  {
     "id": "canvas.project.export",
+    "category": "timeline",
     "summary": "免费导出可编辑工程 ZIP",
     "readOnly": false,
     "scope": "canvas",
@@ -649,7 +1425,8 @@
   },
   {
     "id": "canvas.script.prepare",
-    "summary": "准备分镜脚本与可选首帧/视频草稿（传 script 或 nodeId/rowIds；不开始生成）",
+    "category": "storyboard",
+    "summary": "准备分镜脚本与可选首帧/视频草稿（不开始生成）",
     "readOnly": false,
     "scope": "canvas",
     "params": {
@@ -669,6 +1446,11 @@
             },
             "size": {
               "type": "string"
+            },
+            "title": {
+              "description": "标题模板，{n} 为镜号，如「镜 {n} 首帧」；省略默认「镜头 {n} · 首帧」",
+              "maxLength": 40,
+              "type": "string"
             }
           },
           "required": [
@@ -687,14 +1469,12 @@
           "items": {
             "type": "string"
           },
-          "maxItems": 4,
           "type": "array"
         },
         "rowIds": {
           "items": {
             "type": "string"
           },
-          "maxItems": 8,
           "minItems": 1,
           "type": "array"
         },
@@ -724,7 +1504,6 @@
                 },
                 "type": "object"
               },
-              "maxItems": 8,
               "minItems": 1,
               "type": "array"
             },
@@ -753,6 +1532,11 @@
             },
             "size": {
               "type": "string"
+            },
+            "title": {
+              "description": "标题模板，{n} 为镜号，如「镜 {n} 视频」；省略默认「镜头 {n} · 视频」",
+              "maxLength": 40,
+              "type": "string"
             }
           },
           "required": [
@@ -777,6 +1561,7 @@
   },
   {
     "id": "canvas.script.row.remove",
+    "category": "storyboard",
     "summary": "按行 ID 删除分镜行并重排镜号",
     "readOnly": false,
     "scope": "canvas",
@@ -819,6 +1604,7 @@
   },
   {
     "id": "canvas.script.row.update",
+    "category": "storyboard",
     "summary": "按行 ID 局部更新分镜行（自动同步已绑定且未单独手改的首帧/视频节点草稿）",
     "readOnly": false,
     "scope": "canvas",
@@ -892,6 +1678,7 @@
   },
   {
     "id": "canvas.script.rows.append",
+    "category": "storyboard",
     "summary": "向分镜脚本追加分镜行",
     "readOnly": false,
     "scope": "canvas",
@@ -952,6 +1739,7 @@
   },
   {
     "id": "canvas.search",
+    "category": "canvas",
     "summary": "搜索工作区内的画布",
     "readOnly": true,
     "scope": "workspace_read",
@@ -977,12 +1765,14 @@
     },
     "assistantModes": [
       "full-access",
-      "read-only"
+      "read-only",
+      "canvas"
     ],
     "replay": "safe"
   },
   {
     "id": "canvas.task.bind",
+    "category": "canvas",
     "summary": "把已交付任务产物绑定到节点",
     "readOnly": false,
     "scope": "canvas",
@@ -1020,7 +1810,197 @@
     "replay": "safe"
   },
   {
+    "id": "canvas.timeline.deliver",
+    "category": "timeline",
+    "summary": "一次完成保存时间线、开始免费本地渲染并建好自动绑定的成片节点",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "description": "timeline 与 refreshNodeIds 至多提供一个；都不提供时渲染当前已保存的时间线。保存、创建成片节点和开始渲染一次提交，失败不留下半成品。返回后用 task.get 查询，等渲染结束（有 task.wait 时可用它等待），成片节点会自动绑定；导出工程请调用 canvas.project.export。",
+      "properties": {
+        "canvasId": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "options": {
+          "properties": {
+            "burnSubtitles": {
+              "type": "boolean"
+            },
+            "fps": {
+              "type": "integer"
+            },
+            "height": {
+              "type": "integer"
+            },
+            "sampleRate": {
+              "type": "integer"
+            },
+            "width": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "refreshNodeIds": {
+          "description": "仅刷新指定节点素材引用（与 timeline 二选一）",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "timeline": {
+          "description": "时间线 v2（毫秒）；可见 video/image 不可重叠",
+          "properties": {
+            "clips": {
+              "items": {
+                "properties": {
+                  "durationMs": {
+                    "type": "integer"
+                  },
+                  "fadeInMs": {
+                    "type": "integer"
+                  },
+                  "fadeOutMs": {
+                    "type": "integer"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "video",
+                      "image",
+                      "audio",
+                      "subtitle"
+                    ],
+                    "type": "string"
+                  },
+                  "nodeId": {
+                    "type": "string"
+                  },
+                  "sourceStartMs": {
+                    "type": "integer"
+                  },
+                  "startMs": {
+                    "type": "integer"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "trackId": {
+                    "type": "string"
+                  },
+                  "volume": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "trackId",
+                  "startMs",
+                  "durationMs"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "durationMs": {
+              "type": "integer"
+            },
+            "output": {
+              "properties": {
+                "burnSubtitles": {
+                  "type": "boolean"
+                },
+                "fps": {
+                  "type": "integer"
+                },
+                "height": {
+                  "type": "integer"
+                },
+                "width": {
+                  "type": "integer"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "tracks": {
+              "items": {
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "video",
+                      "audio",
+                      "subtitle",
+                      "text",
+                      "image"
+                    ],
+                    "type": "string"
+                  },
+                  "muted": {
+                    "type": "boolean"
+                  },
+                  "visible": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "version": {
+              "enum": [
+                2
+              ],
+              "type": "integer"
+            }
+          },
+          "required": [
+            "version",
+            "tracks",
+            "clips",
+            "durationMs"
+          ],
+          "type": "object"
+        },
+        "title": {
+          "description": "成片节点标题，默认「成片」；重名时自动加序号",
+          "maxLength": 120,
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvasId",
+        "expectedRevision",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [],
+    "replay": "safe"
+  },
+  {
     "id": "canvas.timeline.render",
+    "category": "timeline",
     "summary": "免费本地渲染已保存的时间线",
     "readOnly": false,
     "scope": "canvas",
@@ -1073,22 +2053,12 @@
   },
   {
     "id": "canvas.timeline.update",
+    "category": "timeline",
     "summary": "修改画布时间线或用 refreshNodeIds 局部刷新节点素材",
     "readOnly": false,
     "scope": "canvas",
     "params": {
-      "oneOf": [
-        {
-          "required": [
-            "timeline"
-          ]
-        },
-        {
-          "required": [
-            "refreshNodeIds"
-          ]
-        }
-      ],
+      "description": "timeline 与 refreshNodeIds 必须且只能提供一个；服务端校验互斥条件。",
       "properties": {
         "canvasId": {
           "type": "string"
@@ -1248,7 +2218,361 @@
     "replay": "safe"
   },
   {
+    "id": "canvas.ui.control",
+    "category": "canvas",
+    "summary": "控制当前打开的画布界面视图：聚焦/选中节点、缩放适配画布、打开或跳转时间线播放头、打开节点预览与编辑面板（仅操控界面视角，不修改画布数据）",
+    "readOnly": true,
+    "scope": "canvas",
+    "params": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "canvasId": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "focus_node",
+            "fit_view",
+            "select_nodes",
+            "set_zoom",
+            "open_timeline",
+            "seek_timeline",
+            "close_timeline",
+            "open_panel",
+            "close_panel"
+          ],
+          "description": "界面控制动作"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "目标节点 ID（focus_node / open_timeline / 节点面板可用）"
+        },
+        "nodeIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "多节点 ID 列表（focus_node 聚焦多节点或 select_nodes 选中节点，空数组清空选中）"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "all",
+            "selection"
+          ],
+          "description": "fit_view 适配范围：all 全画布（默认）或 selection 仅选中节点"
+        },
+        "scale": {
+          "type": "number",
+          "minimum": 0.15,
+          "maximum": 3,
+          "description": "set_zoom 目标缩放比例（0.15–3.0）"
+        },
+        "timeMs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "open_timeline / seek_timeline 目标时间点（毫秒）"
+        },
+        "play": {
+          "type": "boolean",
+          "description": "open_timeline / seek_timeline 跳转后是否开始（true）或暂停（false）预览播放"
+        },
+        "panel": {
+          "type": "string",
+          "enum": [
+            "preview",
+            "info",
+            "subtitle",
+            "subtitle_erase",
+            "frames",
+            "text_editor",
+            "script_editor",
+            "director",
+            "drawing",
+            "history",
+            "style_picker",
+            "node_search",
+            "assistant",
+            "workflows",
+            "all"
+          ],
+          "description": "open_panel / close_panel 目标面板（all 仅用于 close_panel）"
+        },
+        "openPromptPanel": {
+          "type": "boolean",
+          "description": "focus_node 时是否打开节点提示词面板（默认按前端默认行为）"
+        },
+        "openToolbar": {
+          "type": "boolean",
+          "description": "focus_node 时是否显示节点悬浮工具条"
+        }
+      },
+      "required": [
+        "canvasId",
+        "action"
+      ]
+    },
+    "assistantModes": [
+      "full-access",
+      "read-only",
+      "canvas"
+    ],
+    "replay": "safe"
+  },
+  {
+    "id": "canvas.video.extract_frames",
+    "category": "media",
+    "summary": "从画布视频节点免费抽帧（首帧、尾帧或指定时间点画面），并自动在画布上创建就绪图片节点（供首尾帧或反向接镜使用）",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "additionalProperties": false,
+      "properties": {
+        "canvasId": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nodeId": {
+          "description": "源视频节点 ID",
+          "type": "string"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "preset": {
+          "description": "快捷抽帧模式：first 首帧、last 尾帧、first_last 同时提取首帧与尾帧（与 timesMs 二选一）",
+          "enum": [
+            "first",
+            "last",
+            "first_last"
+          ],
+          "type": "string"
+        },
+        "timesMs": {
+          "description": "按毫秒时间点精确抽帧（与 preset 二选一）",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 30,
+          "minItems": 1,
+          "type": "array"
+        },
+        "titles": {
+          "description": "可选自定义图片节点标题列表，按提取顺序对应",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "canvasId",
+        "nodeId",
+        "expectedRevision",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access",
+      "canvas"
+    ],
+    "replay": "safe"
+  },
+  {
+    "id": "canvas.video.separate_audio",
+    "category": "media",
+    "summary": "把画布视频节点免费分离为独立音频节点与静音视频节点并放到画布上",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "additionalProperties": false,
+      "properties": {
+        "audioTitle": {
+          "description": "可选音频节点标题",
+          "type": "string"
+        },
+        "canvasId": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mutedVideoTitle": {
+          "description": "可选静音视频节点标题",
+          "type": "string"
+        },
+        "nodeId": {
+          "description": "源视频节点 ID",
+          "type": "string"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvasId",
+        "nodeId",
+        "expectedRevision",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access",
+      "canvas"
+    ],
+    "replay": "safe"
+  },
+  {
+    "id": "canvas.video.smart_erase",
+    "category": "media",
+    "summary": "对画布上的视频节点执行云端智能擦除：去字幕（subtitle）、去水印（watermark）或隐私打码（privacy），支持 estimateOnly: true 免费询价；正式提交走统一花费确认与预算包",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "additionalProperties": false,
+      "properties": {
+        "canvasId": {
+          "type": "string"
+        },
+        "eraseMethod": {
+          "description": "区域模式：auto 自动识别或 custom 自定义归一化矩形区域（省略时按服务端能力默认选择）",
+          "enum": [
+            "auto",
+            "custom"
+          ],
+          "type": "string"
+        },
+        "eraseType": {
+          "description": "擦除模式：subtitle 去字幕（默认）、watermark 去水印、privacy 隐私打码",
+          "enum": [
+            "subtitle",
+            "watermark",
+            "privacy"
+          ],
+          "type": "string"
+        },
+        "estimateOnly": {
+          "description": "为 true 时仅免费询价，不修改画布、不扣费",
+          "type": "boolean"
+        },
+        "expectedRevision": {
+          "description": "提交创建擦除结果节点时必填的当前画布 revision（estimateOnly:true 时可省略）",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nodeId": {
+          "description": "源视频节点 ID",
+          "type": "string"
+        },
+        "ocrExtract": {
+          "description": "去字幕时是否同步 OCR 提取字幕文件",
+          "type": "boolean"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "privacyModel": {
+          "description": "可选隐私保护模型",
+          "type": "string"
+        },
+        "privacyTargets": {
+          "description": "隐私打码目标列表（如 face、plate）",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "region": {
+          "additionalProperties": false,
+          "description": "eraseMethod 为 custom 时的归一化擦除框（0–1，含 x/y/width/height）",
+          "properties": {
+            "height": {
+              "maximum": 1,
+              "minimum": 0.01,
+              "type": "number"
+            },
+            "width": {
+              "maximum": 1,
+              "minimum": 0.01,
+              "type": "number"
+            },
+            "x": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "y": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "type": "object"
+        },
+        "subtitleFormat": {
+          "description": "可选字幕导出格式（如 srt）",
+          "type": "string"
+        },
+        "subtitleLang": {
+          "description": "可选字幕源语言",
+          "type": "string"
+        },
+        "subtitleModel": {
+          "description": "可选去字幕模型",
+          "type": "string"
+        },
+        "title": {
+          "description": "可选新结果节点标题",
+          "type": "string"
+        },
+        "translate": {
+          "description": "是否顺带翻译提取的字幕",
+          "type": "boolean"
+        },
+        "translateDstLang": {
+          "description": "翻译目标语言",
+          "type": "string"
+        },
+        "watermarkModel": {
+          "description": "可选去水印模型",
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvasId",
+        "nodeId",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access",
+      "canvas"
+    ],
+    "replay": "safe",
+    "submitsGeneration": true
+  },
+  {
     "id": "conversation.message.attach",
+    "category": "workspace",
     "summary": "把已交付任务产物绑定到对话消息",
     "readOnly": false,
     "scope": "conversation",
@@ -1283,7 +2607,159 @@
     "replay": "unsafe"
   },
   {
+    "id": "file.export",
+    "category": "library",
+    "summary": "把助手生成的剧本、字幕、分镜表或结构化文本保存为可下载交付文件卡片（.md/.srt/.csv/.json/.txt/.html 等）",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "properties": {
+        "canvasId": {
+          "type": "string"
+        },
+        "content": {
+          "description": "文件文本内容（UTF-8，不超过 4MB）",
+          "type": "string"
+        },
+        "fileName": {
+          "description": "导出文件名（含扩展名，如 分镜脚本.md、对白字幕.srt、分镜表.csv）",
+          "type": "string"
+        },
+        "mimeType": {
+          "description": "可选 MIME 类型，留空时按扩展名推断",
+          "type": "string"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvasId",
+        "fileName",
+        "content",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access",
+      "canvas"
+    ],
+    "replay": "safe"
+  },
+  {
+    "id": "file.read",
+    "category": "library",
+    "summary": "分页读取用户上传的文档或文本内容（支持纯文本/Markdown/CSV/JSON/SRT/代码/DOCX/XLSX/PPTX/PDF）",
+    "readOnly": true,
+    "scope": "canvas",
+    "params": {
+      "type": "object",
+      "properties": {
+        "resourceId": {
+          "type": "string",
+          "description": "已上传文件的资源 ID"
+        },
+        "name": {
+          "type": "string",
+          "description": "可选原始文件名，用于识别格式"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "起始行号（从 1 开始）"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000,
+          "description": "读取行数（单次最多 2000 行、50KB）"
+        },
+        "byteOffset": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "超长单行续读字节偏移"
+        }
+      },
+      "required": [
+        "resourceId"
+      ]
+    },
+    "assistantModes": [
+      "full-access",
+      "read-only",
+      "canvas"
+    ],
+    "replay": "safe"
+  },
+  {
+    "id": "generation.estimate",
+    "category": "generate",
+    "summary": "估算一组生成的费用（官方渠道优先使用服务端估价接口，离线或自建渠道回退到本地目录）；不写入、不建任务，没有价格的项目会写明原因",
+    "readOnly": true,
+    "scope": "workspace_read",
+    "params": {
+      "type": "object",
+      "properties": {
+        "targets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "modelKey": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "image",
+                  "video",
+                  "audio"
+                ]
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "与节点相同的生成参数，如 size、quality、count、vquality、seconds"
+              },
+              "referenceImages": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "referenceVideos": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "text": {
+                "type": "string",
+                "description": "配音台词"
+              }
+            },
+            "required": [
+              "modelKey",
+              "kind"
+            ]
+          }
+        }
+      },
+      "required": [
+        "targets"
+      ]
+    },
+    "assistantModes": [
+      "full-access",
+      "read-only",
+      "canvas"
+    ],
+    "replay": "safe"
+  },
+  {
     "id": "media.check",
+    "category": "media",
     "summary": "客观测量黑屏、音量与静音停顿；不能判断声音内容，不能替代实际听看",
     "readOnly": true,
     "scope": "canvas",
@@ -1336,6 +2812,7 @@
   },
   {
     "id": "media.inspect",
+    "category": "media",
     "summary": "读取媒体片段（每次最多 15 秒；图片可用 imageCrop 分区查看）",
     "readOnly": true,
     "scope": "canvas",
@@ -1412,6 +2889,7 @@
   },
   {
     "id": "media.overview",
+    "category": "media",
     "summary": "获取媒体版本、时长与概览（可选15秒内 evidence）；概览不能替代连续影音审查",
     "readOnly": true,
     "scope": "canvas",
@@ -1429,10 +2907,6 @@
         },
         "resourceId": {
           "type": "string"
-        },
-        "expectedVersion": {
-          "type": "string",
-          "minLength": 1
         },
         "startMs": {
           "type": "integer"
@@ -1494,7 +2968,8 @@
   },
   {
     "id": "media.review",
-    "summary": "用独立多模态审片模型检查指定区间（可能收费，最多15秒）",
+    "category": "media",
+    "summary": "独立多模态审片（可能收费，≤15秒）",
     "readOnly": true,
     "scope": "canvas",
     "params": {
@@ -1526,7 +3001,8 @@
           "type": "string",
           "enum": [
             "video",
-            "audio"
+            "audio",
+            "image"
           ]
         },
         "question": {
@@ -1549,7 +3025,53 @@
     "replay": "unsafe"
   },
   {
+    "id": "media.transcribe",
+    "category": "media",
+    "summary": "音视频转写字幕与SRT（省略model本地免费，指定model云端付费）",
+    "readOnly": true,
+    "scope": "canvas",
+    "params": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "canvasId": {
+          "type": "string"
+        },
+        "nodeId": {
+          "type": "string"
+        },
+        "assetId": {
+          "type": "string"
+        },
+        "resourceId": {
+          "type": "string"
+        },
+        "expectedVersion": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string",
+          "description": "可选 ISO 语言码，如 zh、en；省略自动识别"
+        },
+        "model": {
+          "type": "string",
+          "description": "可选云端转写模型；省略使用本地免费 whisper.cpp，指定则走付费云端转写"
+        }
+      },
+      "required": [
+        "canvasId"
+      ]
+    },
+    "assistantModes": [
+      "full-access",
+      "read-only",
+      "canvas"
+    ],
+    "replay": "unsafe"
+  },
+  {
     "id": "model.catalog",
+    "category": "generate",
     "summary": "按类型查询可用模型、参考能力与报价",
     "readOnly": true,
     "scope": "workspace_read",
@@ -1587,7 +3109,150 @@
     "replay": "safe"
   },
   {
+    "id": "project.bible.get",
+    "category": "library",
+    "summary": "读取当前项目或画布共享的创作设定集（角色外观、画风、色彩、场景、镜头规范与创作禁忌）",
+    "readOnly": true,
+    "scope": "canvas",
+    "params": {
+      "type": "object",
+      "properties": {
+        "canvasId": {
+          "type": "string",
+          "description": "当前画布 ID（自动解析所属项目的共享设定集）"
+        },
+        "projectId": {
+          "type": "string",
+          "description": "可选项目 ID（未传 canvasId 时使用）"
+        }
+      }
+    },
+    "assistantModes": [
+      "full-access",
+      "read-only",
+      "canvas"
+    ],
+    "replay": "safe"
+  },
+  {
+    "id": "project.bible.update",
+    "category": "library",
+    "summary": "创建或局部更新当前项目/画布的创作设定集（支持 expectedRevision 防覆盖；内置助手与外部 MCP 共享）",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "properties": {
+        "cameraRules": {
+          "type": "string"
+        },
+        "canvasId": {
+          "description": "当前画布 ID（自动写入所属项目的共享设定集）",
+          "type": "string"
+        },
+        "characters": {
+          "items": {
+            "properties": {
+              "appearance": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "referenceAssetId": {
+                "type": "string"
+              },
+              "voice": {
+                "type": "string"
+              },
+              "wardrobe": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "colorPalette": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "description": "期望版本号，首次写入可传 0",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "locations": {
+          "items": {
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "lighting": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "referenceAssetId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "logline": {
+          "type": "string"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "projectId": {
+          "description": "可选项目 ID（未传 canvasId 时使用）",
+          "type": "string"
+        },
+        "taboos": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "visualStyle": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access",
+      "canvas"
+    ],
+    "replay": "safe"
+  },
+  {
     "id": "project.canvas.search",
+    "category": "library",
     "summary": "在当前项目查找媒体或画布",
     "readOnly": true,
     "scope": "canvas",
@@ -1628,6 +3293,7 @@
   },
   {
     "id": "project.media.search",
+    "category": "library",
     "summary": "在当前项目查找媒体或画布",
     "readOnly": true,
     "scope": "canvas",
@@ -1668,6 +3334,7 @@
   },
   {
     "id": "skill.catalog",
+    "category": "workspace",
     "summary": "列出已安装技能",
     "readOnly": true,
     "scope": "workspace_read",
@@ -1697,6 +3364,7 @@
   },
   {
     "id": "skill.draft",
+    "category": "workspace",
     "summary": "保存私人技能草稿（不上传）",
     "readOnly": false,
     "scope": "canvas",
@@ -1737,6 +3405,7 @@
   },
   {
     "id": "skill.file",
+    "category": "workspace",
     "summary": "读取选定技能固定版本的正文或包内文件",
     "readOnly": true,
     "scope": "canvas",
@@ -1754,6 +3423,17 @@
         },
         "path": {
           "type": "string"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "起始行号（从 1 开始）"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000,
+          "description": "读取行数（单次最多 2000 行、50KB）"
         }
       },
       "required": [
@@ -1771,6 +3451,7 @@
   },
   {
     "id": "skill.get",
+    "category": "workspace",
     "summary": "读取选定技能固定版本的正文或包内文件",
     "readOnly": true,
     "scope": "canvas",
@@ -1788,6 +3469,17 @@
         },
         "path": {
           "type": "string"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "起始行号（从 1 开始）"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000,
+          "description": "读取行数（单次最多 2000 行、50KB）"
         }
       },
       "required": [
@@ -1805,6 +3497,7 @@
   },
   {
     "id": "skill.market.file",
+    "category": "workspace",
     "summary": "读取公共技能指定版本的文件",
     "readOnly": true,
     "scope": "workspace_read",
@@ -1842,6 +3535,7 @@
   },
   {
     "id": "skill.market.get",
+    "category": "workspace",
     "summary": "读取公共市场技能版本详情",
     "readOnly": true,
     "scope": "workspace_read",
@@ -1869,6 +3563,7 @@
   },
   {
     "id": "skill.market.search",
+    "category": "workspace",
     "summary": "搜索公共技能市场",
     "readOnly": true,
     "scope": "workspace_read",
@@ -1895,6 +3590,7 @@
   },
   {
     "id": "skill.publish.prepare",
+    "category": "workspace",
     "summary": "准备技能投稿预览，等待用户确认上传",
     "readOnly": false,
     "scope": "canvas",
@@ -1967,6 +3663,7 @@
   },
   {
     "id": "skill.publish.status",
+    "category": "workspace",
     "summary": "读取技能投稿状态",
     "readOnly": true,
     "scope": "workspace_read",
@@ -1994,7 +3691,111 @@
     "replay": "safe"
   },
   {
+    "id": "skill.script.run",
+    "category": "workspace",
+    "summary": "运行已选用技能的脚本（用户确认后执行）",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "items": {
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "canvasId": {
+          "type": "string"
+        },
+        "contentHash": {
+          "type": "string"
+        },
+        "note": {
+          "description": "告诉用户运行原因",
+          "maxLength": 500,
+          "type": "string"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "scriptPath": {
+          "description": "scripts/ 或 script/ 下的相对路径",
+          "type": "string"
+        },
+        "skillId": {
+          "type": "string"
+        },
+        "stdin": {
+          "maxLength": 65536,
+          "type": "string"
+        },
+        "timeoutSec": {
+          "description": "默认 300",
+          "maximum": 1800,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "useWorkspaceOutputDir": {
+          "description": "输出目录经 BEEFTV_OUTPUT_DIR 传入",
+          "type": "boolean"
+        },
+        "versionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvasId",
+        "skillId",
+        "versionId",
+        "contentHash",
+        "scriptPath",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access",
+      "canvas"
+    ],
+    "replay": "safe"
+  },
+  {
+    "id": "task.cancel",
+    "category": "generate",
+    "summary": "取消排队中或进行中的任务；生成已完成但产物还在取回的会停止继续取回，已经取回的不能取消。上游已经受理的任务可能已经计费，这里不承诺退款",
+    "readOnly": false,
+    "scope": "workspace_read",
+    "params": {
+      "properties": {
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "taskId": {
+          "description": "要取消的任务 ID",
+          "type": "string"
+        }
+      },
+      "required": [
+        "taskId",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access",
+      "canvas"
+    ],
+    "replay": "safe",
+    "noTurnCanvas": true
+  },
+  {
     "id": "task.get",
+    "category": "generate",
     "summary": "查询任务状态与产物",
     "readOnly": true,
     "scope": "workspace_read",
@@ -2008,6 +3809,49 @@
       "required": [
         "taskId"
       ]
+    },
+    "assistantModes": [
+      "full-access",
+      "read-only",
+      "canvas"
+    ],
+    "replay": "safe"
+  },
+  {
+    "id": "task.wait",
+    "category": "generate",
+    "summary": "等待生成任务完成；超时返回 pending 和原 taskId，不返回错误",
+    "readOnly": true,
+    "scope": "workspace_read",
+    "params": {
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "description": "单个任务 ID"
+        },
+        "taskIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "要等待的任务 ID 列表"
+        },
+        "canvasId": {
+          "type": "string",
+          "description": "可选：和 nodeId 一起检查产物是否已绑定到该节点"
+        },
+        "nodeId": {
+          "type": "string",
+          "description": "可选：和 canvasId 一起检查产物是否已绑定到该节点"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 25000,
+          "description": "最多等 25000 毫秒，默认 25000"
+        }
+      }
     },
     "assistantModes": [
       "full-access",

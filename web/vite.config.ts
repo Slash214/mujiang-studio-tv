@@ -3,9 +3,10 @@ import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type Plugin, searchForWorkspaceRoot } from "vite";
 
 import { resolveHeavyMediaEnabled } from "./media-build-mode";
+import { scanDistDirectoryForWebViewSyntax } from "./webview-compat-syntax.mjs";
 import { distributionNotices } from "../scripts/distribution-notices.mjs";
 import { desktopDevelopmentGuard, readDesktopDevelopmentSession } from "./dev-desktop-proxy.mjs";
 
@@ -20,6 +21,12 @@ const buildCommit = (() => {
 const devSession = readDesktopDevelopmentSession(process.env.BEEFTV_DEV_SESSION_FILE);
 const apiProxyTarget = devSession ? new URL(devSession.baseURL).origin : process.env.VITE_API_PROXY_TARGET?.trim() || "http://127.0.0.1:18080";
 const desktopLaunchToken = process.env.VITE_DESKTOP_LAUNCH_TOKEN?.trim();
+const ownerToken = process.env.VITE_OWNER_TOKEN?.trim();
+const apiProxyHeaders = desktopLaunchToken ? { "X-Desktop-Token": desktopLaunchToken } : {};
+const opsProxyHeaders = {
+    ...apiProxyHeaders,
+    ...(ownerToken ? { "X-Beeftv-Owner": ownerToken } : {}),
+};
 const heavyMediaEnabled = resolveHeavyMediaEnabled(process.env.BEEFTV_FULL_MEDIA_RESOURCES);
 
 function pruneOptionalMediaPlugin() {
@@ -43,7 +50,7 @@ function pruneOptionalMediaPlugin() {
 }
 
 function licenseNoticesPlugin(): Plugin {
-    const notices = () => distributionNotices({ version: appVersion, heavyMedia: heavyMediaEnabled, platform: process.env.BEEFTV_DIST_PLATFORM || "web" });
+    const notices = () => distributionNotices({ version: appVersion, heavyMedia: heavyMediaEnabled, platform: process.env.BEEFTV_DIST_PLATFORM || "web", mediaRuntimeDir: process.env.BEEFTV_MEDIA_RUNTIME_DIR || "" });
     return {
         name: "beeftv-license-notices",
         configureServer(server) {
@@ -68,8 +75,35 @@ function licenseNoticesPlugin(): Plugin {
     };
 }
 
+function webviewSyntaxCompatPlugin(): Plugin {
+    return {
+        name: "beeftv-webview-syntax-compat",
+        writeBundle(options) {
+            const outDir = options.dir ? resolve(options.dir) : resolve(webDir, "dist");
+            const { scannedFiles, violations } = scanDistDirectoryForWebViewSyntax(outDir);
+            if (scannedFiles === 0) {
+                this.error(`WebView syntax compatibility check scanned 0 JS files in ${outDir}`);
+            }
+            if (violations.length > 0) {
+                const preview = violations
+                    .slice(0, 12)
+                    .map((item) => `  - ${item.file}:${item.line}:${item.column} [${item.kind}] ${item.detail}`)
+                    .join("\n");
+                this.error(
+                    `Found ${violations.length} Safari 15.4+ WebView syntax incompatibility issue(s) across ${scannedFiles} built JS files:\n${preview}`,
+                );
+            }
+        },
+    };
+}
+
 export default defineConfig({
+<<<<<<< HEAD
     plugins: [react(), pruneOptionalMediaPlugin(), licenseNoticesPlugin(), ...(devSession ? [desktopDevelopmentGuard()] : [])],
+=======
+    base: "./",
+    plugins: [react(), pruneOptionalMediaPlugin(), licenseNoticesPlugin(), webviewSyntaxCompatPlugin()],
+>>>>>>> upstream/main
     define: {
         __APP_VERSION__: JSON.stringify(appVersion),
         __BEEFTV_HEAVY_MEDIA_ENABLED__: JSON.stringify(heavyMediaEnabled),
@@ -77,14 +111,29 @@ export default defineConfig({
         "import.meta.env.VITE_BUILD_COMMIT": JSON.stringify(buildCommit),
     },
     server: {
+<<<<<<< HEAD
         fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/.local/**"] },
+=======
+        // The in-app plugin guide renders the docs site page, the single source.
+        fs: { allow: [searchForWorkspaceRoot(webDir), resolve(webDir, "../docs/content/docs/plugins"), resolve(webDir, "../plugin-packages")] },
+>>>>>>> upstream/main
         proxy: {
+            "/api/ops": {
+                target: apiProxyTarget,
+                changeOrigin: true,
+                xfwd: true,
+                ...(Object.keys(opsProxyHeaders).length > 0 ? { headers: opsProxyHeaders } : {}),
+            },
             "/api": {
                 target: apiProxyTarget,
                 changeOrigin: !devSession,
                 xfwd: true,
+<<<<<<< HEAD
                 ...(devSession ? { headers: { "X-Desktop-Token": devSession.launchToken, "X-Beeftv-UI-Bootstrap": devSession.uiBootstrapToken } }
                     : desktopLaunchToken ? { headers: { "X-Desktop-Token": desktopLaunchToken } } : {}),
+=======
+                ...(Object.keys(apiProxyHeaders).length > 0 ? { headers: apiProxyHeaders } : {}),
+>>>>>>> upstream/main
             },
         },
     },
@@ -94,6 +143,10 @@ export default defineConfig({
         },
     },
     build: {
+        // Desktop macOS 12.3-13.2 WKWebView ships Safari 15.4-16.3, which lacks
+        // ES2022 class static initialization blocks (Safari 16.4+). Keep the
+        // modern Chrome/Firefox floor while lowering syntax for Safari 15.4+.
+        target: ["chrome111", "edge111", "firefox114", "safari15.4"],
         // Keep the SPA route `/assets` distinct from Vite's emitted static files.
         // Otherwise vite preview treats `/assets` as the physical asset directory
         // and a direct refresh of the asset library can return 404.

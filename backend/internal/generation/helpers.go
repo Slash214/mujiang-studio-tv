@@ -51,7 +51,7 @@ func writeMediaPart(writer *multipart.Writer, field string, media Media) error {
 	if err != nil {
 		return err
 	}
-	filename := MediaFilename(media, mimeType)
+	filename := mediaFilename(media, mimeType)
 	header := make(textproto.MIMEHeader)
 	header.Set("Content-Disposition", mime.FormatMediaType("form-data", map[string]string{"name": field, "filename": filename}))
 	header.Set("Content-Type", mimeType)
@@ -63,7 +63,7 @@ func writeMediaPart(writer *multipart.Writer, field string, media Media) error {
 	return err
 }
 
-func MediaFilename(media Media, mimeType string) string {
+func mediaFilename(media Media, mimeType string) string {
 	base := strings.TrimSpace(media.ID)
 	if base == "" {
 		base = "reference"
@@ -185,14 +185,6 @@ func validateVideoReferenceImage(refs VideoReferenceConfig, index int, media Med
 
 func validateVideoReferenceVideo(refs VideoReferenceConfig, index int, media Media) error {
 	return modelcatalog.ValidateVideoReferenceVideo(refs, index, taskMediaFromProvider(media))
-}
-
-func applySeedanceDocumentedVideoPixelFloor(config Config, refs *VideoReferenceConfig) {
-	modelcatalog.ApplySeedanceDocumentedVideoPixelFloor(modelcatalog.TaskConfig{
-		InterfaceType: config.InterfaceType,
-		Model:         config.Model,
-		BaseURL:       config.BaseURL,
-	}, refs)
 }
 
 func videoResolutionNameRequest(profile *VideoCapabilityConfig, value string) string {

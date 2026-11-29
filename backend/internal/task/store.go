@@ -73,11 +73,39 @@ func (s repoStore) CancelIfStatus(userID, id string, expected model.TaskStatus, 
 	return s.repo.CancelTaskIfStatus(userID, id, expected, now)
 }
 
+func (s repoStore) StopRecoveryIfFailed(userID, id string, now time.Time) (bool, error) {
+	if err := s.require(); err != nil {
+		return false, err
+	}
+	return s.repo.StopTaskRecoveryIfFailed(userID, id, now)
+}
+
 func (s repoStore) List(userID string, limit int, projectID string, activeOnly bool) ([]model.Task, error) {
 	if err := s.require(); err != nil {
 		return nil, err
 	}
 	return s.repo.Tasks(userID, limit, projectID, activeOnly)
+}
+
+func (s repoStore) ListActiveCandidatesAfter(userID string, projectID string, beforeCreatedAt *time.Time, beforeID string, limit int) ([]model.Task, error) {
+	if err := s.require(); err != nil {
+		return nil, err
+	}
+	return s.repo.ActiveCandidateTasksAfter(userID, projectID, beforeCreatedAt, beforeID, limit)
+}
+
+func (s repoStore) EvidenceReadable() bool {
+	if s.repo == nil {
+		return false
+	}
+	return s.repo.EvidenceReadable()
+}
+
+func (s repoStore) ListTerminalForUnreadableEvidenceAfter(userID string, projectID string, beforeCreatedAt *time.Time, beforeID string, limit int) ([]model.Task, error) {
+	if err := s.require(); err != nil {
+		return nil, err
+	}
+	return s.repo.TerminalTasksForUnreadableEvidenceAfter(userID, projectID, beforeCreatedAt, beforeID, limit)
 }
 
 func (s repoStore) Logs(userID, id string) ([]model.TaskLog, error) {
@@ -92,4 +120,11 @@ func (s repoStore) LatestProviderRequestID(taskID string) (string, error) {
 		return "", err
 	}
 	return s.repo.LatestProviderRequestIDForTask(taskID)
+}
+
+func (s repoStore) LatestProviderRequestIDs(taskIDs []string) (map[string]string, error) {
+	if err := s.require(); err != nil {
+		return nil, err
+	}
+	return s.repo.LatestProviderRequestIDsForTasks(taskIDs)
 }

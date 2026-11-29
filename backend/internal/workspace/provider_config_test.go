@@ -14,11 +14,11 @@ import (
 	"time"
 )
 
-func TestProviderConfigMigratesLegacyBeefAPIStateWithoutLosingLocalChoices(t *testing.T) {
+func TestProviderConfigMigratesLegacyBeefTVStateWithoutLosingLocalChoices(t *testing.T) {
 	dir := t.TempDir()
 	legacy := `{
-        "channels":[{"id":"beefapi","name":"BeefAPI old","baseUrl":"https://old.invalid","apiKey":"local-secret","headers":[{"name":"X-Site","value":"desktop"}],"enabled":false,"models":["legacy-model"],"modelProfiles":[{"model":"seedance-2.0-fast","protocol":"newapi-channel-1","capability":"video"}]}],
-        "imageModel":"beefapi::gpt-image-2","videoModel":"beefapi::seedance-2.0-fast","textModel":"beefapi::gpt-5.6-sol","audioModel":"beefapi::minimax-music-v3.0"
+        "channels":[{"id":"beeftv","name":"BeefTV old","baseUrl":"https://old.invalid","apiKey":"local-secret","headers":[{"name":"X-Site","value":"desktop"}],"enabled":false,"models":["legacy-model"],"modelProfiles":[{"model":"seedance-2.0-fast","protocol":"newapi-channel-1","capability":"video"}]}],
+        "imageModel":"beeftv::gpt-image-2","videoModel":"beeftv::seedance-2.0-fast","textModel":"beeftv::gpt-5.6-sol","audioModel":"beeftv::minimax-music-v3.0"
     }`
 	if err := os.WriteFile(filepath.Join(dir, LocalProviderConfigFile), []byte(legacy), 0o600); err != nil {
 		t.Fatal(err)
@@ -35,8 +35,8 @@ func TestProviderConfigMigratesLegacyBeefAPIStateWithoutLosingLocalChoices(t *te
 	if health != ConfigHealthMigrated {
 		t.Fatalf("health = %q", health)
 	}
-	channel := requireEffectiveChannel(t, effective, "beefapi")
-	if channel["name"] != "BeefTV" || channel["baseUrl"] != "https://beeftv.app" {
+	channel := requireEffectiveChannel(t, effective, "beeftv")
+	if channel["name"] != "BeefTV" || channel["baseUrl"] != "https://beeftv.cn" {
 		t.Fatal("preset-owned identity was not repaired")
 	}
 	if channel["apiKey"] != "local-secret" || channel["enabled"] != false {
@@ -55,8 +55,8 @@ func TestProviderConfigMigratesLegacyBeefAPIStateWithoutLosingLocalChoices(t *te
 		t.Fatalf("fetched model catalog was not preserved: %#v", models)
 	}
 	for key, want := range map[string]string{
-		"imageModel": "beefapi::gpt-image-2", "videoModel": "beefapi::seedance-2.0-fast",
-		"textModel": "beefapi::gpt-5.6-sol", "audioModel": "beefapi::minimax-music-v3.0",
+		"imageModel": "beeftv::gpt-image-2", "videoModel": "beeftv::seedance-2.0-fast",
+		"textModel": "beeftv::gpt-5.6-sol", "audioModel": "beeftv::minimax-music-v3.0",
 	} {
 		if effective.Config[key] != want {
 			t.Fatalf("%s = %#v", key, effective.Config[key])
@@ -64,7 +64,7 @@ func TestProviderConfigMigratesLegacyBeefAPIStateWithoutLosingLocalChoices(t *te
 	}
 }
 
-func TestProviderConfigSeedsBeefAPIWhenLocalStateIsMissing(t *testing.T) {
+func TestProviderConfigSeedsBeefTVWhenLocalStateIsMissing(t *testing.T) {
 	store, err := NewProviderConfig(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestProviderConfigSeedsBeefAPIWhenLocalStateIsMissing(t *testing.T) {
 	if health != ConfigHealthDefault {
 		t.Fatalf("health = %q", health)
 	}
-	channel := requireEffectiveChannel(t, effective, "beefapi")
+	channel := requireEffectiveChannel(t, effective, "beeftv")
 	if channel["apiKey"] != "" || channel["enabled"] != true {
 		t.Fatal("unexpected seeded local state")
 	}
@@ -88,10 +88,10 @@ func TestProviderConfigRecoversLastValidBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SaveLocalModelConfig([]byte(`{"channels":[{"id":"beefapi","apiKey":"first-secret","enabled":true}]}`)); err != nil {
+	if err := store.SaveLocalModelConfig([]byte(`{"channels":[{"id":"beeftv","apiKey":"first-secret","enabled":true}]}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SaveLocalModelConfig([]byte(`{"channels":[{"id":"beefapi","apiKey":"second-secret","enabled":true}]}`)); err != nil {
+	if err := store.SaveLocalModelConfig([]byte(`{"channels":[{"id":"beeftv","apiKey":"second-secret","enabled":true}]}`)); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, LocalProviderConfigFile), []byte(`{"schemaVersion":`), 0o600); err != nil {
@@ -105,7 +105,7 @@ func TestProviderConfigRecoversLastValidBackup(t *testing.T) {
 	if health != ConfigHealthRecovered {
 		t.Fatalf("health = %q", health)
 	}
-	if got := requireEffectiveChannel(t, effective, "beefapi")["apiKey"]; got != "first-secret" {
+	if got := requireEffectiveChannel(t, effective, "beeftv")["apiKey"]; got != "first-secret" {
 		t.Fatal("recovered credential does not match the last valid backup")
 	}
 }
@@ -115,7 +115,7 @@ func TestProviderConfigCommittedRevisionOnlyAdvancesAfterValidWrite(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SaveLocalModelConfig([]byte(`{"channels":[{"id":"beefapi","apiKey":"secret","enabled":true}]}`)); err != nil {
+	if err := store.SaveLocalModelConfig([]byte(`{"channels":[{"id":"beeftv","apiKey":"secret","enabled":true}]}`)); err != nil {
 		t.Fatal(err)
 	}
 	first, _, err := store.LoadEffectiveModelConfig()
@@ -151,8 +151,12 @@ func TestProviderConfigIdenticalSaveKeepsRevision(t *testing.T) {
 	if repeated != revision {
 		t.Fatalf("unchanged settings advanced revision: %d -> %d", revision, repeated)
 	}
-	if err := store.SaveCatalogWithAssistantDefault(body, "connection", ""); err != nil {
+	revision, _, err = store.UpdateCatalog("", func(map[string]any) (string, error) { return "", nil })
+	if err != nil {
 		t.Fatal(err)
+	}
+	if _, changed, err := store.UpdateCatalog("connection", func(map[string]any) (string, error) { return "", nil }); err != nil || changed {
+		t.Fatalf("no-op catalog update failed or changed: changed=%v err=%v", changed, err)
 	}
 	doc, err := store.loadPrimaryDocument()
 	if err != nil {
@@ -161,8 +165,8 @@ func TestProviderConfigIdenticalSaveKeepsRevision(t *testing.T) {
 	if doc.Revision != revision || doc.AssistantDefaultAuthorization != "connection" {
 		t.Fatalf("no-op catalog lost initialization or changed revision: revision=%d marker=%q", doc.Revision, doc.AssistantDefaultAuthorization)
 	}
-	if err := store.SaveCatalogWithAssistantDefault(body, "connection", ""); err != nil {
-		t.Fatal(err)
+	if _, changed, err := store.UpdateCatalog("connection", func(map[string]any) (string, error) { return "", nil }); err != nil || changed {
+		t.Fatalf("repeated catalog update failed or changed: changed=%v err=%v", changed, err)
 	}
 	doc, err = store.loadPrimaryDocument()
 	if err != nil {
@@ -274,7 +278,7 @@ func TestProviderConfigRedactedUpdatePreservesCredentialsAcrossHandles(t *testin
 	}
 }
 
-func TestProviderConfigCorruptExistingFileIsUnchanged(t *testing.T) {
+func TestProviderConfigCorruptExistingFileWithoutBackupIsUnchanged(t *testing.T) {
 	dir := t.TempDir()
 	store, err := NewProviderConfig(dir)
 	if err != nil {
@@ -283,24 +287,18 @@ func TestProviderConfigCorruptExistingFileIsUnchanged(t *testing.T) {
 	if err := store.SaveLocalModelConfig([]byte(`{"channels":[{"id":"direct","apiKey":"kept-secret"}]}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SaveLocalModelConfig([]byte(`{"channels":[{"id":"direct","apiKey":"kept-secret","label":"second"}]}`)); err != nil {
-		t.Fatal(err)
-	}
 	path := filepath.Join(dir, LocalProviderConfigFile)
 	corrupt := []byte(`{"schemaVersion":`)
 	if err := os.WriteFile(path, corrupt, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SaveLocalModelConfig([]byte(`{"channels":[{"id":"direct","apiKey":"replacement"}]}`)); err == nil {
-		t.Fatal("corrupt existing file was replaced")
-	}
+	requireSafeError(t, store.SaveLocalModelConfig([]byte(`{"channels":[{"id":"direct","apiKey":"replacement"}]}`)), ErrMalformedProviderConfig, "kept-secret", "replacement")
 	other, err := NewProviderConfig(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := other.SaveLocalModelConfigRevision([]byte(`{"channels":[]}`), 1); err == nil {
-		t.Fatal("corrupt existing file accepted a revision write")
-	}
+	_, revErr := other.SaveLocalModelConfigRevision([]byte(`{"channels":[]}`), 1)
+	requireSafeError(t, revErr, ErrMalformedProviderConfig)
 	after, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -525,7 +523,7 @@ func TestProviderConfigDuplicateAndInvalidIDsDoNotAlias(t *testing.T) {
 	requireFileUnchanged(t, path, storedDuplicate)
 }
 
-func TestProviderConfigNullPrimaryUnchangedWhenBackupExists(t *testing.T) {
+func TestProviderConfigNullPrimaryWithoutBackupIsUnchanged(t *testing.T) {
 	dir := t.TempDir()
 	store, err := NewProviderConfig(dir)
 	if err != nil {
@@ -534,23 +532,17 @@ func TestProviderConfigNullPrimaryUnchangedWhenBackupExists(t *testing.T) {
 	if err := store.SaveLocalModelConfig([]byte(`{"channels":[{"id":"direct","apiKey":"first-secret"}]}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SaveLocalModelConfig([]byte(`{"channels":[{"id":"direct","apiKey":"second-secret"}]}`)); err != nil {
-		t.Fatal(err)
-	}
 	path := filepath.Join(dir, LocalProviderConfigFile)
 	if err := os.WriteFile(path, []byte("null"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	requireSafeError(t, store.SaveLocalModelConfig([]byte(`{"channels":[{"id":"direct","apiKey":"replacement"}]}`)), ErrProviderConfigNotObject, "first-secret", "second-secret", "replacement")
+	requireSafeError(t, store.SaveLocalModelConfig([]byte(`{"channels":[{"id":"direct","apiKey":"replacement"}]}`)), ErrProviderConfigNotObject, "first-secret", "replacement")
 	after, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(bytes.TrimSpace(after)) != "null" {
 		t.Fatal("null primary was modified")
-	}
-	if _, err := os.Stat(filepath.Join(dir, LocalProviderConfigFile+".bak")); err != nil {
-		t.Fatal(err)
 	}
 
 	envelope := []byte(`{"schemaVersion":1,"revision":1,"config":null}`)
@@ -699,7 +691,7 @@ func requireEffectiveChannel(t *testing.T, effective EffectiveModelConfig, id st
 // 新授权只补空缺：已保存的助手选择只要还在本次写入的目录里就保留，
 // 重连和换账号都不能把用户选过的模型改成默认值，即使该模型已不在新目录里：
 // 这时保留原值、由界面提示重新选择，而不是自动换一个模型。
-func TestSaveCatalogWithAssistantDefaultOnlyFillsMissingSelection(t *testing.T) {
+func TestUpdateCatalogOnlyFillsMissingSelection(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		saved    string
@@ -708,39 +700,39 @@ func TestSaveCatalogWithAssistantDefaultOnlyFillsMissingSelection(t *testing.T) 
 	}{
 		{
 			name:     "saved model still listed",
-			saved:    "beefapi::claude-opus-5-5",
-			channels: `[{"id":"beefapi","models":["deepseek-v4.1-flash","claude-opus-5-5"]}]`,
-			want:     "beefapi::claude-opus-5-5",
+			saved:    "beeftv::claude-opus-5-5",
+			channels: `[{"id":"beeftv","models":["deepseek-v4.1-flash","claude-opus-5-5"]}]`,
+			want:     "beeftv::claude-opus-5-5",
 		},
 		{
 			name:     "saved model only through alias",
-			saved:    "beefapi::upstream-flash",
-			channels: `[{"id":"beefapi","models":["deepseek-v4.1-flash"],"modelAliases":{"deepseek-v4.1-flash":"upstream-flash"}}]`,
-			want:     "beefapi::upstream-flash",
+			saved:    "beeftv::upstream-flash",
+			channels: `[{"id":"beeftv","models":["deepseek-v4.1-flash"],"modelAliases":{"deepseek-v4.1-flash":"upstream-flash"}}]`,
+			want:     "beeftv::upstream-flash",
 		},
 		{
 			name:     "saved custom channel model",
 			saved:    "custom::chat-x",
-			channels: `[{"id":"beefapi","models":["deepseek-v4.1-flash"]},{"id":"custom","models":["chat-x"]}]`,
+			channels: `[{"id":"beeftv","models":["deepseek-v4.1-flash"]},{"id":"custom","models":["chat-x"]}]`,
 			want:     "custom::chat-x",
 		},
 		{
 			name:     "saved model gone from catalog",
-			saved:    "beefapi::claude-opus-5-5",
-			channels: `[{"id":"beefapi","models":["deepseek-v4.1-flash"]}]`,
-			want:     "beefapi::claude-opus-5-5",
+			saved:    "beeftv::claude-opus-5-5",
+			channels: `[{"id":"beeftv","models":["deepseek-v4.1-flash"]}]`,
+			want:     "beeftv::claude-opus-5-5",
 		},
 		{
 			name:     "saved model gone and no default available",
-			saved:    "beefapi::claude-opus-5-5",
-			channels: `[{"id":"beefapi","models":[]}]`,
-			want:     "beefapi::claude-opus-5-5",
+			saved:    "beeftv::claude-opus-5-5",
+			channels: `[{"id":"beeftv","models":[]}]`,
+			want:     "beeftv::claude-opus-5-5",
 		},
 		{
 			name:     "no saved choice",
 			saved:    "",
-			channels: `[{"id":"beefapi","models":["deepseek-v4.1-flash"]}]`,
-			want:     "beefapi::deepseek-v4.1-flash",
+			channels: `[{"id":"beeftv","models":["deepseek-v4.1-flash"]}]`,
+			want:     "beeftv::deepseek-v4.1-flash",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -748,12 +740,19 @@ func TestSaveCatalogWithAssistantDefaultOnlyFillsMissingSelection(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			seed := `{"assistantModel":` + strconv.Quote(tc.saved) + `,"channels":[{"id":"beefapi","models":["gpt-6-astra"]}]}`
+			seed := `{"assistantModel":` + strconv.Quote(tc.saved) + `,"channels":[{"id":"beeftv","models":["gpt-6-astra"]}]}`
 			if err := store.SaveLocalModelConfig([]byte(seed)); err != nil {
 				t.Fatal(err)
 			}
-			body := `{"assistantModel":"","channels":` + tc.channels + `}`
-			if err := store.SaveCatalogWithAssistantDefault([]byte(body), "auth-1", "beefapi::deepseek-v4.1-flash"); err != nil {
+			var incomingChannels []any
+			if err := json.Unmarshal([]byte(tc.channels), &incomingChannels); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := store.UpdateCatalog("auth-1", func(config map[string]any) (string, error) {
+				config["assistantModel"] = ""
+				config["channels"] = incomingChannels
+				return "beeftv::deepseek-v4.1-flash", nil
+			}); err != nil {
 				t.Fatal(err)
 			}
 			effective, _, err := store.LoadEffectiveModelConfig()
@@ -781,11 +780,11 @@ func TestProviderConfigSaveIgnoresNonRedactedWorkflowArraysWithNumericIDs(t *tes
 	}
 	seed := `{
 		"channels":[
-			{"id":"beefapi","apiKey":"real-secret"},
+			{"id":"beeftv","apiKey":"real-secret"},
 			{"id":"header-only","headers":[{"name":"Authorization","value":"Bearer header-secret"}]}
 		],
-		"runningHub":{
-			"apiKey":"rh-secret",
+		"extension":{
+			"apiKey":"extension-secret",
 			"workflows":[
 				{
 					"id":"wf-1",
@@ -800,10 +799,10 @@ func TestProviderConfigSaveIgnoresNonRedactedWorkflowArraysWithNumericIDs(t *tes
 	}
 	update := `{
 		"channels":[
-			{"id":"beefapi","apiKey":"real-secret"},
+			{"id":"beeftv","apiKey":"real-secret"},
 			{"id":"header-only","headers":[{"name":"Authorization","value":"` + RedactedSecret + `"}]}
 		],
-		"runningHub":{
+		"extension":{
 			"apiKey":"` + RedactedSecret + `",
 			"workflows":[
 				{
@@ -821,7 +820,7 @@ func TestProviderConfigSaveIgnoresNonRedactedWorkflowArraysWithNumericIDs(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	channel := requireEffectiveChannel(t, effective, "beefapi")
+	channel := requireEffectiveChannel(t, effective, "beeftv")
 	if channel["apiKey"] != "real-secret" {
 		t.Fatalf("channel apiKey = %v, want real-secret", channel["apiKey"])
 	}
@@ -831,8 +830,8 @@ func TestProviderConfigSaveIgnoresNonRedactedWorkflowArraysWithNumericIDs(t *tes
 	if firstHeader["value"] != "Bearer header-secret" {
 		t.Fatalf("header-only Authorization = %v, want Bearer header-secret", firstHeader["value"])
 	}
-	rh, _ := effective.Config["runningHub"].(map[string]any)
-	if rh["apiKey"] != "rh-secret" {
-		t.Fatalf("runningHub apiKey = %v, want rh-secret", rh["apiKey"])
+	extension, _ := effective.Config["extension"].(map[string]any)
+	if extension["apiKey"] != "extension-secret" {
+		t.Fatalf("extension apiKey = %v, want extension-secret", extension["apiKey"])
 	}
 }

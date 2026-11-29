@@ -143,6 +143,20 @@ func (m *memStore) CancelIfStatus(userID, id string, expected model.TaskStatus, 
 	return true, nil
 }
 
+func (m *memStore) StopRecoveryIfFailed(userID, id string, now time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	task, ok := m.tasks[id]
+	if !ok || task.UserID != userID || task.Status != model.TaskStatusFailed {
+		return false, nil
+	}
+	task.Stage = model.TaskStageRecoveryStopped
+	task.NextPollAt = nil
+	task.UpdatedAt = now
+	m.tasks[id] = task
+	return true, nil
+}
+
 func (m *memStore) List(userID string, limit int, projectID string, activeOnly bool) ([]model.Task, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -152,9 +166,6 @@ func (m *memStore) List(userID string, limit int, projectID string, activeOnly b
 			continue
 		}
 		if projectID != "" && task.ProjectID != projectID {
-			continue
-		}
-		if activeOnly && task.Status != model.TaskStatusQueued && task.Status != model.TaskStatusRunning {
 			continue
 		}
 		out = append(out, task)
@@ -222,9 +233,9 @@ type failClass struct {
 	message    string
 }
 
-func (f failClass) BlocksRetry(string, string) bool                    { return f.block }
-func (f failClass) IsModeration(string) bool                           { return f.moderation }
-func (f failClass) Category(string, string) generation.FailureCategory { return f.category }
+func (f failClass) BlocksRetry(string, string, string) bool                    { return f.block }
+func (f failClass) IsModeration(string) bool                                   { return f.moderation }
+func (f failClass) Category(string, string, string) generation.FailureCategory { return f.category }
 func (f failClass) UserMessage(string) string {
 	if f.message != "" {
 		return f.message
@@ -579,6 +590,44 @@ func TestRetryUnknownAcceptanceAndImageReceiptStayOnOriginalTask(t *testing.T) {
 	}
 }
 
+func TestRetryRejectionKeepsSavedServerSentence(t *testing.T) {
+	store := newMemStore()
+	svc := domainService(store, func(deps *Dependencies) {
+		deps.Failures = failClass{block: true, category: generation.CategoryQuotaUser, message: "模型服务拒绝了计费或额度相关请求"}
+	})
+	saved := "账户余额不足，请充值后重试。当前剩余额度: ¥0.50, 本次预计需要: ¥0.60"
+	task := model.Task{ID: "quota-1", UserID: "user", Type: "canvas_image", Status: model.TaskStatusFailed, Stage: "生成失败", Error: saved, ErrorCode: "quota_user", Prompt: "cat"}
+	store.tasks[task.ID] = task
+	if _, err := svc.Retry("user", task.ID); err == nil || err.Error() != saved {
+		t.Fatalf("retry rejection replaced the saved sentence: %v", err)
+	}
+	// A legacy row without a saved category keeps the classified copy.
+	task.ID, task.ErrorCode = "quota-legacy", ""
+	store.tasks[task.ID] = task
+	if _, err := svc.Retry("user", task.ID); err == nil || err.Error() != "模型服务拒绝了计费或额度相关请求" {
+		t.Fatalf("legacy retry rejection changed: %v", err)
+	}
+}
+
+func TestRetryModerationUsesSavedCategory(t *testing.T) {
+	store := newMemStore()
+	// The text reads like moderation; only the saved category decides.
+	svc := domainService(store, func(deps *Dependencies) {
+		deps.Failures = failClass{block: true, moderation: true, category: generation.CategoryAsyncFailed}
+	})
+	saved := "Content policy blocked the prompt"
+	task := model.Task{ID: "upstream-1", UserID: "user", Type: "canvas_image", Status: model.TaskStatusFailed, Stage: "生成失败", Error: saved, ErrorCode: "async_failed", Prompt: "cat"}
+	store.tasks[task.ID] = task
+	if _, err := svc.Retry("user", task.ID); err == nil || err.Error() != saved {
+		t.Fatalf("saved upstream failure was answered as moderation: %v", err)
+	}
+	task.ID, task.ErrorCode = "moderation-1", string(generation.CategoryModerationInput)
+	store.tasks[task.ID] = task
+	if _, err := svc.Retry("user", task.ID); err == nil || err.Error() != ContentModerationRetryMessage {
+		t.Fatalf("saved moderation retry message = %v", err)
+	}
+}
+
 func TestCancelStopsLocalWaitAndDoesNotMintProviderRequest(t *testing.T) {
 	store := newMemStore()
 	runtime := &drainRuntime{}
@@ -620,21 +669,47 @@ func TestCancelStopsLocalWaitAndDoesNotMintProviderRequest(t *testing.T) {
 	}
 }
 
-func TestCancelRejectedForTerminalUnknownAcceptance(t *testing.T) {
+func TestCancelStopsRetrievableFailedTaskWithoutCancellingAndRejectsNonRetrievable(t *testing.T) {
 	store := newMemStore()
-	svc := domainService(store, nil)
-	task := model.Task{
+	provider := &captureProvider{}
+	svc := domainService(store, func(d *Dependencies) {
+		d.Provider = provider
+	})
+	retrievable := model.Task{
 		ID: "failed-unknown", UserID: "user", Type: "canvas_image", Status: model.TaskStatusFailed,
 		Stage: "submission_unknown", ProviderRequestID: "upstream-9",
 	}
-	store.tasks[task.ID] = task
-	_, err := svc.Cancel(context.Background(), "user", task.ID)
-	if err == nil || !strings.Contains(err.Error(), "无法取消") {
-		t.Fatalf("cancel error = %v", err)
+	store.tasks[retrievable.ID] = retrievable
+	stopped, err := svc.Cancel(context.Background(), "user", retrievable.ID)
+	if err != nil {
+		t.Fatalf("stop retrievable error = %v", err)
 	}
-	stored, _ := store.TaskForUser("user", task.ID)
-	if stored.Status != model.TaskStatusFailed || stored.ProviderRequestID != "upstream-9" {
-		t.Fatalf("terminal task mutated: %+v", stored)
+	if stopped.Status != model.TaskStatusFailed || stopped.Stage != model.TaskStageRecoveryStopped || stopped.ProviderRequestID != "upstream-9" {
+		t.Fatalf("unexpected stopped task: %+v", stopped)
+	}
+	stored, _ := store.TaskForUser("user", retrievable.ID)
+	if stored.Status != model.TaskStatusFailed || stored.Stage != model.TaskStageRecoveryStopped || stored.ProviderRequestID != "upstream-9" {
+		t.Fatalf("stored retrievable task mutated unexpectedly: %+v", stored)
+	}
+	if out := ComputeOutcome(*stored, "", OutcomeFacts{}); out.Phase != "retrievable" {
+		t.Fatalf("recovery_stopped must remain retrievable, got %+v", out)
+	}
+	if len(provider.ids) != 0 {
+		t.Fatalf("stopping recovery must never request upstream cancel, got %v", provider.ids)
+	}
+	// Idempotent second stop
+	if again, err := svc.Cancel(context.Background(), "user", retrievable.ID); err != nil || again.Stage != model.TaskStageRecoveryStopped {
+		t.Fatalf("second stop = %+v err=%v", again, err)
+	}
+
+	noResult := RecoveryNoResult
+	terminal := model.Task{
+		ID: "failed-terminal", UserID: "user", Type: "canvas_image", Status: model.TaskStatusFailed,
+		RecoveryOutcome: &noResult,
+	}
+	store.tasks[terminal.ID] = terminal
+	if _, err := svc.Cancel(context.Background(), "user", terminal.ID); err == nil || !strings.Contains(err.Error(), "无法取消") {
+		t.Fatalf("terminal failed cancel error = %v", err)
 	}
 }
 

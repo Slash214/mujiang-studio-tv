@@ -29,6 +29,7 @@ const (
 	MaterializeErrorDeliveryUnreadable = "delivery_unreadable"
 	MaterializeErrorUnsupportedShape   = "unsupported_result_shape"
 	MaterializeErrorAssetForeign       = "asset_foreign"
+	MaterializeErrorAssetDeleted       = "asset_deleted"
 )
 
 // CanonicalOutput is the durable generation product identity the backend owns
@@ -219,14 +220,19 @@ func ResultState(status model.TaskStatus, outputs []CanonicalOutput, failedRetry
 		if len(outputs) == 0 {
 			return ResultStateReady
 		}
-		ready := true
+		materialized := 0
+		deleted := 0
 		retryable := false
 		permanent := false
 		for _, output := range outputs {
 			if output.MaterializedAssetID != "" {
+				materialized++
 				continue
 			}
-			ready = false
+			if output.MaterializationErrorCode == MaterializeErrorAssetDeleted {
+				deleted++
+				continue
+			}
 			switch output.MaterializationErrorCode {
 			case MaterializeErrorResourceForeign, MaterializeErrorAssetForeign, MaterializeErrorUnsupportedShape:
 				permanent = true
@@ -238,14 +244,17 @@ func ResultState(status model.TaskStatus, outputs []CanonicalOutput, failedRetry
 				}
 			}
 		}
-		if ready {
-			return ResultStateReady
+		if retryable {
+			return ResultStateFailedRetryable
 		}
-		if permanent && !retryable {
+		if permanent {
 			return ResultStateFailedPermanent
 		}
-		if retryable || permanent {
-			return ResultStateFailedRetryable
+		if materialized+deleted == len(outputs) {
+			if materialized == 0 && deleted > 0 {
+				return ResultStateFailedPermanent
+			}
+			return ResultStateReady
 		}
 		return ResultStatePendingMaterialization
 	case model.TaskStatusFailed:
@@ -262,8 +271,33 @@ func OutputSettled(output CanonicalOutput) bool {
 	return strings.TrimSpace(output.MaterializedAssetID) != "" || terminalMaterializeError(output.MaterializationErrorCode)
 }
 
+// ExpectsMediaOutput 按任务类型判断结果里是否必须有媒体产物。
+// 只认任务类型，不按模型名分支；文本、转写这类没有媒体产物也算成功。
+func ExpectsMediaOutput(taskType string) bool {
+	taskType = strings.TrimSpace(taskType)
+	switch {
+	case strings.HasPrefix(taskType, "canvas_image"),
+		strings.HasPrefix(taskType, "canvas_video"),
+		strings.HasPrefix(taskType, "canvas_audio"),
+		strings.HasPrefix(taskType, "video_"):
+		return true
+	}
+	switch taskType {
+	case "upscale", model.TaskTypeTimelineRender, model.TaskTypeDepthCapture, model.TaskTypeCanvasMediaTransform:
+		return true
+	default:
+		return false
+	}
+}
+
+// DeliveryComplete 与 task.wait 共用 InspectResultJSON 的判定：
+// 结果声明的媒体不可解析或不可用时，交付不算完成，除非已落库终态失败行
+// （unsupported_result_shape），否则 Deliver 还要跑一次把终态写进去。
 func DeliveryComplete(resultJSON string, stored []CanonicalOutput, taskType string) bool {
-	expected := CanonicalOutputs(resultJSON, taskType)
+	expected, unusable := InspectResultJSON(resultJSON, taskType)
+	if unusable != "" {
+		return recordedUnsupportedResult(stored)
+	}
 	if len(expected) == 0 {
 		return true
 	}
@@ -282,11 +316,20 @@ func DeliveryComplete(resultJSON string, stored []CanonicalOutput, taskType stri
 
 func terminalMaterializeError(code string) bool {
 	switch code {
-	case MaterializeErrorResourceForeign, MaterializeErrorAssetForeign, MaterializeErrorUnsupportedShape:
+	case MaterializeErrorResourceForeign, MaterializeErrorAssetForeign, MaterializeErrorUnsupportedShape, MaterializeErrorAssetDeleted:
 		return true
 	default:
 		return false
 	}
+}
+
+func recordedUnsupportedResult(stored []CanonicalOutput) bool {
+	for _, output := range stored {
+		if output.MaterializationErrorCode == MaterializeErrorUnsupportedShape {
+			return true
+		}
+	}
+	return false
 }
 
 func PersistableArtifactURL(ref string) bool {
@@ -327,6 +370,11 @@ func InspectResultJSON(resultJSON string, taskType string) (outputs []CanonicalO
 		if _, ok := payload[key]; ok {
 			return nil, "unusable_" + key
 		}
+	}
+	// 媒体任务的结果里没有媒体键时，不能按“没有产物”算成功；
+	// 合法 JSON 但零产物一律视为不可用，避免任务永远停在保存中。
+	if ExpectsMediaOutput(taskType) {
+		return nil, "missing_media_outputs"
 	}
 	return nil, ""
 }

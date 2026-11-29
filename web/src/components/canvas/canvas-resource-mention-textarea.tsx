@@ -9,16 +9,21 @@ import { buildAssetMentionReferences, canvasResourceDisplayName, canvasResourceM
 import { replaceCanvasReferenceToken, type CanvasReferenceAction, type CanvasReferenceIssue } from "@/lib/canvas/canvas-reference-issues";
 import {
     clamp,
+    createEditableFocusScheduler,
     focusMentionEditorSurface,
     getEditableSelection,
     measureEditableContentHeight,
     mentionCaretRect,
+    normalizeCaretBeforeTrailingSentinelBr,
+    pruneDisplacedSentinelBrs,
     referencePreviewUrl,
     renderEditableContent,
     resolveEditableMentionRemoval,
     selectEditableReferenceToken,
     serializeEditableValue,
     setEditableSelection,
+    shouldPreventCollapsedStartBackspace,
+    shouldPreventEditorStartBackspace,
     syncInlineMentionPreviews,
 } from "./canvas-mention-editable-dom";
 import { InlineReferencePreview, MentionMenu } from "./canvas-resource-mention-menu";
@@ -53,13 +58,15 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange" | "val
     selectedAssetReferences?: CanvasResourceReference[];
     referenceAction?: CanvasReferenceAction | null;
     onReferenceActionHandled?: () => void;
+    onSelectionRangeChange?: (range: { start: number; end: number }) => void;
+    caretRequest?: { offset: number; key: number } | null;
 };
 
 const EMPTY_ISSUES: CanvasReferenceIssue[] = [];
 const EMPTY_REFERENCES: CanvasResourceReference[] = [];
 
 export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function CanvasResourceMentionTextarea(
-    { value, references, onSelectReference, onChange, onSubmit, onKeyDown, className, containerClassName, style, highlightLabels = true, mentionMenuWidth = 320, sendOnEnter = true, onContentSizeChange, includeAssetLibrary = false, activeDropReferenceId, onReferenceFilesDrop, autoLinkEnabled = false, nodeSectionLabel = "画布节点", referenceIssues = EMPTY_ISSUES, selectedAssetReferences = EMPTY_REFERENCES, referenceAction, onReferenceActionHandled, ...props },
+    { value, references, onSelectReference, onChange, onSubmit, onKeyDown, className, containerClassName, style, highlightLabels = true, mentionMenuWidth = 320, sendOnEnter = true, onContentSizeChange, includeAssetLibrary = false, activeDropReferenceId, onReferenceFilesDrop, autoLinkEnabled = false, nodeSectionLabel = "画布节点", referenceIssues = EMPTY_ISSUES, selectedAssetReferences = EMPTY_REFERENCES, referenceAction, onReferenceActionHandled, onSelectionRangeChange, caretRequest, ...props },
     forwardedRef,
 ) {
     const rawTheme = useActiveTheme();
@@ -69,11 +76,14 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const editorRef = useRef<HTMLDivElement | null>(null);
     const composingRef = useRef(false);
+    const focusSchedulerRef = useRef<ReturnType<typeof createEditableFocusScheduler> | null>(null);
+    if (!focusSchedulerRef.current) focusSchedulerRef.current = createEditableFocusScheduler();
     const pendingSelectionRef = useRef<number | null>(null);
     const pendingScrollTopRef = useRef<number | null>(null);
     const lastRenderedValueRef = useRef("");
     const lastIssueKeyRef = useRef("");
     const handledActionRef = useRef<CanvasReferenceAction | null>(null);
+    const handledCaretKeyRef = useRef<number | null>(null);
     const replacingTokenRef = useRef<string | null>(null);
     const issueKey = JSON.stringify(referenceIssues);
     const interactingWithMenuRef = useRef(false);
@@ -168,12 +178,13 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
             pendingSelectionRef.current = null;
             return;
         }
+        const hasPendingSelection = pendingSelectionRef.current !== null;
         const selection = pendingSelectionRef.current ?? (isFocused ? getEditableSelection(editor)?.start ?? null : null);
         const scrollTop = pendingScrollTopRef.current;
         renderEditableContent(editor, value, activeReferences, referenceIssues);
         lastIssueKeyRef.current = issueKey;
         lastRenderedValueRef.current = value;
-        if (isFocused && selection !== null) setEditableSelection(editor, selection);
+        if ((isFocused || hasPendingSelection) && selection !== null) setEditableSelection(editor, selection);
         pendingSelectionRef.current = null;
         reportContentSize(editor);
         if (scrollTop !== null) editor.scrollTop = scrollTop;
@@ -232,17 +243,36 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         return () => observer.disconnect();
     }, [onContentSizeChange, reportContentSize, style?.fontSize, style?.lineHeight, useRichEditor, value]);
 
+    const cancelPendingFocusFrame = useCallback(() => {
+        focusSchedulerRef.current?.cancel();
+    }, []);
+
+    useEffect(() => () => cancelPendingFocusFrame(), [cancelPendingFocusFrame]);
+
     const focusEditor = (selectionStart?: number) => {
-        requestAnimationFrame(() => focusMentionEditorSurface(editorRef.current, textareaRef.current, selectionStart));
+        focusSchedulerRef.current?.schedule(() => {
+            focusMentionEditorSurface(editorRef.current, textareaRef.current, selectionStart);
+        });
     };
 
     const updateValue = (next: string, selectionStart?: number) => {
-        if (typeof selectionStart === "number") pendingSelectionRef.current = selectionStart;
+        if (typeof selectionStart === "number") {
+            pendingSelectionRef.current = selectionStart;
+            onSelectionRangeChange?.({ start: selectionStart, end: selectionStart });
+        }
         const editor = editorRef.current ?? textareaRef.current;
         pendingScrollTopRef.current = editor?.scrollTop ?? null;
         onChange(next);
         if (typeof selectionStart === "number") focusEditor(selectionStart);
     };
+
+    useLayoutEffect(() => {
+        if (!caretRequest || handledCaretKeyRef.current === caretRequest.key) return;
+        handledCaretKeyRef.current = caretRequest.key;
+        pendingSelectionRef.current = caretRequest.offset;
+        onSelectionRangeChange?.({ start: caretRequest.offset, end: caretRequest.offset });
+        focusEditor(caretRequest.offset);
+    }, [caretRequest, onSelectionRangeChange]);
 
     const closeMention = () => {
         setMention(null);
@@ -338,10 +368,16 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
 
     const syncEditableValue = () => {
         if (composingRef.current) return;
+        cancelPendingFocusFrame();
         const editor = editorRef.current;
         if (!editor) return;
+        const selection = getEditableSelection(editor);
         const next = serializeEditableValue(editor);
-        const cursor = getEditableSelection(editor)?.start ?? next.length;
+        const cursor = selection?.start ?? next.length;
+        if (pruneDisplacedSentinelBrs(editor) && document.activeElement === editor && (!selection || selection.start === selection.end)) {
+            setEditableSelection(editor, cursor);
+        }
+        onSelectionRangeChange?.(selection ?? { start: cursor, end: cursor });
         pendingSelectionRef.current = cursor;
         lastRenderedValueRef.current = next;
         onChange(next);
@@ -353,6 +389,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         const editor = editorRef.current;
         if (!editor) return;
         const selection = getEditableSelection(editor);
+        if (selection) onSelectionRangeChange?.(selection);
         if (!selection || selection.start !== selection.end) {
             setAutoLinkCursor(null);
             return;
@@ -471,8 +508,8 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                     suppressContentEditableWarning
                     spellCheck={props.spellCheck}
                     tabIndex={props.tabIndex}
-                    className={`${className || ""} relative z-10 cursor-text select-text whitespace-pre-wrap break-words`}
-                    style={{ ...mergedStyle, color: style?.color || theme.node.text }}
+                    className={`${className || ""} relative z-10 cursor-text select-text break-words`}
+                    style={{ ...mergedStyle, color: style?.color || theme.node.text, whiteSpace: "pre-wrap" }}
                     onInput={syncEditableValue}
                     onContextMenu={preserveNativeTextContextMenu}
                     onCompositionStart={(event) => {
@@ -520,11 +557,19 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                     onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
                         if ((event.key === "Backspace" || event.key === "Delete") && !event.nativeEvent.isComposing && !composingRef.current) {
                             event.stopPropagation();
+                            if (event.key === "Backspace") {
+                                normalizeCaretBeforeTrailingSentinelBr(editorRef.current);
+                            }
                             const removal = resolveEditableMentionRemoval(editorRef.current, activeReferences, event.key);
                             if (removal) {
                                 event.preventDefault();
                                 closeMention();
                                 updateValue(removal.nextValue, removal.cursor);
+                                return;
+                            }
+                            if (event.key === "Backspace" && shouldPreventEditorStartBackspace(editorRef.current)) {
+                                event.preventDefault();
+                                closeMention();
                                 return;
                             }
                         }
@@ -590,7 +635,9 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                 style={mergedStyle}
                 onContextMenu={preserveNativeTextContextMenu}
                 onChange={(event) => {
+                    cancelPendingFocusFrame();
                     const next = event.target.value;
+                    onSelectionRangeChange?.({ start: event.target.selectionStart, end: event.target.selectionEnd });
                     onChange(next);
                     syncMention(next, event.target.selectionStart);
                     reportContentSize(event.currentTarget);
@@ -606,10 +653,20 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                 }}
                 onSelect={(event) => {
                     const textarea = event.currentTarget;
+                    onSelectionRangeChange?.({ start: textarea.selectionStart, end: textarea.selectionEnd });
                     setAutoLinkCursor(textarea.selectionStart === textarea.selectionEnd ? textarea.selectionStart : null);
                     props.onSelect?.(event);
                 }}
                 onKeyDown={(event) => {
+                    if ((event.key === "Backspace" || event.key === "Delete") && !event.nativeEvent.isComposing && !composingRef.current) {
+                        event.stopPropagation();
+                        if (event.key === "Backspace" && shouldPreventCollapsedStartBackspace({ start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd })) {
+                            event.preventDefault();
+                            closeMention();
+                            onKeyDown?.(event);
+                            return;
+                        }
+                    }
                     if (handleMentionOrAutoLinkKeyDown(event)) return;
                     const shouldSubmit = event.key === "Enter" && (sendOnEnter ? !event.ctrlKey && !event.metaKey && !event.shiftKey : (event.ctrlKey || event.metaKey) && !event.shiftKey);
                     if (shouldSubmit && onSubmit) {

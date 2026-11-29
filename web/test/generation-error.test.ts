@@ -1,6 +1,7 @@
 import referenceVideoErrors from "./fixtures/reference-video-errors.json";
 import { describe, expect, test } from "bun:test";
 import { ApiError } from "../src/services/api/request";
+import { redactLocalPaths } from "../src/lib/local-path-redaction";
 
 test("reference transport admission identifies blocked inputs and survives persisted display", () => {
     const message = "当前渠道需要在线素材链接：参考图片 2、参考视频 1无法直接读取。请替换为可访问的 HTTPS 链接，或切换支持本地素材的渠道";
@@ -123,7 +124,7 @@ describe("measured reference audio API errors", () => {
         ["reference audio 1 is 31.250 seconds; use audio between 2 and 30 seconds", ["第 1 段", "31.250 秒", "2–30 秒", "更换"]],
         ["reference audio is 35.500 seconds in total; this model accepts at most 30 seconds of reference audio", ["总时长", "35.500 秒", "30 秒", "减少"]],
         ["reference audio 3: could not download reference audio within the allowed time and URL policy", ["第 3 段", "无法下载", "重新上传", "公开访问"]],
-        ["reference audio 2: reference audio duration could not be measured: invalid WAV audio", ["第 2 段", "格式或时长无法读取", "MP3", "WAV", "M4A"]],
+        ["reference audio 2: reference audio duration could not be measured: invalid WAV audio", ["第 2 段", "格式或时长无法读取", "MP3", "WAV"]],
         ["reference audio 1: reference audio duration could not be measured: the media contains no readable audio track", ["第 1 段", "音轨", "重新导出"]],
         ["reference audio 1 exceeds the model's 15728640 byte limit", ["第 1 段", "文件过大", "压缩"]],
         ["reference audio 1 requires a public HTTPS URL", ["第 1 段", "无法下载", "公开访问"]],
@@ -155,6 +156,90 @@ describe("measured reference audio API errors", () => {
         expect(failure.message).not.toMatch(/secret|private|token/);
         expect(failure.requestId).toBe(requestId);
         expect(failure.blockAutomaticRetry).toBe(true);
+        const badWav = explainGenerationError({ status: 400, data: { error: { code: "invalid_reference_audio", message: "reference audio 2: reference audio duration could not be measured: invalid WAV audio" }, request_id: requestId } });
+        expect(badWav.message).not.toContain("M4A");
+    });
+
+    test("structured 4xx Chinese upload and reference-count messages pass through with Chinese request IDs", () => {
+        const upload400 = explainGenerationError({
+            status: 400,
+            data: {
+                error: {
+                    code: "video_reference_upload_invalid",
+                    type: "video_reference_upload_invalid",
+                    message: "无法识别文件。图片用 PNG、JPEG、WebP、GIF、BMP 或 TIFF。视频用 MP4 或 MOV。音频用 MP3 或 WAV。",
+                },
+                request_id: requestId,
+            },
+        });
+        expect(upload400.category).toBe("invalid_params");
+        expect(upload400.reason).toBe("无法识别文件");
+        expect(upload400.action).toContain("音频用 MP3 或 WAV");
+        expect(upload400.requestId).toBe(requestId);
+        expect(upload400.blockAutomaticRetry).toBe(true);
+
+        const count400 = explainGenerationError(
+            `{"error":{"code":"invalid_video_parameters","type":"invalid_request_error","message":"当前模型最多支持 9 个参考图片，请减少参考图片（本次传入 10 个）后再提交 (请求编号: ${requestId})"}}`,
+        );
+        expect(count400.category).toBe("invalid_params");
+        expect(count400.reason).toBe("当前模型最多支持 9 个参考图片");
+        expect(count400.action).toBe("请减少参考图片（本次传入 10 个）后再提交");
+        expect(count400.requestId).toBe(requestId);
+        expect(count400.message).not.toContain("请求编号:");
+
+        const persistedItem = explainGenerationError(`参考音频 1：无法识别文件。图片用 PNG、JPEG、WebP、GIF、BMP 或 TIFF。视频用 MP4 或 MOV。音频用 MP3 或 WAV。排查编号：请求 ${requestId}。`);
+        expect(persistedItem.category).toBe("invalid_params");
+        expect(persistedItem.reason).toBe("参考音频 1：无法识别文件");
+        expect(persistedItem.requestId).toBe(requestId);
+
+        const futureServer = explainGenerationError({
+            status: 400,
+            data: `{"error":{"code":"invalid_video_parameters","type":"invalid_request_error","message":"当前模型不支持同时传入首尾帧和参考音频，请移除其一后再提交"}} (请求编号: ${requestId})`,
+        });
+        expect(futureServer.category).toBe("invalid_params");
+        const persistedFuture = explainGenerationError(futureServer.message);
+        expect(persistedFuture.category).toBe("invalid_params");
+        expect(persistedFuture.reason).toBe("当前模型不支持同时传入首尾帧和参考音频");
+        expect(persistedFuture.action).toBe("请移除其一后再提交");
+        expect(persistedFuture.requestId).toBe(requestId);
+
+        const busy503 = explainGenerationError({
+            status: 503,
+            data: { error: { code: "invalid_request_error", message: "当前服务繁忙，请稍后再试" } },
+        });
+        expect(busy503.category).toBe("provider_unavailable");
+        expect(busy503.retryable).toBe(true);
+
+        const busy503Type = explainGenerationError({
+            status: 503,
+            data: { error: { type: "invalid_request_error", code: "custom_gateway_code", message: "当前服务繁忙，请稍后再试" } },
+        });
+        expect(busy503Type.category).toBe("provider_unavailable");
+        expect(busy503Type.retryable).toBe(true);
+
+        expect(explainGenerationError("当前模型服务暂时不可用，请稍后重试").category).not.toBe("invalid_params");
+        expect(explainGenerationError("生成失败，请重试").category).not.toBe("invalid_params");
+        expect(explainGenerationError("生成失败，请调整后重试").category).not.toBe("invalid_params");
+        expect(explainGenerationError("请求频率过高，请调整请求时间后重试").category).not.toBe("invalid_params");
+        expect(explainGenerationError("生成结果还没取回。点击「继续取回」可继续下载原结果，不会重新生成。").category).not.toBe("invalid_params");
+        expect(explainGenerationError({ status: 400, data: { error: { message: "视频结果下载失败，请稍后重试" } } }).category).toBe("download_failed");
+        expect(explainGenerationError({ status: 400, data: { error: { code: "invalid_request_error", message: "视频结果下载失败，请稍后重试" } } }).category).toBe("download_failed");
+        expect(explainGenerationError({ status: 400, data: { error: { type: "invalid_request_error", message: "接口没有返回图片" } } }).category).toBe("results_missing");
+        expect(explainGenerationError({ status: 400, data: { error: { code: "invalid_request_error", message: "failed to fetch" } } }).category).toBe("network");
+        expect(explainGenerationError({ status: 400, data: { error: { type: "invalid_request_error", message: "任务已取消" } } }).category).toBe("cancelled");
+        expect(explainGenerationError({ status: 503, data: { error: { code: "invalid_request_error", message: "视频结果下载失败，请稍后重试" } } }).category).toBe("provider_unavailable");
+        expect(explainGenerationError({ status: 403, data: { error: { code: "invalid_request_error", message: "failed to fetch" } } }).category).toBe("permission");
+        expect(explainGenerationError({ status: 400, data: { error: { code: "invalid_request", message: "视频结果下载失败，请稍后重试" } } }).category).toBe("invalid_params");
+        expect(explainGenerationError({ data: { error: { message: "上游服务暂时不可用，请稍后重试" } } }).reason).toContain("上游服务暂时不可用");
+        expect(explainGenerationError({ status: 200, data: { error: { message: "上游服务暂时不可用，请稍后重试" } } }).reason).toContain("上游服务暂时不可用");
+
+        const containerPath = explainGenerationError({
+            status: 400,
+            data: { error: { code: "invalid_video_parameters", message: "读取文件 /app/uploads/customer-secret.png 失败" } },
+        });
+        expect(containerPath.message).not.toContain("/app/");
+        expect(containerPath.message).not.toContain("customer-secret");
+        expect(containerPath.message).not.toContain("[路径已隐藏]");
     });
     test("local total limit and combined diagnostic IDs survive persistence", () => {
         const raw = "参考音频总时长为 16.00 秒，当前模型最多支持 15 秒；请裁剪或减少参考音频后再提交";
@@ -202,6 +287,8 @@ test("gateway JSON suffix retains reference duration advice and request id", () 
 import {
     explainGenerationError,
     formatGenerationDiagnostics,
+    formatUpstreamFailureDetail,
+    GENERATION_ERROR_CATEGORIES,
     generationErrorMessage,
     generationFailureMetadata,
     generationInputFingerprint,
@@ -210,13 +297,17 @@ import {
     unchangedModeratedPrompt,
 } from "../src/lib/generation-error";
 import { readFetchError, readStatusError } from "../src/services/api/image-response";
+import { ChannelResponseError, normalizeChannelFailure } from "../src/services/api/channel-transport";
+import { AxiosError } from "axios";
 import gatewayCodes from "../../fixtures/generation-error-codes.json";
 
 describe("generation error classification", () => {
     test("all declared gateway error codes match the shared backend contract", () => {
-        expect(Object.keys(gatewayCodes)).toHaveLength(53);
+        expect(Object.keys(gatewayCodes)).toHaveLength(55);
         for (const [code, category] of Object.entries(gatewayCodes)) {
-            expect(explainGenerationError({ code, message: "opaque provider message" }).category).toBe(category);
+            if (!(GENERATION_ERROR_CATEGORIES as readonly string[]).includes(code)) {
+                expect(explainGenerationError({ code, message: "opaque provider message" }).category).toBe(category);
+            }
             expect(explainGenerationError({ status: 400, data: { error: { code } } }).category).toBe(category);
         }
     });
@@ -375,6 +466,25 @@ describe("generation error classification", () => {
         expect(explained.requestId).toBeUndefined();
     });
 
+    test("http urls in transport summaries are stripped without mangling as local paths or dropping trailing causes", () => {
+        for (const msg of [
+            '本次请求准备失败：Get "https://beeftv.app/v1/models": EOF',
+            'Post "https://beeftv.app/v1/media/tasks": connection reset by peer',
+            'Put "https://storage.example.com/media/uploads/part1?X-Amz-Signature=secret": unexpected EOF',
+        ]) {
+            const text = formatGenerationDiagnostics(explainGenerationError({ code: "request_not_sent" }), {
+                failureDiagnostics: {
+                    source: "local_network",
+                    summary: msg,
+                },
+            });
+            expect(text).not.toContain("[路径已隐藏]");
+            expect(text).not.toContain("beeftv.app");
+            expect(text).not.toContain("secret");
+            expect(text).toMatch(/EOF|connection reset by peer/);
+        }
+    });
+
     test("numbers in messages are not http codes", () => {
         const explained = explainGenerationError({ data: { error: { message: "task 402 failed internally", code: "internal_error" }, request_id: "req_safe_1" } });
         expect(explained.category).not.toBe("quota_unknown");
@@ -429,7 +539,7 @@ describe("generation error classification", () => {
 
     test("diagnostics use the failed task model and distinguish body size from transmission", () => {
         const text = formatGenerationDiagnostics(explainGenerationError({ code: "request_not_sent" }), {
-            model: "beefapi::seedance-2.0-fast",
+            model: "beeftv::seedance-2.0-fast",
             failureDiagnostics: {
                 source: "unknown",
                 input: { model: "minimax-h3", promptChars: 10, imageCount: 3, videoCount: 0, audioCount: 0 },
@@ -472,7 +582,7 @@ describe("generation error classification", () => {
     });
 
     test("reference upload diagnostics identify storage and the failing asset", () => {
-        const failure = explainGenerationError({ code: "provider_unavailable", message: "参考素材上传失败，本次尚未开始生成。请检查网络或稍后重试。" });
+        const failure = explainGenerationError({ code: "reference_upload_failed", message: "参考素材上传失败，本次尚未开始生成。请检查网络或稍后重试。" });
         expect(failure.blockAutomaticRetry).toBe(true);
         expect(failure.blockManualRetry).toBe(false);
         const text = formatGenerationDiagnostics(failure, { failureDiagnostics: {
@@ -496,7 +606,7 @@ describe("generation error classification", () => {
     });
 
     test("copied reference failure keeps DNS stage and recovery attempt", () => {
-        const text = formatGenerationDiagnostics(explainGenerationError({ code: "provider_unavailable", message: "参考素材上传失败，本次尚未开始生成。请检查网络或稍后重试。" }), { failureDiagnostics: {
+        const text = formatGenerationDiagnostics(explainGenerationError({ code: "reference_upload_failed", message: "参考素材上传失败，本次尚未开始生成。请检查网络或稍后重试。" }), { failureDiagnostics: {
             source: "reference_upload", requests: [{ operation: "reference_put", method: "PUT", dispatched: false, outcome: "not_dispatched", transportPhase: "dns", transportRoute: "direct", startedAt: "2026-10-22T03:00:00Z", durationMs: 123, summary: "参考图 1 上传文件（第 3 次）失败：域名解析失败" }],
         } });
         expect(text).toContain("阶段=DNS 解析");
@@ -648,4 +758,224 @@ test("third-party gateway channel_excluded and generic invalid_request_error wra
     const authoritativeType = explainGenerationError(`{"error":{"message":"Your account quota is exhausted (request id: req_inner_123456)","type":"model_capability_not_supported","code":"invalid_request_error"}} (request id: req_outer_654321)`);
     expect(authoritativeType.category).toBe("invalid_params");
     expect(authoritativeType.requestId).toBe("req_outer_654321");
+
+    for (const rawSummary of [`Put " context deadline exceeded`, `Put "https://storage.example.com/upload?X-Amz-Signature=secret": context deadline exceeded`]) {
+        const explained = explainGenerationError({ status: 200, data: { error: { code: "media_generation_failed", message: rawSummary } } });
+        expect(explained.summary).toBe("context deadline exceeded");
+        expect(explained.summary).not.toContain(`Put "`);
+    }
+});
+
+test("custom relay failure header overrides local provider-text classification", async () => {
+    const data = { error: { code: "content_policy_violation", message: "blocked by content safety policy" } };
+    const config = { headers: {} } as never;
+    const response = { config, data, status: 429, statusText: "Too Many Requests", headers: { "x-canvas-failure-category": "quota_upstream" } };
+    try {
+        await normalizeChannelFailure(new AxiosError("rejected", "ERR_BAD_RESPONSE", config, undefined, response));
+        throw new Error("normalized a rejected response");
+    } catch (error) {
+        expect(error).toBeInstanceOf(ChannelResponseError);
+        expect((error as ChannelResponseError).category).toBe("quota_upstream");
+        const explained = explainGenerationError(error);
+        expect(explained.category).toBe("quota_upstream");
+        expect(explained.reason).toContain("供应商");
+        expect(explained.reason).not.toContain("内容安全");
+    }
+});
+
+test("lookbehind-free credential and local path redaction preserves exact boundary semantics", () => {
+    for (const sample of [
+        "invalid: api_key = PRIVATE_VALUE",
+        "error:api_key=PRIVATE_VALUE",
+        "操作失败 Cookie: session=PRIVATE_VALUE",
+        "error: upstream rejected, Authorization: Bearer PRIVATE_VALUE",
+    ]) {
+        const explained = explainGenerationError({ status: 400, data: { error: { code: "custom_code", message: sample } } });
+        expect(explained.summary).not.toContain("PRIVATE_VALUE");
+        expect(explained.message).not.toContain("PRIVATE_VALUE");
+    }
+
+    for (const pathSample of [
+        'open "C:\\Users\\alice\\a.png" and "D:\\tmp\\b.png"',
+        "cannot read C:\\secret\\a.png:D:\\secret\\b.png",
+        "file:///Users/alice/secret.png",
+        "failed at /Users/alice/secret.png",
+        "failed at /internal/secret/path",
+    ]) {
+        const explained = explainGenerationError({ status: 400, data: { error: { code: "custom_code", message: pathSample } } });
+        expect(explained.summary).toBe("");
+        expect(explained.message).not.toContain("secret");
+        expect(explained.message).not.toContain("alice");
+    }
+
+    const fileUrlPrefix = explainGenerationError({ status: 400, data: { error: { code: "custom_code", message: "file:///Users/alice/secret.png failed" } } });
+    expect(fileUrlPrefix.summary).toBe("failed");
+    expect(fileUrlPrefix.message).not.toContain("alice");
+    expect(fileUrlPrefix.message).not.toContain("secret");
+
+    const versionedPath = explainGenerationError({ status: 400, data: { error: { code: "custom_code", message: "unsupported route /v1/videos" } } });
+    expect(versionedPath.summary).toBe("unsupported route /v1/videos");
+
+    const ratioText = explainGenerationError({ status: 400, data: { error: { code: "custom_code", message: "invalid ratio 16/9/crop" } } });
+    expect(ratioText.summary).toBe("invalid ratio 16/9/crop");
+
+    expect(redactLocalPaths("/home/a:/private/b", "[路径已隐藏]")).toBe("[路径已隐藏]:[路径已隐藏]");
+    expect(redactLocalPaths("C:\\\\A_.B", "[路径已隐藏]")).toBe("[路径已隐藏]");
+    expect(redactLocalPaths("open C:/Users/alice/img.png: denied", "[路径已隐藏]")).toBe("open [路径已隐藏]: denied");
+    expect(redactLocalPaths("open \\\\server\\share\\secret.png: denied", "[路径已隐藏]")).toBe("open [路径已隐藏]: denied");
+    expect(redactLocalPaths("GET /workspace/bootstrap", "[路径已隐藏]")).toBe("GET /workspace/bootstrap");
+    expect(redactLocalPaths(`GET${" ".repeat(20)}/workspace/bootstrap`, "[路径已隐藏]")).toBe(`GET${" ".repeat(20)}/workspace/bootstrap`);
+    expect(redactLocalPaths(`aGET${" ".repeat(12)}/workspace/bootstrap`, "[路径已隐藏]")).toBe(`aGET${" ".repeat(12)}[路径已隐藏]`);
+    expect(redactLocalPaths("open /workspace/bootstrap: permission denied", "[路径已隐藏]")).toBe("open [路径已隐藏]: permission denied");
+    expect(redactLocalPaths("open /workspace/secret/key.json: denied", "[路径已隐藏]")).toBe("open [路径已隐藏]: denied");
+    expect(redactLocalPaths("prefixfile:///Applications/BeefTV.app/a.js", "[路径已隐藏]")).toBe("prefix[路径已隐藏]");
+    expect(redactLocalPaths("open https://example.com/app/v1 and /opt/secret/file", "[路径已隐藏]")).toBe(
+        "open https://example.com/app/v1 and [路径已隐藏]",
+    );
+});
+
+test("explains backend structured S3/COS storage rejection codes intact without leaking credentials", () => {
+    const cases: Array<{ status: string; code: string; backendMessage: string; expectedHint: string }> = [
+        {
+            status: "403",
+            code: "AccessDenied",
+            backendMessage: "对象存储拒绝上传（HTTP 403，AccessDenied），本次尚未开始生成。请检查存储桶访问权限（推荐公有读私有写）以及子账号/CAM 是否具备写入与删除权限。",
+            expectedHint: "公有读私有写",
+        },
+        {
+            status: "403",
+            code: "SignatureDoesNotMatch",
+            backendMessage: "对象存储签名校验失败（HTTP 403，SignatureDoesNotMatch），本次尚未开始生成。请检查 Secret Access Key、区域代码（如 ap-guangzhou / auto）及本机系统时间后重试。",
+            expectedHint: "Secret Access Key",
+        },
+        {
+            status: "403",
+            code: "InvalidAccessKeyId",
+            backendMessage: "对象存储密钥无效（HTTP 403，InvalidAccessKeyId），本次尚未开始生成。请检查 Access Key ID（腾讯云 COS 为 SecretId）后重试。",
+            expectedHint: "SecretId",
+        },
+        {
+            status: "404",
+            code: "NoSuchBucket",
+            backendMessage: "找不到指定的对象存储桶（HTTP 404，NoSuchBucket），本次尚未开始生成。请检查存储桶名称（腾讯云 COS 须含 -APPID 后缀）与区域端点是否一致后重试。",
+            expectedHint: "-APPID",
+        },
+        {
+            status: "400",
+            code: "InvalidBucketName",
+            backendMessage: "找不到指定的对象存储桶（HTTP 400，InvalidBucketName），本次尚未开始生成。请检查存储桶名称（腾讯云 COS 须含 -APPID 后缀）与区域端点是否一致后重试。",
+            expectedHint: "-APPID",
+        },
+        {
+            status: "403",
+            code: "RequestTimeTooSkewed",
+            backendMessage: "对象存储拒绝上传（HTTP 403，RequestTimeTooSkewed），本次尚未开始生成。请校准本机系统时间后重试。",
+            expectedHint: "系统时间",
+        },
+        {
+            status: "400",
+            code: "AuthorizationHeaderMalformed",
+            backendMessage: "对象存储区域或端点不匹配（HTTP 400，AuthorizationHeaderMalformed），本次尚未开始生成。请核对 S3 端点与区域代码是否一致后重试。",
+            expectedHint: "端点与区域代码",
+        },
+        {
+            status: "301",
+            code: "PermanentRedirect",
+            backendMessage: "对象存储区域或端点不匹配（HTTP 301，PermanentRedirect），本次尚未开始生成。请核对 S3 端点与区域代码是否一致后重试。",
+            expectedHint: "端点与区域代码",
+        },
+        {
+            status: "403",
+            code: "",
+            backendMessage: "对象存储拒绝上传（HTTP 403），本次尚未开始生成。请检查访问密钥、存储桶名称（腾讯云 COS 须含 -APPID）、区域及存储桶/子账号写入权限。",
+            expectedHint: "-APPID",
+        },
+        {
+            status: "500",
+            code: "",
+            backendMessage: "对象存储拒绝上传（HTTP 500），本次尚未开始生成。请检查对象存储端点、区域、访问密钥与存储桶权限后重试。",
+            expectedHint: "对象存储端点",
+        },
+    ];
+
+    for (const tc of cases) {
+        // Structured backend task failure path trusts backend-persisted reference_upload_failed code directly.
+        const structured = explainGenerationError({ code: "reference_upload_failed", message: tc.backendMessage });
+        expect(structured.category).toBe("reference_upload_failed");
+        if (tc.code) expect(structured.message).toContain(tc.code);
+        expect(structured.message).toContain(`HTTP ${tc.status}`);
+        expect(structured.message).toContain(tc.expectedHint);
+        expect(structured.message).not.toContain("参考素材已上传，但公网地址无法读取");
+        expect(structured.uncertain).toBe(false);
+        expect(structured.blockAutomaticRetry).toBe(true);
+        expect(structured.blockManualRetry).toBe(false);
+        expect(formatUpstreamFailureDetail(structured)).toBe("");
+
+        // Legacy persisted rows saved with provider_unavailable before reference_upload_failed still keep S3/COS codes intact.
+        const legacyPersisted = explainGenerationError({ code: "provider_unavailable", message: tc.backendMessage });
+        expect(legacyPersisted.category).toBe("provider_unavailable");
+        if (tc.code) expect(legacyPersisted.message).toContain(tc.code);
+        expect(legacyPersisted.message).toContain(`HTTP ${tc.status}`);
+        expect(legacyPersisted.message).toContain("本次尚未开始生成");
+        expect(legacyPersisted.message).toContain(tc.expectedHint);
+
+        // Copied diagnostics also preserve allowlisted S3/COS codes cleanly.
+        const diagnostics = formatGenerationDiagnostics(structured);
+        if (tc.code) expect(diagnostics).toContain(tc.code);
+        expect(diagnostics).toContain("错误来源：参考素材上传");
+
+        // Untrusted upstream HTTP response echoing code or copy stays submission_uncertain.
+        const echoed = explainGenerationError({ status: Number(tc.status), data: { error: { code: "reference_upload_failed", message: tc.backendMessage } } });
+        expect(echoed.uncertain).toBe(true);
+        expect(echoed.blockManualRetry).toBe(true);
+    }
+
+    // Pure-code spoofing without the Chinese unsent marker must also be rejected as submission_uncertain.
+    for (const spoofedCode of [
+        "image_reference_upload_failed",
+        "reference_media_upload_failed",
+        "reference_preupload_failed",
+        "reference_upload_failed",
+    ]) {
+        for (const payload of [
+            { status: 503, data: { error: { code: spoofedCode, message: "opaque" } } },
+            { code: spoofedCode, message: "opaque", status: 503 },
+            { error: { code: spoofedCode, message: "opaque" } },
+        ]) {
+            const spoofed = explainGenerationError(payload);
+            expect(spoofed.category).toBe("submission_uncertain");
+            expect(spoofed.uncertain).toBe(true);
+            expect(spoofed.blockAutomaticRetry).toBe(true);
+            expect(spoofed.blockManualRetry).toBe(true);
+        }
+    }
+
+    // Generic persisted reference_upload_failed copy must NOT be misclassified as post-upload public-read failure.
+    const genericPersisted = explainGenerationError({ code: "reference_upload_failed", message: "参考素材上传失败，本次尚未开始生成。请检查对象存储配置和公开读取权限后重试。" });
+    expect(genericPersisted.message).toContain("参考素材上传失败，本次尚未开始生成");
+    expect(genericPersisted.message).not.toContain("参考素材已上传，但公网地址无法读取");
+    expect(genericPersisted.blockManualRetry).toBe(false);
+
+    // Genuine post-upload public-read probe failure stays public-read even if AccessDenied appears.
+    const publicRead = explainGenerationError("素材已上传，但公网地址不可读取（HTTP 403，AccessDenied），请检查公开读取设置");
+    expect(publicRead.message).toContain("参考素材已上传，但公网地址无法读取");
+
+    // Credential tail, URL, and token redaction must NOT leak secrets even under reference_upload_failed.
+    for (const code of ["provider_unavailable", "reference_upload_failed"] as const) {
+        const leakedColon = explainGenerationError({ code, message: "InvalidAccessKeyId: AKIAIOSFODNN7EXAMPLE" });
+        expect(leakedColon.message).not.toContain("AKIAIOSFODNN7EXAMPLE");
+        const leakedEquals = explainGenerationError({ code, message: "InvalidAccessKeyId=AKIAIOSFODNN7EXAMPLE" });
+        expect(leakedEquals.message).not.toContain("AKIAIOSFODNN7EXAMPLE");
+        const leakedAuthHeader = explainGenerationError({ code, message: "AuthorizationHeaderMalformed=SECRET_VALUE" });
+        expect(leakedAuthHeader.message).not.toContain("SECRET_VALUE");
+        const leakedSuffixToken = explainGenerationError({ code, message: "对象存储密钥无效（HTTP 403，InvalidAccessKeyId）sk-1234567890abcdef" });
+        expect(leakedSuffixToken.message).toContain("InvalidAccessKeyId");
+        expect(leakedSuffixToken.message).not.toContain("sk-1234567890abcdef");
+        const leakedKeyName = explainGenerationError({ code, message: "上传失败 my_api_key_LEAKED_VALUE" });
+        expect(leakedKeyName.message).not.toContain("LEAKED_VALUE");
+        const leakedUrl = explainGenerationError({ code, message: "对象存储上传失败 https://bucket.cos.ap-guangzhou.myqcloud.com/a?X-Amz-Signature=SECRET_SIG sk-1234567890abcdef" });
+        expect(leakedUrl.message).not.toContain("SECRET_SIG");
+        expect(leakedUrl.message).not.toContain("sk-1234567890abcdef");
+        expect(leakedUrl.message).not.toContain("myqcloud.com");
+    }
 });

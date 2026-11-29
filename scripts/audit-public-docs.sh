@@ -14,6 +14,7 @@ for private_path in \
   docs/content/docs/progress \
   docs/refactor \
   docs/evidence \
+  docs/release-evidence \
   docs/review-evidence \
   docs/research \
   docs/architecture \
@@ -41,11 +42,6 @@ done
 node --input-type=module <<'NODE'
 import fs from "node:fs";
 import path from "node:path";
-import {
-  normalizeVersion,
-  validateReleaseReceipt,
-  verifyReleaseEvidenceDirectory,
-} from "./scripts/verify-real-generation-release.mjs";
 
 const roots = [
   "README.md",
@@ -86,20 +82,6 @@ for (const entry of fs.readdirSync("docs", { withFileTypes: true })) {
       process.exit(1);
     }
   }
-}
-
-try {
-  const currentVersion = normalizeVersion(fs.readFileSync("VERSION", "utf8"));
-  verifyReleaseEvidenceDirectory(process.cwd(), currentVersion);
-  const rel = `docs/release-evidence/${currentVersion}.json`;
-  const data = JSON.parse(fs.readFileSync(rel, "utf8"));
-  validateReleaseReceipt(data, {
-    expectedVersion: currentVersion,
-    requireSourceDigestMatch: false,
-  });
-} catch (err) {
-  console.error(`release receipt validation failed: ${err.message || err}`);
-  process.exit(1);
 }
 
 const files = [];
@@ -149,6 +131,12 @@ for (const file of files) {
 
   if (!/\.(?:md|mdx)$/i.test(file)) continue;
   const prose = source.replace(/```[\s\S]*?```/g, "").replace(/`[^`\r\n]*`/g, "");
+  const legacyUpstreamBrandRegex = new RegExp(`\\b${"Beef" + "API"}\\b`, "i");
+  prose.split(/\r?\n/).forEach((line, idx) => {
+    if (legacyUpstreamBrandRegex.test(line)) {
+      patternFailures.push(`${file}:${idx + 1}: [upstream brand name (use BeefTV 官方算力)] ${line.trim()}`);
+    }
+  });
   const targets = [
     ...Array.from(prose.matchAll(/\[[^\]]*\]\(([^)]+)\)/g), (m) => m[1]),
     ...Array.from(prose.matchAll(/\b(?:src|href)\s*=\s*["']([^"']+)["']/gi), (m) => m[1]),
