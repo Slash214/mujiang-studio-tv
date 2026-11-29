@@ -133,8 +133,9 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 	if _, err := os.Stat(filepath.Join(localDir, "package.json")); err == nil {
 		names = append(append([]string(nil), names...), localName)
 	}
-	for _, builtinName := range names {
+	for _, builtinName := range withElevenLabsPackage(names, officialDir) { // MUJIANG: discover the audio plugin (#19).
 		pkgRoot, ok := BundledSampleDir(builtinName)
+		pkgRoot, ok = elevenLabsPackageRoot(builtinName, officialDir, pkgRoot, ok) // MUJIANG: resolve source package (#19).
 		if builtinName == localName {
 			pkgRoot, ok = localDir, true
 		}
@@ -169,6 +170,7 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 		if err != nil {
 			return nil, fmt.Errorf("编码官方插件包 %q：%w", id, err)
 		}
+		provisionShippedElevenLabs(id, manifest.Metadata.Enabled, c.dataDir) // MUJIANG: fill missing audio channel (#19).
 		now := time.Now().UTC()
 		next := RegistryRecord{
 			ID:            id,

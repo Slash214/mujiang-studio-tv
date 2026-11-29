@@ -94,3 +94,7 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 渠道登记在 `backend/internal/workspace/mujiang_comfyui.go`，测试在同目录的 `mujiang_comfyui_test.go`。能力升级在 `backend/internal/plugins/mujiang_channel.go`。三档时长的任务提交与插件工作流验证在 `backend/internal/bootstrap/mujiang_video_test.go`。
 
 图中成片音轨的能力判定在 `backend/internal/workspace/mujiang_audio.go`。任务提交测试使用 `backend/internal/bootstrap/testdata/mujiang-audio-client.ts` 从工作区配置构建新画布节点请求。
+
+## ElevenLabs 角色配音
+
+`backend/internal/plugins/bootstrap.go` 保留源码包发现、目录解析和启动登记钩子（#19）。`backend/internal/plugins/mujiang_elevenlabs.go` 负责登记初始关闭的音频渠道，配置版本冲突时重新读取并重试一次。恢复态配置跳过登记并记录日志，已登记渠道保留用户设置。

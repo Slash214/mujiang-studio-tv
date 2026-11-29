@@ -91,7 +91,7 @@ func TestMujiangStartupUpgradesOnlyMissingCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const old = `{"channels":[{"id":"mujiang-comfyui","interfaceType":"mujiang-comfyui","modelProfiles":[{"model":"T2V-文生视频","protocol":"mujiang-comfyui","capability":"video","displayName":"my title"},{"model":"IV2-图生视频","protocol":"mujiang-comfyui","capability":"video","capabilityConfig":{"custom":true}}]}]}`
+	const old = `{"channels":[{"id":"mujiang-comfyui","interfaceType":"mujiang-comfyui","modelProfiles":[{"model":"T2V-文生视频","protocol":"mujiang-comfyui","capability":"video","displayName":"my title"},{"model":"IV2-图生视频","protocol":"mujiang-comfyui","capability":"video","capabilityConfig":{"custom":true}}]},{"id":"mujiang-elevenlabs","enabled":false}]}`
 	if _, err = store.SaveLocalModelConfigRevision([]byte(old), 0); err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,8 @@ func TestMujiangStartupAudioCapabilities(t *testing.T) {
         "channels":[{"id":"mujiang-comfyui","interfaceType":"mujiang-comfyui","modelProfiles":[
         {"model":"T2V-文生视频","protocol":"mujiang-comfyui","capability":"video","capabilityConfig":{"video":{}}},
         {"model":"IV2-图生视频","protocol":"mujiang-comfyui","capability":"video"},
-        {"model":"fasth3-omni-r2v-8step","protocol":"mujiang-comfyui","capability":"video","capabilityConfig":{"video":{"generateAudio":{"supported":true,"default":false}}}}]}]}`
+        {"model":"fasth3-omni-r2v-8step","protocol":"mujiang-comfyui","capability":"video","capabilityConfig":{"video":{"generateAudio":{"supported":true,"default":false}}}}]},
+        {"id":"mujiang-elevenlabs","enabled":false}]}`
 	if _, err := store.SaveLocalModelConfigRevision([]byte(cfg), 0); err != nil {
 		t.Fatal(err)
 	}
