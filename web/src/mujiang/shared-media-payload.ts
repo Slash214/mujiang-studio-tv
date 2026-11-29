@@ -8,6 +8,7 @@ import { getImageBlob } from "@/services/image-storage";
 import { getLocalMediaBlob } from "@/services/local-media-repository";
 import { persistWorkspaceAssetLink } from "@/services/workspace-asset-repository";
 import { peekAssetStoreDraft, useAssetStore, type Asset } from "@/stores/use-asset-store";
+import { startOperation } from "@/stores/use-operation-progress";
 
 type Media = Extract<InsertAssetPayload, { kind: "audio" | "video" | "image" }>;
 type MediaAsset = Extract<Asset, { kind: Media["kind"] }>;
@@ -72,6 +73,17 @@ function assertSameMedia(live: Asset | undefined, original: MediaAsset, storageK
 
 export async function ensureSharedMediaPayload(payload: InsertAssetPayload): Promise<InsertAssetPayload> {
     if (payload.kind === "text" || payload.kind === "character") return payload;
+    try {
+        return await ensureMediaResource(payload);
+    } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError")) {
+            startOperation(`导入素材 · ${payload.title}`).fail(error instanceof Error ? error.message : "无法导入原件，请重新选择源文件");
+        }
+        throw error;
+    }
+}
+
+async function ensureMediaResource(payload: Media): Promise<Media> {
     // External picker IDs describe the source catalog. The existing canvas insertion flow
     // creates the workspace Asset after the node's owner is checked.
     const assetId = payload.assetId?.startsWith("external:") ? undefined : payload.assetId;

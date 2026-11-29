@@ -31,7 +31,8 @@ import {
 } from "@/lib/canvas/script-document-import";
 import { getDataUrlByteSize } from "@/lib/image-utils";
 import { isLocalRuntimeMode } from "@/lib/runtime-mode";
-import { isMujiangSharedWorkspace, sharedUploadReceipt } from "@/mujiang/shared-workspace";
+import { isMujiangSharedWorkspace } from "@/mujiang/shared-workspace";
+import { startSharedUploadFeedback } from "@/mujiang/upload-feedback";
 import { getProjectUnit } from "@/services/api/projects";
 import { http } from "@/services/api/request";
 import { ownedResourceStorageKey, resourceIdFromStorageKey } from "@/services/api/resources";
@@ -238,6 +239,7 @@ export function useCanvasUpload({
         activeUploadsRef.current.add(id);
         pageUi.getState().setUploadProgress(id, undefined);
         const progress = startUploadStatus(replaceId ? "替换文件" : "上传文件", "读取文件信息", domainProjectId ? 4 : 3);
+        const shared = isMujiangSharedWorkspace() ? startSharedUploadFeedback(file.name) : undefined; // MUJIANG: 可见的文件处理回执。
         let placeholderApplied = false;
         const uploadAttemptId = createFileUploadAttemptId();
         const supportedType = resolveScriptOrUploadNodeType(file, uploadNodeType(file));
@@ -273,8 +275,7 @@ export function useCanvasUpload({
                 progress.update(percent === 100 ? "文件已传输，正在保存与处理" : `已上传 ${percent}%`, 2);
             };
             const localRuntime = isLocalRuntimeMode();
-            const sharedWorkspace = isMujiangSharedWorkspace(); // MUJIANG: 等待真实回执后再报告保存。
-            progress.update(sharedWorkspace ? "等待后端保存" : localRuntime ? "保存文件到本地资源目录" : "上传文件并同步资源", 2);
+            progress.update(shared ? "等待后端保存" : localRuntime ? "保存文件到本地资源目录" : "上传文件并同步资源", 2);
             let metadata: CanvasNodeData["metadata"];
             if (placeholder.type === CanvasNodeType.Image) {
                 metadata = imageMetadata(await uploadImage(file, onProgress));
@@ -307,10 +308,8 @@ export function useCanvasUpload({
             const persisted = await persistMediaNode(node, guard.signal);
             if (!guard.alive()) return null;
             const browserFallback = Boolean(metadata.storageKey && !resourceIdFromStorageKey(metadata.storageKey));
-            if (sharedWorkspace) { // MUJIANG: 按资源和素材两份回执报告保存状态。
-                const receipt = sharedUploadReceipt(metadata.storageKey, persisted);
-                progress.done(receipt);
-                if (browserFallback) message.warning({ key: `mujiang-cache-${id}`, content: receipt, duration: 8 });
+            if (shared) {
+                progress.done(shared.finish(metadata.storageKey, persisted));
                 return id;
             }
             // Keep the mode decision from the start of this upload. Runtime
@@ -341,6 +340,7 @@ export function useCanvasUpload({
             message.error(details);
             return null;
         } finally {
+            shared?.close();
             pageUi.getState().setUploadProgress(id, undefined);
             activeUploadsRef.current.delete(id);
         }

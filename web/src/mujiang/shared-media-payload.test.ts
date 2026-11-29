@@ -10,8 +10,10 @@ import { CanvasNodeType } from "@/types/canvas";
 import { http } from "@/services/api/request";
 import { resourceFileUrl } from "@/services/api/resources";
 import { useAssetStore, type AudioAsset } from "@/stores/use-asset-store";
+import { useOperationProgress } from "@/stores/use-operation-progress";
 import { ensureSharedMediaPayload } from "./shared-media-payload";
 import { isMujiangSharedWorkspace, sharedUploadReceipt } from "./shared-workspace";
+import { startSharedUploadFeedback } from "./upload-feedback";
 
 const savedOverride = process.env.VITE_MUJIANG_SHARED_WORKSPACE;
 const originals = { fetch: globalThis.fetch, get: http.get, post: http.post, put: http.put };
@@ -39,6 +41,16 @@ describe("shared workspace boundary and upload receipts", () => {
         assert.equal(sharedUploadReceipt(undefined, false), "等待后端保存");
         assert.equal(sharedUploadReceipt("resource:r", false), "资源文件已保存到服务端，素材关联待重试");
         assert.equal(sharedUploadReceipt("resource:r", true), "服务端已保存");
+    });
+    test("a cached file leaves a dismissible backend receipt after the upload handler exits", () => {
+        const operation = startSharedUploadFeedback("offline.png");
+        const entry = () => Object.values(useOperationProgress.getState().entries).find((item) => item.title === "后端保存 · offline.png");
+        assert.equal(entry()?.detail, "等待后端保存");
+        operation.finish("image:local-file", false);
+        operation.close();
+        assert.equal(entry()?.detail, "已缓存到本机，等待后端保存");
+        assert.equal(entry()?.phase, "error");
+        useOperationProgress.getState().remove(entry()!.id);
     });
 });
 
@@ -171,6 +183,9 @@ test("online URL dialog preserves node count, replacement contents and generatio
         }
         renderToStaticMarkup(createElement(Harness));
         await assert.rejects(handleImportUrl("https://example.test/missing.png", "image"), /重新选择源文件/);
+        const tray = Object.values(useOperationProgress.getState().entries).find((item) => item.title === "导入素材 · missing.png");
+        assert.match(tray?.detail || "", /重新选择源文件/);
+        useOperationProgress.getState().remove(tray!.id);
         assert.equal(mutations, 0);
         assert.deepEqual(nodesRef.current, [original]);
         assert.equal(original.metadata?.content, "keep");
