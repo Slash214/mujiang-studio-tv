@@ -35,7 +35,6 @@ func nodeInput(t *testing.T, graph map[string]any, nodeID, input string) any {
 // 声明训练范围约 124～362 帧。3 秒不足下限，只能出 124 帧（5.17 秒）。
 // 取整方向统一向上，和模板节点、导演台一致：/history 里 durationSec=6 的分段是 158 帧。
 func TestH3FrameCountSnapsToTrainedGrid(t *testing.T) {
-	t.Skip("M9: 待 T1 后修")
 	for seconds, want := range map[float64]int{3: 124, 5: 124, 5.1: 124, 5.2: 141, 5.5: 141, 6: 158, 6.58: 158, 10: 243, 15: 362, 20: 362} {
 		if got := H3FrameCount(seconds); got != want {
 			t.Fatalf("%v 秒应为 %d 帧，得到 %d", seconds, want, got)
@@ -47,7 +46,6 @@ func TestH3FrameCountSnapsToTrainedGrid(t *testing.T) {
 // timeline_data 里 i2v 分段 durationSec=5 / frameCount=124；二采 mode=latent_upscale、megapixels=2，
 // 成片 124 帧 1952×1088。节点上设的 6 秒、720P 一项都没写进去。
 func TestApplyVideoParamsDrivesH3DirectorTimeline(t *testing.T) {
-	t.Skip("M9: 待 T1 后修")
 	timeline := `{"batchWorkspaces":{"i2v":{"segments":[{"start":0,"durationSec":5,"frameCount":124,"length":124,"_videoFrameCount":124,"frameRate":24}]}},"durationSec":20,"frameRate":24}`
 	graph := map[string]any{
 		"12": map[string]any{"class_type": "MiniMaxH3Director", "inputs": map[string]any{"task_type": "i2v — 图生视频(Image to Video)", "total_frames": float64(496), "width": float64(864), "height": float64(480), "frame_rate": float64(24), "timeline_data": timeline}},
@@ -71,7 +69,8 @@ func TestApplyVideoParamsDrivesH3DirectorTimeline(t *testing.T) {
 		t.Fatal(err)
 	}
 	segment := parsed.BatchWorkspaces["i2v"].Segments[0]
-	if segment["frameCount"] != float64(158) || segment["length"] != float64(158) {
+	if segment["frameCount"] != float64(158) || segment["length"] != float64(158) ||
+		segment["_videoFrameCount"] != float64(158) || segment["durationSec"] != 158.0/24 {
 		t.Fatalf("i2v 分段应改为 158 帧，得到 %v", segment)
 	}
 	megapixels, _ := nodeInput(t, graph, "18", "megapixels").(float64)
@@ -81,13 +80,26 @@ func TestApplyVideoParamsDrivesH3DirectorTimeline(t *testing.T) {
 	if got := nodeInput(t, graph, "6", "audio"); got != nil {
 		t.Fatalf("关闭音轨后 CreateVideo 不应再接 audio，得到 %v", got)
 	}
+	if nodeInput(t, graph, "12", "width") != float64(1280) || nodeInput(t, graph, "12", "height") != float64(736) {
+		t.Fatal("有二采时，一采尺寸应按 32 对齐")
+	}
+	inputs := graph["12"].(map[string]any)["inputs"].(map[string]any)
+	inputs["timeline_data"] = `{"batchWorkspaces":{"i2v":{"segments":[{},{}]}}}`
+	before, _ := json.Marshal(graph)
+	if err := ApplyVideoParams(graph, VideoParams{Seconds: 10, Width: 720, Height: 1280}); err == nil {
+		t.Fatal("多段时间线应提示在导演台编辑")
+	}
+	after, _ := json.Marshal(graph)
+	if string(before) != string(after) {
+		t.Fatal("拒绝多段时间线时应保留整张图")
+	}
 }
 
 // 参考生视频模板：时长是 PrimitiveFloat(132) → 算式(131，对齐 17k+5) → 生成节点(136).length，
 // 尺寸是 ResolutionSelector(115) → 136.width/height，音轨是 CreateVideo(130).audio。
 func TestApplyVideoParamsDrivesExpressionDurationAndResolution(t *testing.T) {
-	t.Skip("M9: 待 T1 后修")
 	graph := loadFixtureGraph(t, "fasth3-omni-r2v-8step.json")
+	graph["115"].(map[string]any)["inputs"].(map[string]any)["aspect_ratio"] = "9:16 (Portrait Widescreen)"
 	off := false
 	if err := ApplyVideoParams(graph, VideoParams{Seconds: 6, Width: 1280, Height: 720, GenerateAudio: &off}); err != nil {
 		t.Fatal(err)
@@ -113,7 +125,6 @@ func TestApplyVideoParamsDrivesExpressionDurationAndResolution(t *testing.T) {
 
 // 非 H3 的视频节点不套 H3 网格，按 秒数 × fps + 1 换算。
 func TestApplyVideoParamsConvertsLiteralFrames(t *testing.T) {
-	t.Skip("M9: 待 T1 后修")
 	graph := map[string]any{
 		"10": map[string]any{"class_type": "EmptyHunyuanLatentVideo", "inputs": map[string]any{"width": float64(1952), "height": float64(1088), "length": float64(121), "batch_size": float64(1)}},
 		"20": map[string]any{"class_type": "CreateVideo", "inputs": map[string]any{"fps": float64(24), "images": []any{"30", float64(0)}}},
@@ -130,7 +141,6 @@ func TestApplyVideoParamsConvertsLiteralFrames(t *testing.T) {
 }
 
 func TestApplyVideoParamsKeepsUnknownGraphs(t *testing.T) {
-	t.Skip("M9: 待 T1 后修")
 	graph := map[string]any{"1": map[string]any{"class_type": "SaveImage", "inputs": map[string]any{"filename_prefix": "x"}}}
 	before, _ := json.Marshal(graph)
 	if err := ApplyVideoParams(graph, VideoParams{Seconds: 3, Width: 1280, Height: 720}); err != nil {

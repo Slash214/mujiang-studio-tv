@@ -1,5 +1,12 @@
 package comfyui
 
+import (
+	"encoding/json"
+	"errors"
+	"math"
+	"strings"
+)
+
 // VideoParams 是画布节点上要写进工作流的出片参数。零值表示保持工作流默认值。
 type VideoParams struct {
 	// Seconds 是用户要的成片秒数；H3 类节点会被换成合法档位，见 H3FrameCount。
@@ -15,10 +22,15 @@ type VideoParams struct {
 // 训练范围 124～362 帧（约 5.17～15.08 秒）内。不在网格上的秒数一律向上取整
 // （和模板节点、导演台一致，6 秒 → 158 帧），不足的取到 124。
 // 调用方要把返回帧数 / 24 作为实际秒数回写给界面和任务记录。
-//
-// M9：待 T1 后实现。目前直接按 秒数 × 24 取整，不对齐网格也不限范围。
 func H3FrameCount(seconds float64) int {
-	return int(seconds * 24)
+	frames := seconds * 24
+	if !(frames > 124) {
+		return 124
+	}
+	if frames >= 362 {
+		return 362
+	}
+	return int(math.Ceil((frames-5)/17))*17 + 5
 }
 
 // ApplyVideoParams 按工作流图结构把秒数、尺寸和音轨开关写进 API 格式工作流：
@@ -31,8 +43,166 @@ func H3FrameCount(seconds float64) int {
 //   - 音轨：GenerateAudio 为 false 时断开合成视频节点的 audio 输入。
 //
 // 认不出的结构保持原样，不报错。
-//
-// M9：待 T1 后实现。目前不改工作流，所以成片仍是工作流默认的秒数和尺寸。
 func ApplyVideoParams(graph map[string]any, params VideoParams) error {
+	hasSize := params.Width > 0 && params.Height > 0
+	width, height := float64(params.Width), float64(params.Height)
+	megapixels := width * height / 1e6
+	frames := float64(H3FrameCount(params.Seconds))
+	timelines := make(map[string]string)
+	var hasRefine bool
+	var fps float64
+	// 先检查所有时间线，多段被拒绝时整张图仍保持原样。
+	for id, node := range graph {
+		class, inputs := workflowInputs(node)
+		switch class {
+		case "MiniMaxH3Director":
+			if params.Seconds > 0 {
+				raw, err := singleSegmentTimeline(inputs, frames)
+				if err != nil {
+					return err
+				}
+				if raw != "" {
+					timelines[id] = raw
+				}
+			}
+		case "MiniMaxH3DirectorRefine":
+			if _, ok := inputs["megapixels"].(float64); ok {
+				hasRefine = true
+			}
+		case "CreateVideo":
+			rate, _ := inputs["fps"].(float64)
+			if rate > 0 {
+				if fps == 0 {
+					fps = rate
+				} else if fps != rate {
+					fps = -1 // 多个输出帧率不一致，保留原始字面帧数。
+				}
+			}
+		}
+	}
+	for id, node := range graph {
+		class, inputs := workflowInputs(node)
+		switch class {
+		case "MiniMaxH3Director":
+			if raw, ok := timelines[id]; ok {
+				inputs["timeline_data"] = raw
+				setLiteral(inputs, "total_frames", frames)
+			}
+			if hasSize {
+				w, h := width, height
+				if hasRefine {
+					w = max(1, math.Round(w/32)) * 32
+					h = max(1, math.Round(h/32)) * 32
+				}
+				setLiteral(inputs, "width", w)
+				setLiteral(inputs, "height", h)
+			}
+		case "MiniMaxH3DirectorRefine":
+			if hasSize {
+				setLiteral(inputs, "megapixels", megapixels)
+			}
+		case "MiniMaxH3ReferenceToVideo":
+			if params.Seconds > 0 {
+				_, expr := linkedInputs(graph, inputs["length"], 1, "ComfyMathExpression")
+				_, duration := linkedInputs(graph, expr["values.a"], 0, "PrimitiveFloat")
+				setLiteral(duration, "value", frames/24)
+			}
+			if hasSize {
+				wID, selector := linkedInputs(graph, inputs["width"], 0, "ResolutionSelector")
+				hID, _ := linkedInputs(graph, inputs["height"], 1, "ResolutionSelector")
+				if wID != "" && wID == hID {
+					if _, ok := selector["aspect_ratio"].(string); ok {
+						selector["aspect_ratio"] = selectorAspectRatio(width / height)
+						setLiteral(selector, "megapixels", megapixels)
+					}
+				}
+			}
+		case "EmptyHunyuanLatentVideo":
+			if params.Seconds > 0 && fps > 0 {
+				setLiteral(inputs, "length", math.Round(params.Seconds*fps)+1)
+			}
+			if hasSize {
+				setLiteral(inputs, "width", width)
+				setLiteral(inputs, "height", height)
+			}
+		case "CreateVideo":
+			if params.GenerateAudio != nil && !*params.GenerateAudio {
+				delete(inputs, "audio")
+			}
+		}
+	}
 	return nil
+}
+
+func workflowInputs(raw any) (string, map[string]any) {
+	node, _ := raw.(map[string]any)
+	class, _ := node["class_type"].(string)
+	inputs, _ := node["inputs"].(map[string]any)
+	return class, inputs
+}
+
+func linkedInputs(graph map[string]any, raw any, slot float64, class string) (string, map[string]any) {
+	link, _ := raw.([]any)
+	if len(link) != 2 || link[1] != slot {
+		return "", nil
+	}
+	id, _ := link[0].(string)
+	linkedClass, inputs := workflowInputs(graph[id])
+	if linkedClass != class || inputs == nil {
+		return "", nil
+	}
+	return id, inputs
+}
+
+func setLiteral(inputs map[string]any, key string, value float64) {
+	if _, ok := inputs[key].(float64); ok {
+		inputs[key] = value
+	}
+}
+
+func singleSegmentTimeline(inputs map[string]any, frames float64) (string, error) {
+	task, _ := inputs["task_type"].(string)
+	key, _, _ := strings.Cut(task, "—")
+	raw, _ := inputs["timeline_data"].(string)
+	var timeline map[string]any
+	if json.Unmarshal([]byte(raw), &timeline) != nil {
+		return "", nil
+	}
+	workspaces, _ := timeline["batchWorkspaces"].(map[string]any)
+	active, _ := workspaces[strings.TrimSpace(key)].(map[string]any)
+	segments, _ := active["segments"].([]any)
+	if len(segments) > 1 {
+		return "", errors.New("多段请在导演台里编辑")
+	}
+	if len(segments) == 0 {
+		return "", nil
+	}
+	segment, ok := segments[0].(map[string]any)
+	if !ok {
+		return "", nil
+	}
+	segment["durationSec"] = frames / 24
+	segment["frameCount"] = frames
+	segment["length"] = frames
+	segment["_videoFrameCount"] = frames
+	data, err := json.Marshal(timeline)
+	return string(data), err
+}
+
+func selectorAspectRatio(target float64) string {
+	options := []struct {
+		ratio float64
+		label string
+	}{
+		{1, "1:1 (Square)"}, {2.0 / 3, "2:3 (Portrait Photo)"}, {3.0 / 2, "3:2 (Photo)"},
+		{3.0 / 4, "3:4 (Portrait Standard)"}, {4.0 / 3, "4:3 (Standard)"},
+		{9.0 / 16, "9:16 (Portrait Widescreen)"}, {16.0 / 9, "16:9 (Widescreen)"}, {21.0 / 9, "21:9 (Ultrawide)"},
+	}
+	best := options[0]
+	for _, opt := range options[1:] {
+		if math.Abs(target-opt.ratio) < math.Abs(target-best.ratio) {
+			best = opt
+		}
+	}
+	return best.label
 }
