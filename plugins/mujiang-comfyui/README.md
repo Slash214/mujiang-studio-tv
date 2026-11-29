@@ -9,6 +9,7 @@
 - 设置页建立 ID 为 `mujiang-comfyui` 的自定义渠道，`interfaceType` 为 `mujiang-comfyui`，地址采用 `comfyUI.baseUrl`。用正常的渠道模型目录刷新 / 保存流程写入模型和各自的媒体类型。目录返回的原始模型 ID 为 `workflowId`，画布的 `metadata.model` 取 `mujiang-comfyui::<workflowId>`。若使用自定义渠道 ID，迁移时传入相同的 `--channel`。
 - 字段沿用 `nodeId`、`fieldName`、`enabled`、`source`、`fieldValue`、`sourceIndex` 或 `imageOrder`、`required`、`options`、`min/max/step`、`randomEnabled`。提示词、参考素材和标量由执行时从生成请求注入。Director 保留保存的时间轴帧数及二采尺寸。
 - 未配置工作流时，模型目录沿用 ComfyUI 用户目录的已保存 JSON。编辑器格式转换、App Mode、参考素材上传和任务查询复用上游 `bfbd3caf` 的实现。
+- 节点单独设置的值通过 `metadata.providerOptions["mujiang-comfyui"].workflowParameters` 传入，按 `field:<nodeId>:<fieldName>` 和 `random:<nodeId>:<fieldName>` 存储。迁移会一并搬运已有的节点参数。
 
 ## 离线迁移演练
 

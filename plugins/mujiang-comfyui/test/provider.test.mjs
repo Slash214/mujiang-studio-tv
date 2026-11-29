@@ -114,3 +114,12 @@ test("Qwen edit removes unused blank image links and returns the advanced save n
   assert.equal(ready[2],undefined);
   assert.deepEqual(ready[3].inputs,{"images.image_1":["1",0]});
 });
+
+test("node-specific parameters override only the selected mapped scalar", async () => {
+  const graph = {1:{class_type:"PrimitiveFloat",inputs:{value:5}},2:{class_type:"SaveVideo",inputs:{}}};
+  const fields = [{nodeId:"1",fieldName:"value",source:"videoSeconds"}];
+  const request = {duration:5,providerOptions:{"mujiang-comfyui":{workflowParameters:{"field:1:value":"8"}}}};
+  const {graph: ready} = await prepareSavedPrompt(prepareWorkflow(graph),fields,request);
+  assert.equal(ready[1].inputs.value,8);
+  assert.equal(graph[1].inputs.value,5);
+});

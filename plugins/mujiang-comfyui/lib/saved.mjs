@@ -4,6 +4,18 @@ import { inputTargets, outputNodeIds, setInput } from "./workflow.mjs";
 const kinds = { referenceImage: "image", referenceVideo: "video", referenceAudio: "audio", mask: "mask" };
 const slot = field => field.imageOrder > 0 ? field.imageOrder - 1 : field.sourceIndex ?? 0;
 
+function canvasField(field, values) {
+  if (kinds[field.source] || !values) return field;
+  const id = field.nodeId + ":" + field.fieldName;
+  const key = ["field:" + id, "source:" + field.source].find(name => Object.hasOwn(values, name));
+  const randomKey = "random:" + id;
+  if (!key && !Object.hasOwn(values, randomKey)) return field;
+  const value = key ? values[key] : field.fieldValue;
+  const choices = (field.options ?? []).map(option => option?.value ?? option);
+  const option = choices.find(choice => String(choice).split(/\s/)[0] === String(value));
+  return {...field, source:"", fieldValue:option ?? value, randomEnabled:values[randomKey] === true};
+}
+
 function pruneEmpty(graph, field, omni) {
   const node = graph[field.nodeId];
   if (!node || (!omni && node.class_type !== "LoadImage")) return;
@@ -108,7 +120,9 @@ export async function prepareSavedPrompt(prepared, fields, request, upload) {
   const { graph } = prepared;
   const outputs = outputNodeIds(prepared);
   if (!outputs.length) throw new Error("工作流没有输出节点");
-  const enabled = fields.filter(field => field.enabled !== false && field.safeToOverride !== false);
+  const values = request.providerOptions?.["mujiang-comfyui"]?.workflowParameters;
+  const enabled = fields.filter(field => field.enabled !== false && field.safeToOverride !== false)
+    .map(field => canvasField(field, values));
   const nodes = Object.values(graph);
   const directors = nodes.filter(node => node.class_type.toLowerCase() === "minimaxh3director");
   const omni = nodes.some(node => node.class_type === "MiniMaxH3ReferenceToVideo");

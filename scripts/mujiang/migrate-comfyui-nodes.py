@@ -29,6 +29,11 @@ def migrate(db, channel):
             del meta["comfyUIWorkflowId"]
             meta["workflowProvider"] = "model"
             meta["model"] = model
+            if meta.get("workflowParameters"):
+                options = meta.setdefault("providerOptions", {}).setdefault("mujiang-comfyui", {})
+                if "workflowParameters" in options and options["workflowParameters"] != meta["workflowParameters"]:
+                    raise ValueError("Conflicting workflow parameters on node " + node["id"])
+                options["workflowParameters"] = meta.pop("workflowParameters")
         if nodes:
             updated = json.dumps(doc, ensure_ascii=False, separators=(",", ":"))
             changes.append((canvas, raw, updated, revision, nodes))
