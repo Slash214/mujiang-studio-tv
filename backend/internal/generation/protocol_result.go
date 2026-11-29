@@ -57,20 +57,26 @@ func finishProtocolResult(ctx context.Context, config Config, mode string, taskI
 			items = append(items, map[string]interface{}{"url": value, "mimeType": reference.MIMEType})
 			continue
 		}
-		var data []byte
-		var mimeType string
-		var err error
 		if mode == "video" {
 			var resolve videoResultResolver
 			if renew != nil {
 				resolve = func(ctx context.Context) (VideoResultSource, error) { return renew(ctx, index) }
 			}
-			source := videoURLSource(config, defaultString(reference.DataURL, reference.URL))
-			download := VideoResultDownloader(config, taskID, source, resolve)
-			data, mimeType, err = RunVideoDownload(ctx, taskID, pollPolicy, download)
-		} else {
-			data, mimeType, err = ProtocolMediaBytes(ctx, config, reference)
+			identitySuffix := "video"
+			if index > 0 {
+				identitySuffix = fmt.Sprintf("video:%d", index)
+			}
+			item, dlErr := downloadVideoArtifactMap(ctx, config, taskID, pollPolicy, VideoResultSource{URL: defaultString(reference.DataURL, reference.URL)}, resolve, identitySuffix)
+			if dlErr != nil {
+				return nil, dlErr
+			}
+			if lastFrameURL, ok := reference.Metadata["last_frame_url"].(string); ok && strings.TrimSpace(lastFrameURL) != "" {
+				attachOptionalProviderLastFrame(ctx, config, item, lastFrameURL, true)
+			}
+			items = append(items, item)
+			continue
 		}
+		data, mimeType, err := ProtocolMediaBytes(ctx, config, reference)
 		if err != nil {
 			return nil, err
 		}
@@ -86,13 +92,7 @@ func finishProtocolResult(ctx context.Context, config Config, mode string, taskI
 				return nil, err
 			}
 		}
-		item := map[string]interface{}{"dataUrl": DataURL(mimeType, data), "mimeType": mimeType}
-		if mode == "video" {
-			if lastFrameURL, ok := reference.Metadata["last_frame_url"].(string); ok && strings.TrimSpace(lastFrameURL) != "" {
-				attachOptionalProviderLastFrame(ctx, config, item, lastFrameURL, true)
-			}
-		}
-		items = append(items, item)
+		items = append(items, map[string]interface{}{"dataUrl": DataURL(mimeType, data), "mimeType": mimeType})
 	}
 	switch mode {
 	case "image":
@@ -151,23 +151,22 @@ func FinishProtocolAdapterResult(ctx context.Context, input Input, adapter proto
 	if err != nil {
 		return nil, err
 	}
-	download := func(ctx context.Context) ([]byte, string, error) {
-		return ExecuteProtocolBinaryRequest(WithRequestKind(ctx, "download"), input.Config, spec)
-	}
 	if input.Mode == "video" {
 		source, sourceErr := protocolVideoRequestSource(input.Config, spec)
 		if sourceErr != nil {
 			return nil, sourceErr
 		}
-		download = VideoResultDownloader(input.Config, taskID, source, func(ctx context.Context) (VideoResultSource, error) { return renew(ctx, 0) })
+		item, dlErr := downloadVideoArtifactMap(ctx, input.Config, taskID, pollPolicy, source, func(ctx context.Context) (VideoResultSource, error) { return renew(ctx, 0) }, "video")
+		if dlErr != nil {
+			var persistErr VideoPersistError
+			if errors.As(dlErr, &persistErr) {
+				return nil, dlErr
+			}
+			return nil, fmt.Errorf("声明式协议结果下载失败：%w", dlErr)
+		}
+		return map[string]interface{}{"mode": "video", "video": item}, nil
 	}
-	var data []byte
-	var mimeType string
-	if input.Mode == "video" {
-		data, mimeType, err = RunVideoDownload(ctx, taskID, pollPolicy, download)
-	} else {
-		data, mimeType, err = download(ctx)
-	}
+	data, mimeType, err := ExecuteProtocolBinaryRequest(WithRequestKind(ctx, "download"), input.Config, spec)
 	if err != nil {
 		return nil, fmt.Errorf("声明式协议结果下载失败：%w", err)
 	}
@@ -183,8 +182,6 @@ func FinishProtocolAdapterResult(ctx context.Context, input Input, adapter proto
 	switch input.Mode {
 	case "image":
 		downloaded.Images = []protocol.MediaReference{reference}
-	case "video":
-		downloaded.Videos = []protocol.MediaReference{reference}
 	case "audio":
 		downloaded.Audios = []protocol.MediaReference{reference}
 	default:
@@ -198,9 +195,12 @@ func protocolVideoRequestSource(config Config, spec protocol.RequestSpec) (Video
 	if err != nil {
 		return VideoResultSource{}, err
 	}
-	return VideoResultSource{URL: rawURL, Read: func(ctx context.Context) ([]byte, string, error) {
-		return ExecuteProtocolBinaryRequest(withVideoProtocolAuth(WithRequestKind(ctx, "download"), spec.Auth), config, spec)
-	}}, nil
+	return VideoResultSource{
+		URL: rawURL,
+		ReadFile: func(ctx context.Context) (string, string, error) {
+			return ExecuteProtocolVideoFileRequest(withVideoProtocolAuth(WithRequestKind(ctx, "download"), spec.Auth), config, spec)
+		},
+	}, nil
 }
 
 func queryProtocolVideoSource(ctx context.Context, input Input, adapter protocol.Adapter, request protocol.GenerationRequest, taskID string, index int, referenceID string) (VideoResultSource, error) {
@@ -245,7 +245,7 @@ func queryProtocolVideoSource(ctx context.Context, input Input, adapter protocol
 	}
 	if found {
 		rawURL, err := videoResultURL("succeeded", defaultString(reference.DataURL, reference.URL))
-		return videoURLSource(input.Config, rawURL), err
+		return VideoResultSource{URL: rawURL}, err
 	}
 	if referenceID != "" || index != 0 {
 		return VideoResultSource{}, errors.New("原视频任务没有返回对应视频产物，已停止取回")
@@ -344,6 +344,22 @@ func ProtocolResultError(message, taskID string, bodies ...[]byte) error {
 			if errPayload, ok := payload["error"].(map[string]interface{}); ok && stringField(errPayload, "code") != "" {
 				requestID = firstNonEmpty(stringField(errPayload, "request_id"), stringField(errPayload, "requestId"), stringField(payload, "request_id"), requestID)
 				raw, _ := json.Marshal(map[string]interface{}{"task_id": taskID, "request_id": requestID, "error": map[string]string{"code": stringField(errPayload, "code"), "message": stringField(errPayload, "message"), "type": stringField(errPayload, "type"), "param": stringField(errPayload, "param")}})
+				return NewRawPayloadError(string(raw))
+			}
+			if code, detail, failed := PayloadBusinessFailure(payload); failed && code != "" {
+				requestID = firstNonEmpty(stringField(payload, "request_id"), stringField(payload, "requestId"), requestID)
+				jobID := firstNonEmpty(taskID, stringField(payload, "task_id"), stringField(payload, "taskId"), stringField(payload, "id"))
+				envelope := map[string]interface{}{
+					"request_id": requestID,
+					"error": map[string]string{
+						"code":    code,
+						"message": firstNonEmpty(detail, strings.TrimSpace(message)),
+					},
+				}
+				if jobID != "" {
+					envelope["task_id"] = jobID
+				}
+				raw, _ := json.Marshal(envelope)
 				return NewRawPayloadError(string(raw))
 			}
 		}

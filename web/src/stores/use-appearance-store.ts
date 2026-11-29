@@ -1,26 +1,29 @@
 import { create } from "zustand";
 
+import { resolveEmbeddedAssetUrl } from "@/lib/embedded-runtime";
 import type { PublicAppearance } from "@/services/api/appearance";
 import { applySkinTheme, DEFAULT_CLASSIC_SKIN, normalizeSkinDefinition } from "@/lib/skin-themes";
+import { MUJIANG_BRAND_NAME, MUJIANG_BRAND_SLUG, MUJIANG_FAVICON_URL, MUJIANG_LOGO_URL, MUJIANG_SEO_DESCRIPTION, MUJIANG_STUDIO_LABEL } from "@/mujiang/brand";
 
 export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = {
     schemaVersion: 7,
-    brandName: "幕匠 Studio TV",
-    brandSlug: "mujiang-studio-tv",
+    // MUJIANG: 默认品牌名、标识与元信息 (#T1)
+    brandName: MUJIANG_BRAND_NAME,
+    brandSlug: MUJIANG_BRAND_SLUG,
     authHeroTitle: "让一个故事，\n从文字走向银幕。",
     authHeroDescription: "",
-    logoUrl: "/mujiang-logo.svg",
-    darkLogoUrl: "/mujiang-logo.svg",
+    logoUrl: MUJIANG_LOGO_URL,
+    darkLogoUrl: MUJIANG_LOGO_URL,
     logoFrameEnabled: false,
     authVideoUrl: "https://boss-shjd.biliapi.net/updream/aniforge/video/video_bbcb00bd-650d-4249-9346-5cd21fd2484c_m1hc-u0-1pu13x-3v1s.mp4",
     authVideoPosterUrl: "https://i0.hdslb.com/bfs/aitool/aniforge/image/02933f26-5f1b-49ff-a811-b7f95ee5e5b8_m1hc-u0-sau.jpg",
     authVideoAutoplay: true,
     skinId: "classic",
     activeSkin: DEFAULT_CLASSIC_SKIN,
-    seoTitle: "幕匠 Studio TV",
-    seoDescription: "幕匠 Studio TV，本地 AI 漫剧与短剧创作工作台。",
+    seoTitle: MUJIANG_BRAND_NAME,
+    seoDescription: MUJIANG_SEO_DESCRIPTION,
     seoKeywords: "",
-    footerCopyright: `© ${new Date().getFullYear()} 幕匠 Studio TV · 基于 BeefTV 二次开发。`,
+    footerCopyright: `© ${new Date().getFullYear()} ${MUJIANG_BRAND_NAME} · 基于 BeefTV 二次开发。`,
     icpFilingEnabled: false,
     icpFilingNumber: "",
     logoConfigured: false,
@@ -124,7 +127,8 @@ export function applyAppearanceMetadata(appearance: PublicAppearance, targetDocu
         favicon.rel = "icon";
         targetDocument.head.appendChild(favicon);
     }
-    favicon.href = appearance.logoConfigured ? appearanceLogoURL(appearance, "dark") : "/mujiang-favicon.svg";
+    // MUJIANG: 未单独配置标识时使用幕匠图标 (#T1)
+    favicon.href = appearance.logoConfigured ? appearanceLogoURL(appearance, "dark") : MUJIANG_FAVICON_URL;
 
     const location = targetDocument.defaultView?.location;
     if (location && (location.protocol === "http:" || location.protocol === "https:")) {
@@ -153,11 +157,12 @@ function setMeta(targetDocument: Document, attribute: "name" | "property", key: 
 }
 
 export function appearanceLogoURL(appearance: PublicAppearance, theme: "light" | "dark") {
-    return theme === "dark" ? appearance.darkLogoUrl || appearance.logoUrl : appearance.logoUrl || appearance.darkLogoUrl;
+    return resolveEmbeddedAssetUrl(theme === "dark" ? appearance.darkLogoUrl || appearance.logoUrl : appearance.logoUrl || appearance.darkLogoUrl);
 }
 
 export function brandStudioLabel(appearance: PublicAppearance) {
-    if (appearance.brandName === DEFAULT_PUBLIC_APPEARANCE.brandName && appearance.brandSlug === DEFAULT_PUBLIC_APPEARANCE.brandSlug) return "MUJIANG STUDIO TV";
+    // MUJIANG: 默认品牌的工作室标识 (#T1)
+    if (appearance.brandName === DEFAULT_PUBLIC_APPEARANCE.brandName && appearance.brandSlug === DEFAULT_PUBLIC_APPEARANCE.brandSlug) return MUJIANG_STUDIO_LABEL;
     return appearance.brandSlug.replace(/-+/g, " ").toLocaleUpperCase();
 }
 

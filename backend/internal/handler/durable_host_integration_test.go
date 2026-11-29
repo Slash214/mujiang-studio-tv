@@ -51,6 +51,7 @@ func TestDurableActualHostRestartsAgainstRealGoTurnAndUndo(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
+	// 首字节前崩溃自动恢复继续连线，已落地节点不重复创建。
 	if len(doc.Nodes) != 3 || len(doc.Connections) != 2 {
 		t.Fatalf("duplicate/missing effects: %s", raw)
 	}

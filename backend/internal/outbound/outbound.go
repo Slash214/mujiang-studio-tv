@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"infinite-canvas/backend/internal/desktopnet"
@@ -34,7 +33,6 @@ type OutboundHeader struct {
 var (
 	outboundTransport          = newOutboundTransport(resolveOutboundHost)
 	customRelayTransport       = newOutboundTransport(resolveCustomRelayHost)
-	runtimeAllowedPrivateHosts sync.Map
 	blockedCustomRelayPrefixes = []netip.Prefix{
 		netip.MustParsePrefix("0.0.0.0/8"),
 		netip.MustParsePrefix("100.64.0.0/10"),
@@ -169,7 +167,7 @@ func NormalizeOutboundHeaders(headers []OutboundHeader) ([]OutboundHeader, error
 			return nil, BadAuthRequest("自定义请求头不能重复：" + name)
 		}
 		if !validOutboundHeaderValue(value) {
-			return nil, BadAuthRequest("请求头 " + name + " 的值包含非法控制字符")
+			return nil, BadAuthRequest("请求头 " + name + " 的值仅支持标准 ASCII 可见字符")
 		}
 		if len(name) > 128 || len(value) > 4096 {
 			return nil, BadAuthRequest("单个自定义请求头名称或值过长")
@@ -191,15 +189,6 @@ func ApplyOutboundHeaders(req *http.Request, headers []OutboundHeader) {
 	for _, item := range headers {
 		req.Header.Set(item.Name, item.Value)
 	}
-}
-
-func EncodeOutboundHeadersJSON(headers []OutboundHeader) (string, error) {
-	normalized, err := NormalizeOutboundHeaders(headers)
-	if err != nil {
-		return "", err
-	}
-	data, err := json.Marshal(normalized)
-	return string(data), err
 }
 
 func ParseOutboundHeadersJSON(raw string) ([]OutboundHeader, error) {
@@ -248,7 +237,7 @@ func validOutboundHeaderName(name string) bool {
 func validOutboundHeaderValue(value string) bool {
 	for index := 0; index < len(value); index++ {
 		char := value[index]
-		if char == '\t' || char >= 32 && char != 127 {
+		if char == '\t' || (char >= 32 && char <= 126) {
 			continue
 		}
 		return false
@@ -258,7 +247,7 @@ func validOutboundHeaderValue(value string) bool {
 
 func blockedOutboundHeader(name string) bool {
 	switch name {
-	case "authorization", "proxy-authorization", "cookie", "set-cookie", "host", "content-length", "content-type", "accept", "connection", "proxy-connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "forwarded", "x-goog-api-key":
+	case "authorization", "proxy-authorization", "cookie", "set-cookie", "host", "content-length", "content-type", "accept", "connection", "proxy-connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "forwarded", "x-api-key", "x-goog-api-key", "x-beeftv-agent-token":
 		return true
 	}
 	return strings.HasPrefix(name, "x-canvas-") || strings.HasPrefix(name, "x-forwarded-")
@@ -358,11 +347,6 @@ func dialValidatedAddresses(ctx context.Context, network, port string, addresses
 
 func configuredProxyAddress(address string) bool {
 	return desktopnet.ConfiguredProxyAddress(address)
-}
-
-func ValidateOutboundHost(host string) error {
-	_, err := resolveOutboundHost(context.Background(), host)
-	return err
 }
 
 func validateCustomRelayHost(host string) error {
@@ -507,28 +491,12 @@ func allowPrivateUpstreams() bool {
 	}
 }
 
-// AllowPrivateUpstreamHosts registers exact hostnames that may resolve to
-// loopback or private addresses for the current process. Used by local desktop
-// profiles to reach trusted Lan/ComfyUI endpoints without opening all private IPs.
-func AllowPrivateUpstreamHosts(hosts ...string) {
-	for _, host := range hosts {
-		normalized := normalizeOutboundHost(host)
-		if normalized == "" {
-			continue
-		}
-		runtimeAllowedPrivateHosts.Store(normalized, true)
-	}
-}
-
 // allowedPrivateUpstreamHost lets operators pin only explicitly trusted upstream
 // hostnames to an internal route without disabling SSRF protection for every URL.
 func AllowedPrivateUpstreamHost(host string) bool {
 	host = normalizeOutboundHost(host)
 	if host == "" {
 		return false
-	}
-	if _, ok := runtimeAllowedPrivateHosts.Load(host); ok {
-		return true
 	}
 	for _, configured := range strings.Split(os.Getenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS"), ",") {
 		if normalizeOutboundHost(configured) == host {

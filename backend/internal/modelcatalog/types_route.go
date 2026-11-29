@@ -47,31 +47,6 @@ type RoutedModel struct {
 	Defaults     map[string]any
 }
 
-type LogicalModelRequest struct {
-	Code        string `json:"code"`
-	Name        string `json:"name"`
-	Icon        string `json:"icon"`
-	Description string `json:"description"`
-	Capability  string `json:"capability"`
-	Enabled     bool   `json:"enabled"`
-	SortOrder   int    `json:"sortOrder"`
-	// LegacyModelIDs 只用于将用户本地保存的旧目录选择迁移到当前模型家族，
-	// 不能用它重写任务或路由尝试中的不可变快照。
-	LegacyModelIDs []string              `json:"legacyModelIds"`
-	CapabilitySpec CapabilitySpec        `json:"capabilitySpec"`
-	DefaultOptions map[string]any        `json:"defaultOptions"`
-	Routes         []LogicalRouteRequest `json:"routes"`
-	// SourceChannelModelID 仅供系统渠道同步流程使用。
-	SourceChannelModelID string `json:"-"`
-}
-
-type LogicalRouteRequest struct {
-	ChannelModelID string `json:"channelModelId"`
-	Enabled        bool   `json:"enabled"`
-	Priority       int    `json:"priority"`
-	Weight         int    `json:"weight"`
-}
-
 type PublicLogicalModel struct {
 	ID             string         `json:"id"`
 	Code           string         `json:"code"`
@@ -88,64 +63,7 @@ type PublicLogicalModel struct {
 	Available          bool             `json:"available"`
 }
 
-type AdminLogicalRoute struct {
-	ID                    string         `json:"id"`
-	ChannelModelID        string         `json:"channelModelId"`
-	ChannelID             string         `json:"channelId"`
-	ChannelModelKey       string         `json:"channelModelKey"`
-	ChannelModelName      string         `json:"channelModelName"`
-	Enabled               bool           `json:"enabled"`
-	Priority              int            `json:"priority"`
-	Weight                int            `json:"weight"`
-	Available             bool           `json:"available"`
-	StructurallyAvailable bool           `json:"-"`
-	CapabilitySpec        CapabilitySpec `json:"capabilitySpec"`
-}
-
-type AdminLogicalModel struct {
-	PublicLogicalModel
-	Enabled            bool                `json:"enabled"`
-	ActiveRevisionID   string              `json:"activeRevisionId"`
-	RevisionVersion    int                 `json:"revisionVersion"`
-	ConfigurationError string              `json:"configurationError,omitempty"`
-	AvailabilityError  string              `json:"availabilityError,omitempty"`
-	Routes             []AdminLogicalRoute `json:"routes"`
-}
-
-type RouteSimulationCandidate struct {
-	RouteID          string   `json:"routeId"`
-	ChannelModelID   string   `json:"channelModelId"`
-	ChannelModelKey  string   `json:"channelModelKey"`
-	ChannelModelName string   `json:"channelModelName"`
-	Priority         int      `json:"priority"`
-	Weight           int      `json:"weight"`
-	Enabled          bool     `json:"enabled"`
-	Matched          bool     `json:"matched"`
-	Blocked          bool     `json:"blocked"`
-	InPool           bool     `json:"inPool"`
-	Reasons          []string `json:"reasons,omitempty"`
-}
-
-type RouteSimulationResult struct {
-	ProductMatch CapabilityMatch            `json:"productMatch"`
-	Candidates   []RouteSimulationCandidate `json:"candidates"`
-}
-
 type ChannelHeader = outbound.OutboundHeader
-
-type ChannelRequest struct {
-	Name                 string          `json:"name"`
-	PublicAlias          *string         `json:"publicAlias"`
-	SortOrder            *int            `json:"sortOrder"`
-	BaseURL              string          `json:"baseUrl"`
-	APIKey               string          `json:"apiKey"`
-	SecretKey            string          `json:"secretKey"`
-	ConcurrencyLimit     *int            `json:"concurrencyLimit"`
-	UseGlobalConcurrency *bool           `json:"useGlobalConcurrency"`
-	Models               []string        `json:"models"`
-	Headers              []ChannelHeader `json:"headers"`
-	Enabled              *bool           `json:"enabled"`
-}
 
 type PublicChannelModelProfile struct {
 	Model            string                     `json:"model"`
@@ -153,6 +71,7 @@ type PublicChannelModelProfile struct {
 	Icon             string                     `json:"icon"`
 	Capability       string                     `json:"capability"`
 	Protocol         model.ChannelInterfaceType `json:"protocol"`
+	InputModalities  []string                   `json:"inputModalities,omitempty"`
 	CapabilityConfig *ModelCapabilityConfig     `json:"capabilityConfig,omitempty"`
 }
 
@@ -177,18 +96,12 @@ type PublicModelChannel struct {
 	UpdatedAt        time.Time                   `json:"updatedAt"`
 }
 
-type AdminChannelPage struct {
-	Channels []PublicModelChannel `json:"channels"`
-	Total    int64                `json:"total"`
-	Page     int                  `json:"page"`
-	Limit    int                  `json:"pageSize"`
-}
-
 type ChannelModelCatalogItem struct {
 	ID                       string                               `json:"id"`
 	DisplayName              string                               `json:"displayName,omitempty"`
 	ModelType                string                               `json:"modelType,omitempty"`
 	SupportedEndpointTypes   []string                             `json:"supportedEndpointTypes,omitempty"`
+	InputModalities          []string                             `json:"inputModalities,omitempty"`
 	DefaultParameters        ChannelModelCatalogDefaultParameters `json:"defaultParameters,omitempty"`
 	Options                  ChannelModelCatalogOptions           `json:"options,omitempty"`
 	SupportsImages           *bool                                `json:"supportsImages,omitempty"`
@@ -199,6 +112,9 @@ type ChannelModelCatalogItem struct {
 	VideoCapabilities        json.RawMessage                      `json:"videoCapabilities,omitempty"`
 	VideoCapabilitiesVersion *string                              `json:"videoCapabilitiesVersion,omitempty"`
 	VideoPricing             json.RawMessage                      `json:"videoPricing,omitempty"`
+	Pricing                  json.RawMessage                      `json:"pricing,omitempty"`
+	MediaCapabilities        json.RawMessage                      `json:"mediaCapabilities,omitempty"`
+	MediaCapabilitiesVersion *string                              `json:"mediaCapabilitiesVersion,omitempty"`
 }
 
 type ChannelModelCatalogDefaultParameters struct {
@@ -211,11 +127,6 @@ type ChannelModelCatalogOptions struct {
 	AspectRatio     []ChannelModelCatalogOption `json:"aspectRatio,omitempty"`
 	DurationSeconds []ChannelModelCatalogOption `json:"durationSeconds,omitempty"`
 	Resolution      []ChannelModelCatalogOption `json:"resolution,omitempty"`
-}
-
-type AdminChannelModelFetchResult struct {
-	Models []string `json:"models"`
-	Added  int64    `json:"added"`
 }
 
 type FailureInfo struct {

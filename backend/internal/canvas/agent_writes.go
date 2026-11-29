@@ -19,9 +19,10 @@ import (
 
 // NodeDraft 是创建节点所需的最小输入；尺寸与 metadata 由 capability 描述符决定。
 type NodeDraft struct {
-	Title  string
-	Type   string
-	Prompt string
+	Title      string
+	Type       string
+	Prompt     string
+	PluginData map[string]any
 }
 
 // CreatedNode 是创建成功后由领域返回的节点身份。
@@ -33,9 +34,9 @@ type CreatedNode struct {
 	Type  string `json:"type"`
 }
 
-// normalizeNodeTitle 是节点标题唯一的规范化入口：校验、去重、重名判定都只看它。
+// NormalizeNodeTitle 是节点标题唯一的规范化入口：校验、去重、重名判定都只看它。
 // 文档里保存的仍是调用方给出的原标题（领域不改写用户内容）。
-func normalizeNodeTitle(title string) string {
+func NormalizeNodeTitle(title string) string {
 	return strings.TrimSpace(title)
 }
 
@@ -144,7 +145,7 @@ func createCanvasNodes(doc map[string]any, drafts []NodeDraft) ([]CreatedNode, e
 	for _, rawNode := range nodes {
 		if node, ok := rawNode.(map[string]any); ok {
 			if title, _ := node["title"].(string); title != "" {
-				existingTitles[normalizeNodeTitle(title)] = true
+				existingTitles[NormalizeNodeTitle(title)] = true
 			}
 			position, _ := node["position"].(map[string]any)
 			x, _ := position["x"].(float64)
@@ -162,7 +163,7 @@ func createCanvasNodes(doc map[string]any, drafts []NodeDraft) ([]CreatedNode, e
 	}
 	seen := map[string]bool{}
 	for _, draft := range drafts {
-		title := normalizeNodeTitle(draft.Title)
+		title := NormalizeNodeTitle(draft.Title)
 		if title == "" {
 			return nil, kernel.NewAppError(http.StatusBadRequest, "每个节点都需要标题")
 		}
@@ -180,6 +181,7 @@ func createCanvasNodes(doc map[string]any, drafts []NodeDraft) ([]CreatedNode, e
 	}
 	// 从既有节点最右边缘开始，再按本批节点的累计宽度推进。
 	created := make([]CreatedNode, 0, len(drafts))
+	now := time.Now().UTC().Format(time.RFC3339)
 	for _, draft := range drafts {
 		descriptor, _ := canvasCapabilityRegistry.Resolve(draft.Type)
 		width, height := descriptor.DefaultWidth, descriptor.DefaultHeight
@@ -193,11 +195,19 @@ func createCanvasNodes(doc map[string]any, drafts []NodeDraft) ([]CreatedNode, e
 		if strings.TrimSpace(draft.Prompt) != "" {
 			metadata["prompt"] = draft.Prompt
 		}
+		if len(draft.PluginData) > 0 {
+			pluginData := make(map[string]any, len(draft.PluginData))
+			for key, value := range draft.PluginData {
+				pluginData[key] = value
+			}
+			metadata["pluginData"] = pluginData
+		}
 		nodeID := newCanvasNodeID()
 		nodes = append(nodes, map[string]any{
 			"id": nodeID, "type": draft.Type, "title": draft.Title,
 			"position": map[string]any{"x": cursorX, "y": 160},
 			"width":    width, "height": height, "metadata": metadata,
+			"createdAt": now, "updatedAt": now,
 		})
 		created = append(created, CreatedNode{ID: nodeID, Title: draft.Title, Type: draft.Type})
 		cursorX += width + nodePlacementGap
@@ -229,9 +239,21 @@ func (s *Service) UpdateUserCanvasNodeFields(userID, canvasID, nodeID string, pa
 	if err != nil {
 		return UserDataSummary{}, err
 	}
+	if err := ApplyCanvasNodeFieldsPatch(doc, nodeID, patch); err != nil {
+		return UserDataSummary{}, err
+	}
+	return s.saveCanvasDocWithRevision(userID, canvasID, doc, expectedRevision)
+}
+
+// ApplyCanvasNodeFieldsPatch 是单节点与多节点批量写入共用的字段落点实现。
+// 它只修改传入文档，不读取或保存；调用方负责在同一份文档上完成全部校验后再提交。
+func ApplyCanvasNodeFieldsPatch(doc map[string]any, nodeID string, patch map[string]any) error {
+	if len(patch) == 0 {
+		return kernel.NewAppError(http.StatusBadRequest, "patch 至少要有一个字段")
+	}
 	node := findCanvasNode(doc, nodeID)
 	if node == nil {
-		return UserDataSummary{}, kernel.NewAppError(http.StatusNotFound, "目标节点不存在: "+nodeID)
+		return kernel.NewAppError(http.StatusNotFound, "目标节点不存在: "+nodeID)
 	}
 	nodeType := canvasNodeType(node)
 	descriptor, hasDescriptor := canvasCapabilityRegistry.Resolve(nodeType)
@@ -247,13 +269,13 @@ func (s *Service) UpdateUserCanvasNodeFields(userID, canvasID, nodeID string, pa
 	if title, present := patch["title"]; present {
 		text, isString := title.(string)
 		if !isString {
-			return UserDataSummary{}, kernel.NewAppError(http.StatusBadRequest, "title 必须是字符串")
+			return kernel.NewAppError(http.StatusBadRequest, "title 必须是字符串")
 		}
 		node["title"] = text
 	}
 	if promptVal, hasPrompt := patch["prompt"]; hasPrompt {
 		if contentVal, hasContent := patch["content"]; hasContent && promptVal != contentVal {
-			return UserDataSummary{}, kernel.NewAppError(http.StatusBadRequest, "patch.prompt 与 patch.content 不能同时提交不同内容")
+			return kernel.NewAppError(http.StatusBadRequest, "patch.prompt 与 patch.content 不能同时提交不同内容")
 		}
 	}
 
@@ -262,34 +284,49 @@ func (s *Service) UpdateUserCanvasNodeFields(userID, canvasID, nodeID string, pa
 		switch key {
 		case "title":
 			continue // 已按通用字段处理
+		case "pluginData":
+			dataMap, isObject := value.(map[string]any)
+			if !isObject {
+				return kernel.NewAppError(http.StatusBadRequest, "pluginData 必须是对象")
+			}
+			existingPluginData, _ := metadata["pluginData"].(map[string]any)
+			merged := make(map[string]any, len(existingPluginData)+len(dataMap))
+			for k, v := range existingPluginData {
+				merged[k] = v
+			}
+			for k, v := range dataMap {
+				merged[k] = v
+			}
+			metadata["pluginData"] = merged
+			continue
 		case "content":
 			if hasDescriptor {
 				if _, ok := descriptor.PatchFields[key]; ok {
 					declared[key] = value
 					continue
 				}
-				return UserDataSummary{}, unsupportedNodeField(label, nodeType, key)
+				return unsupportedNodeField(label, nodeType, key)
 			}
 			// 未知类型没有描述符可用：沿用最小直写行为。
 			text, isString := value.(string)
 			if !isString {
-				return UserDataSummary{}, kernel.NewAppError(http.StatusBadRequest, "content 必须是字符串")
+				return kernel.NewAppError(http.StatusBadRequest, "content 必须是字符串")
 			}
 			metadata["content"] = text
 		default:
 			if !hasDescriptor {
-				return UserDataSummary{}, unsupportedNodeField(label, nodeType, key)
+				return unsupportedNodeField(label, nodeType, key)
 			}
 			if _, ok := descriptor.PatchFields[key]; ok {
 				declared[key] = value
 				continue
 			}
-			return UserDataSummary{}, unsupportedNodeField(label, nodeType, key)
+			return unsupportedNodeField(label, nodeType, key)
 		}
 	}
 	if len(declared) > 0 {
 		if err := descriptor.ApplyPatch(node, declared); err != nil {
-			return UserDataSummary{}, kernel.NewAppError(http.StatusBadRequest, err.Error())
+			return kernel.NewAppError(http.StatusBadRequest, err.Error())
 		}
 		if _, hasPrompt := declared["prompt"]; hasPrompt || declared["content"] != nil {
 			if nodeType == "image" || nodeType == "video" || nodeType == "audio" {
@@ -301,7 +338,8 @@ func (s *Service) UpdateUserCanvasNodeFields(userID, canvasID, nodeID string, pa
 		// 这里把同一个 map 回写一次，保证节点上挂的就是刚改过的那个。
 		node["metadata"] = metadata
 	}
-	return s.saveCanvasDocWithRevision(userID, canvasID, doc, expectedRevision)
+	node["updatedAt"] = time.Now().UTC().Format(time.RFC3339)
+	return nil
 }
 
 // unsupportedNodeField 是「该节点类型没有这个可编辑字段」的结构化错误：

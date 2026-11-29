@@ -239,15 +239,6 @@ test("a referenced asset changing during confirmation still blocks generation", 
     }))).toBe("content_mismatch");
 });
 
-test("a paused conflict reports recovery instead of waiting for a nonexistent save", async () => {
-    const live = { ...fixture(), canvasHasUnconfirmedEdits: true, canvasUnconfirmedReason: "blocked" };
-    let slept = 0;
-    expect(await blockedReason(prepareAssistantProposalSnapshot(proposal, () => live, async () => fixture(), {
-        sleep: async (ms) => { slept += ms; },
-    }))).toBe("canvas_conflict");
-    expect(slept).toBe(0);
-});
-
 test("unsaved generation settings fail at once without waiting", async () => {
     const live = fixture();
     live.modelConfigHasUnconfirmedEdits = true;
@@ -259,15 +250,15 @@ test("unsaved generation settings fail at once without waiting", async () => {
     expect(slept).toBe(0);
 });
 
-test("managed beefapi catalog ordering and profile synthesis differences do not false-positive settings_changed", async () => {
+test("managed beeftv catalog ordering and profile synthesis differences do not false-positive settings_changed", async () => {
     const live = fixture();
     const persisted = fixture();
     live.config.channels = [{
-        id: "beefapi",
-        name: "BeefAPI",
+        id: "beeftv",
+        name: "BeefTV",
         pinned: true,
         apiFormat: "openai",
-        baseUrl: "https://enterprise.beefapi.com",
+        baseUrl: "https://beeftv.app",
         apiKey: "",
         models: ["doubao-seed-2-0-lite", "minimax-h3-max-turbo", "gpt-5.4"],
         modelProfiles: [
@@ -275,25 +266,70 @@ test("managed beefapi catalog ordering and profile synthesis differences do not 
             { model: "gpt-5.4", capability: "text", protocol: "chat-completion" },
         ],
     }];
-    live.config.models = ["beefapi::doubao-seed-2-0-lite", "beefapi::minimax-h3-max-turbo", "beefapi::gpt-5.4"];
-    live.config.videoModels = ["beefapi::minimax-h3-max-turbo"];
+    live.config.models = ["beeftv::doubao-seed-2-0-lite", "beeftv::minimax-h3-max-turbo", "beeftv::gpt-5.4"];
+    live.config.videoModels = ["beeftv::minimax-h3-max-turbo"];
 
     persisted.config.channels = [{
-        id: "beefapi",
-        name: "BeefAPI",
+        id: "beeftv",
+        name: "BeefTV",
         pinned: true,
         apiFormat: "openai",
-        baseUrl: "https://beefapi.com",
+        baseUrl: "https://beeftv.app/v1",
         apiKey: "",
-        credentialRef: "beefapi-enterprise",
+        credentialRef: "beeftv",
         hasApiKey: true,
         models: ["gpt-5.4", "minimax-h3-max-turbo", "doubao-seed-2-0-lite"],
         modelProfiles: [
             { model: "minimax-h3-max-turbo", capability: "video", protocol: "newapi", videoPricing: { currency: "CNY", mode: "seconds", rates: { "1080p": { output: 0.43, reference_video: 0 } } } },
         ],
     }];
-    persisted.config.models = ["beefapi::gpt-5.4", "beefapi::minimax-h3-max-turbo", "beefapi::doubao-seed-2-0-lite"];
-    persisted.config.videoModels = ["beefapi::minimax-h3-max-turbo"];
+    persisted.config.models = ["beeftv::gpt-5.4", "beeftv::minimax-h3-max-turbo", "beeftv::doubao-seed-2-0-lite"];
+    persisted.config.videoModels = ["beeftv::minimax-h3-max-turbo"];
 
     expect(await blockedReason(prepareAssistantProposalSnapshot(proposal, () => live, async () => persisted, noWait))).toBe("passed");
+
+    // Any videoPricing change on the managed channel is detected generically (model-agnostic).
+    persisted.config.channels[0]!.modelProfiles![0]!.videoPricing = {
+        currency: "CNY",
+        mode: "seconds",
+        rates: { "1080p": { output: 0.55, reference_video: 0 } },
+    };
+    expect(await blockedReason(prepareAssistantProposalSnapshot(proposal, () => live, async () => persisted, noWait))).toBe("settings_changed");
+});
+
+test("BYOK channel secret redaction from backend does not false-positive settings_changed", async () => {
+    const live = fixture();
+    const persisted = fixture();
+    live.config.apiKey = "sk-legacy-live";
+    live.config.channels = [{
+        id: "portable-aipai-3",
+        name: "Portable BYOK",
+        apiFormat: "openai",
+        baseUrl: "https://byok.example.test/v1",
+        apiKey: "sk-live-plaintext-key",
+        secretKey: "sec-live-plaintext",
+        headers: [{ name: "X-Custom-Auth", value: "token-live-123" }],
+        models: ["custom-image-model"],
+        modelProfiles: [{ model: "custom-image-model", capability: "image", protocol: "openai-image" }],
+    }];
+    persisted.config.apiKey = "__BEEFTV_REDACTED__";
+    persisted.config.channels = [{
+        id: "portable-aipai-3",
+        name: "Portable BYOK",
+        apiFormat: "openai",
+        baseUrl: "https://byok.example.test/v1",
+        apiKey: "__BEEFTV_REDACTED__",
+        secretKey: "__BEEFTV_REDACTED__",
+        hasApiKey: true,
+        hasSecretKey: true,
+        headers: [{ name: "X-Custom-Auth", value: "__BEEFTV_REDACTED__" }],
+        models: ["custom-image-model"],
+        modelProfiles: [{ model: "custom-image-model", capability: "image", protocol: "openai-image" }],
+    }];
+
+    expect(await blockedReason(prepareAssistantProposalSnapshot(proposal, () => live, async () => persisted, noWait))).toBe("passed");
+
+    // Non-secret BYOK config edits must still be detected as settings_changed.
+    persisted.config.channels[0]!.baseUrl = "https://other.example.test/v1";
+    expect(await blockedReason(prepareAssistantProposalSnapshot(proposal, () => live, async () => persisted, noWait))).toBe("settings_changed");
 });

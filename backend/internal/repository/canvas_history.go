@@ -36,6 +36,14 @@ func (r *Repository) CanvasProjectMetadata(userID, id string) (*model.CanvasProj
 	return &project, err
 }
 
+func (r *Repository) CanvasProjectRevision(userID, id string) (int64, error) {
+	var row struct {
+		Revision int64
+	}
+	err := r.db.Model(&model.CanvasProject{}).Select("revision").Where("id = ? AND user_id = ?", id, userID).Take(&row).Error
+	return row.Revision, err
+}
+
 func (r *Repository) CanvasSnapshots(userID, canvasID string, limit int) ([]model.CanvasSnapshot, error) {
 	items := []model.CanvasSnapshot{}
 	err := r.db.Select(canvasSnapshotSummaryColumns).Where("user_id = ? AND canvas_id = ?", userID, canvasID).
@@ -47,6 +55,34 @@ func (r *Repository) CanvasSnapshot(userID, canvasID, id string) (*model.CanvasS
 	var item model.CanvasSnapshot
 	err := r.db.Where("id = ? AND user_id = ? AND canvas_id = ?", id, userID, canvasID).First(&item).Error
 	return &item, err
+}
+
+func shouldCaptureSnapshot(last model.CanvasSnapshot, err error, beforeRevision int64, cutoff time.Time, force bool) bool {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return true
+	}
+	return err == nil && last.Revision != beforeRevision && (force || !last.CreatedAt.After(cutoff))
+}
+
+func (r *Repository) ShouldCaptureCanvasSnapshot(canvasID string, beforeRevision int64, cutoff time.Time, force bool) (bool, error) {
+	if force {
+		return true, nil
+	}
+	var last model.CanvasSnapshot
+	err := r.db.Select("id", "revision", "created_at").Where("canvas_id = ?", canvasID).Order("revision DESC").First(&last).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, err
+	}
+	return shouldCaptureSnapshot(last, err, beforeRevision, cutoff, force), nil
+}
+
+func (r *Repository) ReadyResourceIDs(ids []string) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var ready []string
+	err := r.db.Model(&model.Resource{}).Select("id").Where("id IN ? AND status = ?", ids, model.ResourceStatusReady).Order("id").Pluck("id", &ready).Error
+	return ready, err
 }
 
 // The successful CAS takes the canvas row lock before inspecting the history.
@@ -68,7 +104,7 @@ func (r *Repository) SaveCanvasWithSnapshot(project *model.CanvasProject, snapsh
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		capture := err != nil || (last.Revision != snapshot.Revision && (force || !last.CreatedAt.After(cutoff)))
+		capture := shouldCaptureSnapshot(last, err, snapshot.Revision, cutoff, force)
 		requiredIDs := append([]string{}, restoredResourceIDs...)
 		if capture {
 			requiredIDs = append(requiredIDs, resourceIDs...)
@@ -108,6 +144,7 @@ func (r *Repository) SaveCanvasWithSnapshot(project *model.CanvasProject, snapsh
 	})
 	if err == nil {
 		*project = next
+		r.recordOrNotifyCanvasChanged(project.UserID, project.ID, project.Revision)
 	}
 	return err
 }
@@ -128,6 +165,7 @@ func (r *Repository) SaveAssetsAndCanvasWithSnapshot(items []model.Asset, projec
 	})
 	if err == nil {
 		*project = next
+		r.recordOrNotifyCanvasChanged(project.UserID, project.ID, project.Revision)
 	}
 	return err
 }

@@ -9,6 +9,7 @@ import (
 	"infinite-canvas/backend/internal/assets"
 	"infinite-canvas/backend/internal/kernel"
 	"infinite-canvas/backend/internal/repository"
+	"infinite-canvas/backend/internal/writechange"
 )
 
 const bindRevisionAttempts = 4
@@ -21,29 +22,39 @@ type TaskOutputBind struct {
 	// Trusted admission identity for a pending video saved before the task response.
 	PendingClientOperationID string `json:"-"`
 	TaskType                 string `json:"-"`
+	TaskPrompt               string `json:"-"`
+	TaskModel                string `json:"-"`
+	TaskProviderRequestID    string `json:"-"`
+	TaskSize                 string `json:"-"`
+	TaskQuality              string `json:"-"`
+	TaskCompletedAt          string `json:"-"`
 
-	CanvasID    string
-	NodeID      string
-	TaskID      string
-	OutputIndex int
-	EffectKey   string
-	MediaType   string
-	AssetID     string
-	ResourceID  string
-	StorageKey  string
-	Content     string
-	MimeType    string
-	Bytes       int64
-	Width       int
-	Height      int
-	DurationMs  int64
-	Storyboard  map[string]any
+	CanvasID            string
+	NodeID              string
+	TaskID              string
+	OutputIndex         int
+	EffectKey           string
+	MediaType           string
+	AssetID             string
+	ResourceID          string
+	StorageKey          string
+	Content             string
+	MimeType            string
+	Bytes               int64
+	Width               int
+	Height              int
+	DurationMs          int64
+	Storyboard          map[string]any
+	SmartEraseSubtitles map[string]any
 }
 
 // TaskOutputBindResult is the canvas write outcome after a generation bind.
+// AlsoChanged lists other media nodes whose assetId was reconciled so their
+// stored media references stay linked to the same owned asset.
 type TaskOutputBindResult struct {
-	Revision int64
-	Node     map[string]any
+	Revision    int64
+	Node        map[string]any
+	AlsoChanged []writechange.Node
 }
 
 // BindTaskOutputToExistingNode writes generation result fields onto the original
@@ -100,7 +111,7 @@ func (s *Service) bindTaskOutputOnce(userID string, patch TaskOutputBind) (TaskO
 	}
 	applyGenerationBindMetadata(metadata, patch)
 	node["metadata"] = metadata
-	s.reconcileBoundCanvasDocMediaAssets(userID, doc)
+	alsoChanged := s.reconcileBoundCanvasDocMediaAssets(userID, doc, patch.NodeID)
 	expected := canvasRevisionValue(doc)
 	if expected <= 0 {
 		expected = 1
@@ -109,12 +120,29 @@ func (s *Service) bindTaskOutputOnce(userID string, patch TaskOutputBind) (TaskO
 	if err != nil {
 		return TaskOutputBindResult{}, err
 	}
-	return TaskOutputBindResult{Revision: summary.Revision, Node: cloneNode(node)}, nil
+	return TaskOutputBindResult{Revision: summary.Revision, Node: cloneNode(node), AlsoChanged: alsoChanged}, nil
 }
 
-func (s *Service) reconcileBoundCanvasDocMediaAssets(userID string, doc map[string]any) {
+// reconcileBoundCanvasDocMediaAssets links stored media references back to the
+// single owned asset that contains them. It returns only the other nodes whose
+// assetId actually changed, so the bind receipt can report side effects.
+func (s *Service) reconcileBoundCanvasDocMediaAssets(userID string, doc map[string]any, excludeNodeID string) []writechange.Node {
 	if s == nil || s.repo == nil || doc == nil {
-		return
+		return nil
+	}
+	changes := []writechange.Node{}
+	setAssetID := func(item map[string]any, meta map[string]any, assetID string) {
+		if assetID == "" || nodeString(meta, "assetId") == assetID {
+			return
+		}
+		meta["assetId"] = assetID
+		item["metadata"] = meta
+		id, _ := item["id"].(string)
+		if id == "" || id == excludeNodeID {
+			return
+		}
+		title, _ := item["title"].(string)
+		changes = writechange.Add(changes, id, title, "assetId")
 	}
 	nodes := canvasDocNodes(doc)
 	nodeByID := make(map[string]map[string]any, len(nodes))
@@ -148,8 +176,7 @@ func (s *Service) reconcileBoundCanvasDocMediaAssets(userID string, doc map[stri
 			rootResID := firstDocResourceID(nodeString(meta, "storageKey"), nodeString(meta, "content"))
 			primaryResID := firstDocResourceID(nodeString(primaryMeta, "storageKey"), nodeString(primaryMeta, "content"))
 			if rootResID != "" && rootResID == primaryResID {
-				meta["assetId"] = primaryAssetID
-				item["metadata"] = meta
+				setAssetID(item, meta, primaryAssetID)
 			}
 		}
 	}
@@ -164,15 +191,33 @@ func (s *Service) reconcileBoundCanvasDocMediaAssets(userID string, doc map[stri
 			continue
 		}
 		meta := nodeMetadata(item)
-		resID := firstDocResourceID(nodeString(meta, "storageKey"), nodeString(meta, "content"))
-		if resID == "" {
-			continue
+		if resID := firstDocResourceID(nodeString(meta, "storageKey"), nodeString(meta, "content")); resID != "" {
+			resourceSet[resID] = struct{}{}
+			if assetID := nodeString(meta, "assetId"); assetID != "" {
+				declaredAssetIDSet[assetID] = struct{}{}
+			} else {
+				hasMissingAssetID = true
+			}
 		}
-		resourceSet[resID] = struct{}{}
-		if assetID := nodeString(meta, "assetId"); assetID != "" {
-			declaredAssetIDSet[assetID] = struct{}{}
-		} else {
-			hasMissingAssetID = true
+		if strings.EqualFold(canvasNodeType(item), "image") {
+			if histSlice, ok := meta["imageHistory"].([]any); ok {
+				for _, rawHist := range histSlice {
+					entry, _ := rawHist.(map[string]any)
+					if entry == nil {
+						continue
+					}
+					histResID := firstDocResourceID(nodeString(entry, "storageKey"), nodeString(entry, "content"))
+					if histResID == "" {
+						continue
+					}
+					resourceSet[histResID] = struct{}{}
+					if histAssetID := nodeString(entry, "assetId"); histAssetID != "" {
+						declaredAssetIDSet[histAssetID] = struct{}{}
+					} else {
+						hasMissingAssetID = true
+					}
+				}
+			}
 		}
 	}
 	if timeline, ok := doc["timeline"].(map[string]any); ok {
@@ -200,13 +245,15 @@ func (s *Service) reconcileBoundCanvasDocMediaAssets(userID string, doc map[stri
 		}
 	}
 	if len(resourceSet) == 0 {
-		return
+		return changes
 	}
 
 	declaredAssetRefs := make(map[string]map[string]struct{}, len(declaredAssetIDSet))
+	declaredAssetsLoaded := len(declaredAssetIDSet) == 0
 	if len(declaredAssetIDSet) > 0 {
 		declaredAssets, err := s.repo.AssetsForUserIDs(userID, assets.SortedIDs(declaredAssetIDSet))
 		if err == nil {
+			declaredAssetsLoaded = true
 			for _, asset := range declaredAssets {
 				refs := map[string]struct{}{}
 				_ = assets.CollectOwnedDocumentReferences(asset.PayloadJSON, refs)
@@ -225,6 +272,20 @@ func (s *Service) reconcileBoundCanvasDocMediaAssets(userID string, doc map[stri
 		_, matches := refs[resID]
 		return !matches
 	}
+	isHistoryAssetBroken := func(assetID, resID string) bool {
+		if assetID == "" || resID == "" || !declaredAssetsLoaded {
+			return false
+		}
+		refs, loaded := declaredAssetRefs[assetID]
+		if !loaded {
+			return true
+		}
+		if len(refs) == 0 {
+			return false
+		}
+		_, matches := refs[resID]
+		return !matches
+	}
 
 	needsFallbackScan := hasMissingAssetID
 	if !needsFallbackScan {
@@ -238,6 +299,24 @@ func (s *Service) reconcileBoundCanvasDocMediaAssets(userID string, doc map[stri
 			if resID != "" && isDeclaredAssetPositivelyMismatched(nodeString(meta, "assetId"), resID) {
 				needsFallbackScan = true
 				break
+			}
+			if strings.EqualFold(canvasNodeType(item), "image") {
+				if histSlice, ok := meta["imageHistory"].([]any); ok {
+					for _, rawHist := range histSlice {
+						entry, _ := rawHist.(map[string]any)
+						if entry == nil {
+							continue
+						}
+						histResID := firstDocResourceID(nodeString(entry, "storageKey"), nodeString(entry, "content"))
+						if histResID != "" && isHistoryAssetBroken(nodeString(entry, "assetId"), histResID) {
+							needsFallbackScan = true
+							break
+						}
+					}
+				}
+				if needsFallbackScan {
+					break
+				}
 			}
 		}
 	}
@@ -263,12 +342,12 @@ func (s *Service) reconcileBoundCanvasDocMediaAssets(userID string, doc map[stri
 		}
 	}
 	if !needsFallbackScan {
-		return
+		return changes
 	}
 
 	ownedAssets, err := s.repo.Assets(userID)
-	if err != nil || len(ownedAssets) == 0 {
-		return
+	if err != nil {
+		return changes
 	}
 	uniqueAssetIDByResource := make(map[string]string, len(resourceSet))
 	resourceMatchCount := make(map[string]int, len(resourceSet))
@@ -296,6 +375,42 @@ func (s *Service) reconcileBoundCanvasDocMediaAssets(userID string, doc map[stri
 			continue
 		}
 		meta := nodeMetadata(item)
+		if strings.EqualFold(canvasNodeType(item), "image") {
+			if histSlice, ok := meta["imageHistory"].([]any); ok {
+				historyMutated := false
+				for _, rawHist := range histSlice {
+					entry, _ := rawHist.(map[string]any)
+					if entry == nil {
+						continue
+					}
+					histResID := firstDocResourceID(nodeString(entry, "storageKey"), nodeString(entry, "content"))
+					if histResID == "" {
+						continue
+					}
+					histAssetID := nodeString(entry, "assetId")
+					if histAssetID != "" && !isHistoryAssetBroken(histAssetID, histResID) {
+						continue
+					}
+					if fallbackID := uniqueAssetIDByResource[histResID]; fallbackID != "" {
+						if histAssetID != fallbackID {
+							entry["assetId"] = fallbackID
+							historyMutated = true
+						}
+					} else if histAssetID != "" {
+						delete(entry, "assetId")
+						historyMutated = true
+					}
+				}
+				if historyMutated {
+					meta["imageHistory"] = histSlice
+					item["metadata"] = meta
+					if id, _ := item["id"].(string); id != "" && id != excludeNodeID {
+						title, _ := item["title"].(string)
+						changes = writechange.Add(changes, id, title, "imageHistory")
+					}
+				}
+			}
+		}
 		resID := firstDocResourceID(nodeString(meta, "storageKey"), nodeString(meta, "content"))
 		if resID == "" {
 			continue
@@ -305,8 +420,7 @@ func (s *Service) reconcileBoundCanvasDocMediaAssets(userID string, doc map[stri
 			continue
 		}
 		if fallbackID := uniqueAssetIDByResource[resID]; fallbackID != "" {
-			meta["assetId"] = fallbackID
-			item["metadata"] = meta
+			setAssetID(item, meta, fallbackID)
 		}
 	}
 	propagateBatchRoots()
@@ -336,6 +450,7 @@ func (s *Service) reconcileBoundCanvasDocMediaAssets(userID string, doc map[stri
 			}
 		}
 	}
+	return changes
 }
 
 func assetPrimaryResourceID(payloadJSON string) string {
@@ -403,6 +518,9 @@ func canBindEmptyRenderNode(node map[string]any, patch TaskOutputBind) bool {
 }
 
 func alreadyBound(metadata map[string]any, patch TaskOutputBind) bool {
+	if id := draftProviderRequestID(metadata, patch); id != "" && nodeString(metadata, "taskProviderRequestId") != id {
+		return false
+	}
 	if strings.TrimSpace(patch.EffectKey) != "" && !effectKeyPresent(metadata, patch.EffectKey) {
 		return false
 	}
@@ -418,10 +536,20 @@ func alreadyBound(metadata map[string]any, patch TaskOutputBind) bool {
 	if patch.Storyboard != nil && nodeString(metadata, "status") != "success" {
 		return false
 	}
+	if len(patch.SmartEraseSubtitles) > 0 && metadata["smartEraseSubtitles"] == nil {
+		return false
+	}
 	if hasStaleGenerationOutcome(metadata) {
 		return false
 	}
 	return nodeString(metadata, "status") == "success" && nodeString(metadata, "taskId") == strings.TrimSpace(patch.TaskID)
+}
+
+func draftProviderRequestID(metadata map[string]any, patch TaskOutputBind) string {
+	if patch.MediaType == "video" && nodeString(metadata, "draft") == "true" {
+		return patch.TaskProviderRequestID
+	}
+	return ""
 }
 
 // hasStaleGenerationOutcome reports whether an already-bound node still carries
@@ -443,11 +571,17 @@ func hasStaleGenerationOutcome(metadata map[string]any) bool {
 }
 
 func applyGenerationBindMetadata(metadata map[string]any, patch TaskOutputBind) {
+	isBatchRoot, _ := metadata["isBatchRoot"].(bool)
+	trackImageHistory := patch.MediaType == "image" && !isBatchRoot
+	var history []any
+	if trackImageHistory {
+		history = upsertImageHistorySlice(metadata["imageHistory"], buildOutgoingHistoryEntryForBind(metadata, patch.TaskID), false, metadata["imageHistoryRemovedIds"])
+	}
 	// Preparation keeps the previous video playable. Its previews and measured
 	// properties belong to that media, so replace them only when the new output binds.
 	if patch.MediaType == "video" && ((patch.StorageKey != "" && patch.StorageKey != nodeString(metadata, "storageKey")) ||
 		(patch.Content != "" && patch.Content != nodeString(metadata, "content"))) {
-		for _, key := range []string{"previewContent", "videoPreview", "naturalWidth", "naturalHeight", "durationMs", "hasAudio", "bytes", "mimeType", "outputParameterWarning"} {
+		for _, key := range []string{"previewContent", "videoPreview", "naturalWidth", "naturalHeight", "durationMs", "hasAudio", "bytes", "mimeType", "outputParameterWarning", "smartEraseSubtitles"} {
 			delete(metadata, key)
 		}
 	}
@@ -490,14 +624,30 @@ func applyGenerationBindMetadata(metadata map[string]any, patch TaskOutputBind) 
 		}
 		metadata["storyboard"] = next
 	}
+	if len(patch.SmartEraseSubtitles) > 0 {
+		next := make(map[string]any, len(patch.SmartEraseSubtitles))
+		for key, value := range patch.SmartEraseSubtitles {
+			next[key] = value
+		}
+		metadata["smartEraseSubtitles"] = next
+	}
 	metadata["status"] = "success"
 	metadata["taskId"] = patch.TaskID
+	if id := draftProviderRequestID(metadata, patch); id != "" {
+		metadata["taskProviderRequestId"] = id
+	}
 	if patch.TaskType != "" {
 		metadata["taskType"] = patch.TaskType
 	}
+	if trackImageHistory {
+		history = upsertImageHistorySlice(history, buildHistoryEntryFromPatch(metadata, patch), true, metadata["imageHistoryRemovedIds"])
+		if len(history) > 0 {
+			metadata["imageHistory"] = history
+		}
+	}
 	metadata["taskStatus"] = "succeeded"
 	metadata["taskProgress"] = 100
-	metadata["taskStage"] = nil
+	delete(metadata, "taskStage")
 	metadata["taskOutcome"] = map[string]any{
 		"phase":      "ready",
 		"regenerate": "allowed",
@@ -506,11 +656,11 @@ func applyGenerationBindMetadata(metadata map[string]any, patch TaskOutputBind) 
 	delete(metadata, "taskOutcomeSource")
 	delete(metadata, "generationFailure")
 	delete(metadata, "generationPreflightError")
-	metadata["errorDetails"] = nil
-	metadata["generationErrorCode"] = nil
-	metadata["resourceReloadAvailable"] = nil
-	metadata["failedPromptFingerprint"] = nil
-	metadata["failedInputFingerprint"] = nil
+	delete(metadata, "errorDetails")
+	delete(metadata, "generationErrorCode")
+	delete(metadata, "resourceReloadAvailable")
+	delete(metadata, "failedPromptFingerprint")
+	delete(metadata, "failedInputFingerprint")
 	if strings.TrimSpace(patch.EffectKey) != "" {
 		metadata["generationEffectKeys"] = appendEffectKey(metadata["generationEffectKeys"], patch.EffectKey)
 	}

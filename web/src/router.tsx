@@ -1,12 +1,15 @@
-import { lazy, Suspense, type ReactNode } from "react";
-import { Navigate, Outlet, useLocation, useParams } from "react-router";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
 
 import { createWorkspaceRouter } from "@/lib/app-routing";
+import "@/lib/plugins/builtin";
+import { syncActiveClientPlugins } from "@/lib/plugins/plugin-client-loader";
+import { setPluginHostNavigator } from "@/lib/plugins/plugin-host-runtime";
+import { usePluginSlot } from "@/lib/plugins/slot-registry";
 import { FullScreenLoader, WorkspaceRouteLoader } from "@/components/ui/aceternity/full-screen-loader";
 import { loadAgentsPage, loadAssetsPage, loadCanvasPage, loadCanvasProjectPage, loadCreatePage, loadHomePage, loadProjectDetailPage } from "@/lib/workspace-route-modules";
 import { CanvasRefreshShell } from "@/pages/canvas/canvas-refresh-shell";
 import RouteErrorPage from "@/pages/route-error";
-import { isLocalWorkspaceMode } from "@/services/workspace-mode";
 
 const AgentsPage = lazy(loadAgentsPage);
 const AssetsPage = lazy(loadAssetsPage);
@@ -16,7 +19,6 @@ const CanvasProjectPage = lazy(loadCanvasProjectPage);
 const CreatePage = lazy(loadCreatePage);
 const NotFound = lazy(() => import("@/pages/not-found"));
 const PluginsPage = lazy(() => import("@/pages/plugins"));
-const EagleLibraryPage = lazy(() => import("@/pages/plugins/eagle"));
 const ProjectDetailPage = lazy(loadProjectDetailPage);
 const SettingsPage = lazy(() => import("@/pages/settings"));
 const SkillsPage = lazy(() => import("@/pages/skills/marketplace"));
@@ -34,6 +36,15 @@ function fullScreenDeferred(element: ReactNode) {
 
 function WorkspaceLayout() {
     const { pathname } = useLocation();
+    const navigate = useNavigate();
+    useEffect(() => {
+        setPluginHostNavigator((targetPath) => {
+            void navigate(targetPath);
+        });
+        return () => {
+            setPluginHostNavigator(null);
+        };
+    }, [navigate]);
     const isCanvasProjectRoute = pathname.startsWith("/canvas/");
     const fallback = isCanvasProjectRoute ? <CanvasRefreshShell /> : <FullScreenLoader label="正在打开创作空间" detail="准备当前页面" />;
     return <Suspense fallback={fallback}><UserLayout><Outlet /></UserLayout></Suspense>;
@@ -41,14 +52,34 @@ function WorkspaceLayout() {
 
 function LocalAwareProjectRoute() {
     const { projectId } = useParams();
-    const localMode = isLocalWorkspaceMode();
-    if (localMode && projectId) return <Navigate to={`/canvas/${projectId}`} replace />;
+    if (projectId) return <Navigate to={`/canvas/${projectId}`} replace />;
     return deferred(<ProjectDetailPage />);
 }
 
 function LegacyProjectAliasRoute() {
     const { projectId, "*": rest } = useParams();
     return <Navigate to={`/projects/${projectId}${rest ? `/${rest}` : ""}`} replace />;
+}
+
+function PluginHostPageRoute() {
+    const { pluginId = "", "*": subpath = "" } = useParams();
+    useEffect(() => {
+        syncActiveClientPlugins();
+    }, [pluginId]);
+    const pageEntries = usePluginSlot("app.page");
+    const normalizedSubpath = subpath.replace(/^\/+|\/+$/g, "");
+    const matched =
+        pageEntries.find(
+            (entry) =>
+                entry.pluginId === pluginId &&
+                (entry.payload.path || "").replace(/^\/+|\/+$/g, "") === normalizedSubpath,
+        ) ?? pageEntries.find((entry) => entry.pluginId === pluginId);
+
+    if (!matched) {
+        return deferred(<NotFound />);
+    }
+    const PageComp = matched.payload.component;
+    return deferred(<PageComp pluginId={pluginId} subpath={normalizedSubpath} />);
 }
 
 /**
@@ -93,7 +124,19 @@ export const router = createWorkspaceRouter([
             },
             {
                 path: "/plugins/eagle",
-                element: <RequireFeature feature="pluginCenterEnabled">{deferred(<EagleLibraryPage />)}</RequireFeature>,
+                element: <Navigate to="/p/beeftv-plugin-eagle-asset-connector" replace />,
+            },
+            {
+                path: "/p/eagle-asset-connector",
+                element: <Navigate to="/p/beeftv-plugin-eagle-asset-connector" replace />,
+            },
+            {
+                path: "/p/:pluginId",
+                element: <RequireFeature feature="pluginCenterEnabled"><PluginHostPageRoute /></RequireFeature>,
+            },
+            {
+                path: "/p/:pluginId/*",
+                element: <RequireFeature feature="pluginCenterEnabled"><PluginHostPageRoute /></RequireFeature>,
             },
             { path: "/settings", element: deferred(<SettingsPage />) },
             { path: "/agents", element: deferred(<AgentsPage />) },

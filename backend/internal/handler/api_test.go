@@ -8,6 +8,8 @@ import (
 
 	"infinite-canvas/backend/internal/app"
 	"infinite-canvas/backend/internal/database"
+	"infinite-canvas/backend/internal/eagle"
+	"infinite-canvas/backend/internal/modelcatalog"
 	"infinite-canvas/backend/internal/repository"
 
 	"github.com/gin-gonic/gin"
@@ -15,10 +17,31 @@ import (
 	"gorm.io/gorm"
 )
 
+func defaultRuntimeDependencies(svc CanvasAPIService) RuntimeDependencies {
+	if isNilService(svc) {
+		return RuntimeDependencies{Eagle: eagle.New()}
+	}
+	adapter := newServiceRuntimeAdapter(svc)
+	dependencies := RuntimeDependencies{
+		RequestCoordinator: adapter, ProviderConfig: adapter, Assets: adapter, Tasks: adapter, Generation: adapter,
+		Eagle:       eagle.New(),
+		Diagnostics: svc.DiagnosticsDomain(),
+		Appearance:  svc.AppearanceDomain(),
+	}
+	if pluginsDomain := svc.PluginDomain(); pluginsDomain != nil {
+		dependencies.ModelCapability = modelcatalog.NewCapabilityNormalizer(pluginsDomain.LookupWorkflow)
+	}
+	return dependencies
+}
+
+func registerTestCanvasAPI(api *gin.RouterGroup, svc CanvasAPIService) {
+	RegisterDesktopCanvasAPIWithDependencies(api, svc, defaultRuntimeDependencies(svc))
+}
+
 func TestRegisterCanvasAPIExposesOpenAPIAndProjects(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	RegisterCanvasAPI(router.Group("/api"), &app.Service{})
+	registerTestCanvasAPI(router.Group("/api"), &app.Service{})
 
 	wanted := map[string]bool{
 		"GET /api/openapi.yaml":          false,
@@ -49,7 +72,7 @@ func TestRegisterCanvasAPIExposesOpenAPIAndProjects(t *testing.T) {
 func TestRegisterDesktopCanvasAPIExcludesHostedOnlyRoutes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	RegisterDesktopCanvasAPI(router.Group("/api"), &app.Service{})
+	registerTestCanvasAPI(router.Group("/api"), &app.Service{})
 
 	for _, route := range router.Routes() {
 		key := route.Method + " " + route.Path
@@ -70,13 +93,19 @@ func TestRegisterDesktopCanvasAPIExcludesHostedOnlyRoutes(t *testing.T) {
 		"POST /api/resources":                              false,
 		"POST /api/tasks":                                  false,
 		"POST /api/ai/models":                              false,
-		"GET /api/beefapi/connection":                      false,
-		"POST /api/beefapi/connection/start":               false,
+		"POST /api/ai/request-urls":                        false,
+		"GET /api/beeftv/connection":                       false,
+		"POST /api/beeftv/connection/start":                false,
+		"GET /api/beeftv/connection/topup/info":            false,
+		"POST /api/beeftv/connection/topup/checkout":       false,
+		"POST /api/beeftv/connection/topup/reconcile":      false,
 		"GET /api/creation-conversations":                  false,
 		"PUT /api/creation-conversations/:id":              false,
 		"GET /api/canvas-folders":                          false,
 		"PUT /api/canvas-folders/:id":                      false,
 		"PUT /api/canvas-projects/:id/drawings/:drawingId": false,
+		"POST /api/skills/install/github":                  false,
+		"POST /api/skills/:id/sync":                        false,
 	}
 	for _, route := range router.Routes() {
 		key := route.Method + " " + route.Path
@@ -108,12 +137,8 @@ func TestRegisterDesktopCanvasAPIExcludesHostedOnlyRoutes(t *testing.T) {
 			"GET /api/admin/settings/response-interception", "PATCH /api/admin/settings/response-interception",
 			"GET /api/admin/text-replay-stats",
 			"POST /api/canvas-projects/:id/import/libtv", "POST /api/canvas-projects/:id/import/tapnow",
-			"POST /api/runninghub/workflow-info", "POST /api/runninghub/app-info",
 			"GET /api/public/resources/:id/file", "GET /api/public/resources/:id/file/:filename":
 			t.Fatalf("desktop API must not expose hosted storage route %s", key)
-		}
-		if key == "POST /api/skills/install/github" || key == "POST /api/skills/:id/sync" {
-			t.Fatalf("desktop API must not expose remote skill route %s", key)
 		}
 		if strings.HasPrefix(key, "GET /api/admin/plugins") || strings.HasPrefix(key, "PUT /api/admin/plugins") {
 			t.Fatalf("desktop API must not expose plugin admin route %s", key)
@@ -127,7 +152,7 @@ func TestRegisterDesktopCanvasAPIExcludesHostedOnlyRoutes(t *testing.T) {
 		"/api/login", "/api/register", "/api/auth/", "/api/oauth/",
 		"/api/finance", "/api/payments", "/api/admin", "/api/announcements",
 		"/api/canvas-shares", "/api/model-catalog", "/api/models",
-		"/api/ai/system/", "/api/settings/oss", "/api/runninghub/",
+		"/api/ai/system/", "/api/settings/oss",
 		"/api/resources/import", "/api/resources/", // filtered below for local resource routes
 	}
 	for _, route := range router.Routes() {
@@ -150,24 +175,17 @@ func TestRegisterDesktopCanvasAPIExcludesHostedOnlyRoutes(t *testing.T) {
 
 func TestRegisterCanvasAPIOmitsLegacyNodeMutationRoutes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for name, register := range map[string]func(*gin.RouterGroup, *app.Service){
-		"canvas":  RegisterCanvasAPI,
-		"desktop": RegisterDesktopCanvasAPI,
-	} {
-		t.Run(name, func(t *testing.T) {
-			router := gin.New()
-			register(router.Group("/api"), &app.Service{})
-			for _, route := range router.Routes() {
-				key := route.Method + " " + route.Path
-				switch key {
-				case "DELETE /api/canvas-projects/:id/nodes/:nodeId",
-					"PATCH /api/canvas-projects/:id/nodes/:nodeId",
-					"POST /api/canvas-projects/:id/connections",
-					"PUT /api/canvas-projects/:id/generated-assets":
-					t.Fatalf("%s still registers retired canvas route %s", name, key)
-				}
-			}
-		})
+	router := gin.New()
+	registerTestCanvasAPI(router.Group("/api"), &app.Service{})
+	for _, route := range router.Routes() {
+		key := route.Method + " " + route.Path
+		switch key {
+		case "DELETE /api/canvas-projects/:id/nodes/:nodeId",
+			"PATCH /api/canvas-projects/:id/nodes/:nodeId",
+			"POST /api/canvas-projects/:id/connections",
+			"PUT /api/canvas-projects/:id/generated-assets":
+			t.Fatalf("desktop API still registers retired canvas route %s", key)
+		}
 	}
 }
 
@@ -182,7 +200,7 @@ func TestRegisterCanvasAPIDerivesLocalProfileFromService(t *testing.T) {
 	}
 	svc := app.NewLocal(repository.New(db), t.TempDir())
 	router := gin.New()
-	RegisterCanvasAPI(router.Group("/api"), svc)
+	registerTestCanvasAPI(router.Group("/api"), svc)
 
 	for _, route := range router.Routes() {
 		key := route.Method + " " + route.Path
@@ -190,5 +208,48 @@ func TestRegisterCanvasAPIDerivesLocalProfileFromService(t *testing.T) {
 		case "POST /api/login", "POST /api/register", "GET /api/auth/me", "POST /api/payments/orders", "GET /api/announcements":
 			t.Fatalf("local service profile must not expose hosted route %s", key)
 		}
+	}
+}
+
+func TestRegisterCanvasAPIHandlesNilAndTypedNilService(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	collectRoutes := func(router *gin.Engine) map[string]struct{} {
+		routes := make(map[string]struct{}, len(router.Routes()))
+		for _, route := range router.Routes() {
+			routes[route.Method+" "+route.Path] = struct{}{}
+		}
+		return routes
+	}
+
+	baseline := gin.New()
+	registerTestCanvasAPI(baseline.Group("/api"), &app.Service{})
+	expectedRoutes := collectRoutes(baseline)
+
+	var typedNil *app.Service
+	for variant, svc := range map[string]CanvasAPIService{
+		"nil":      nil,
+		"typedNil": typedNil,
+	} {
+		t.Run(variant, func(t *testing.T) {
+			router := gin.New()
+			registerTestCanvasAPI(router.Group("/api"), svc)
+
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/openapi.yaml", nil))
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("(%s) openapi.yaml status = %d", variant, recorder.Code)
+			}
+
+			gotRoutes := collectRoutes(router)
+			if len(gotRoutes) != len(expectedRoutes) {
+				t.Fatalf("(%s) registered %d routes, want %d", variant, len(gotRoutes), len(expectedRoutes))
+			}
+			for key := range expectedRoutes {
+				if _, exists := gotRoutes[key]; !exists {
+					t.Fatalf("(%s) missing route %s", variant, key)
+				}
+			}
+		})
 	}
 }

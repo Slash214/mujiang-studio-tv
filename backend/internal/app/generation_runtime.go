@@ -11,6 +11,7 @@ import (
 	"infinite-canvas/backend/internal/generation"
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/outbound"
+	localtask "infinite-canvas/backend/internal/task"
 )
 
 type appResourcePort struct{ service *Service }
@@ -55,8 +56,9 @@ func (p appResourcePort) HTTPSPublicURL(info generation.ResourceInfo, expiresAt 
 	return p.service.signedHTTPSPublicResourceURL(resource, expiresAt)
 }
 
-func (p appResourcePort) LocalMode() bool {
-	return p.service != nil && p.service.IsLocalMode()
+func (p appResourcePort) LocalMode() bool { return p.service != nil && p.service.IsLocalMode() }
+func (p appResourcePort) PersistGeneratedVideoFile(userID, identity, mimeType, filePath string, width, height int, durationMs int64) (generation.ResourceInfo, error) {
+	return localtask.PersistGeneratedVideoFile(p.service.resourceDomain(), userID, identity, mimeType, filePath, width, height, durationMs)
 }
 
 type appLimitsPort struct{ service *Service }
@@ -87,13 +89,11 @@ func (p appLimitsPort) CircuitOpen(ctx context.Context, channelID string) (bool,
 func (p appLimitsPort) AcquireChannelSlot(ctx context.Context, channelID, slotID string, timeout time.Duration) (func(), int, error) {
 	return p.service.AcquireChannelSlot(ctx, channelID, slotID, timeout)
 }
-
 func (p appLimitsPort) RecordChannelResult(ctx context.Context, channelID string, failure bool) error {
 	return p.service.RecordChannelResult(ctx, channelID, failure)
 }
 
 type appReceiptPort struct{ service *Service }
-
 type appTaskStagePort struct {
 	service *Service
 	task    model.Task
@@ -203,13 +203,6 @@ func (p appConfigPort) ApplyCapabilities(ctx context.Context, input *generation.
 	return generation.ApplyStandardCapabilities(ctx, p.service.repo, p.service.ReadLocalModelConfig, input)
 }
 
-func (p appConfigPort) RequireWorkflow(interfaceType string) error {
-	if p.service == nil {
-		return errors.New("无法执行工作流任务，请重试")
-	}
-	return p.service.RequireWorkflowPluginForInterface(interfaceType)
-}
-
 func (p appConfigPort) SyncArkPrivateAssets(ctx context.Context, userID string, input *generation.Input) error {
 	if p.service == nil || input == nil {
 		return nil
@@ -224,12 +217,6 @@ func (p appStylePort) Apply(userID, projectID string, input *generation.Input) e
 		return errors.New("项目画风执行配置无效：画风端口未接入")
 	}
 	return p.service.applyGenerationStyleProfile(userID, projectID, input)
-}
-
-type appWorkflowPort struct{ service *Service }
-
-func (p appWorkflowPort) Execute(ctx context.Context, input generation.Input) (map[string]interface{}, error) {
-	return p.service.runWorkflowProviderTask(ctx, input)
 }
 
 type appMediaProbe struct{}
@@ -262,7 +249,6 @@ func (s *Service) applyGenerationRuntime(ctx context.Context, meta generation.Ca
 		Receipts:         appReceiptPort{service: s},
 		Images:           appImagePort{service: s},
 		ManagedMedia:     s.mediaAttempts().ManagedPort(),
-		Workflow:         appWorkflowPort{service: s},
 		Prompt:           appPromptPort{service: s},
 		Config:           appConfigPort{service: s},
 		Style:            appStylePort{service: s},

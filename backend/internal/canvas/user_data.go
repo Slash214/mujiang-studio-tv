@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"infinite-canvas/backend/internal/asset"
@@ -14,6 +16,120 @@ import (
 
 	"gorm.io/gorm"
 )
+
+const (
+	DefaultCanvasDocumentLimitMB  int64 = 64
+	MaxCanvasDocumentLimitMB      int64 = 512
+	HardRequestMaxBodyBytes       int64 = (MaxCanvasDocumentLimitMB << 20) + (4 << 20)
+	canvasDocumentLimitSettingKey       = "canvas_document_limit_mb"
+)
+
+var (
+	effectiveCanvasDocumentLimitMB atomic.Int64
+	canvasDocumentLimitGeneration  atomic.Uint64
+)
+
+func init() {
+	effectiveCanvasDocumentLimitMB.Store(DefaultCanvasDocumentLimitMB)
+}
+
+func EffectiveCanvasDocumentLimitMB() int64 {
+	return effectiveCanvasDocumentLimitMB.Load()
+}
+
+func SetEffectiveCanvasDocumentLimitMB(limitMB int64) {
+	if limitMB < 0 {
+		limitMB = DefaultCanvasDocumentLimitMB
+	}
+	if limitMB > MaxCanvasDocumentLimitMB {
+		limitMB = MaxCanvasDocumentLimitMB
+	}
+	canvasDocumentLimitGeneration.Add(1)
+	effectiveCanvasDocumentLimitMB.Store(limitMB)
+}
+
+func EffectiveRequestMaxBodyBytes() int64 {
+	limitMB := EffectiveCanvasDocumentLimitMB()
+	if limitMB <= 0 {
+		return HardRequestMaxBodyBytes
+	}
+	return min(HardRequestMaxBodyBytes, (max(limitMB, DefaultCanvasDocumentLimitMB)<<20)+(4<<20))
+}
+
+func (s *Service) hasSystemSettingsTable() bool {
+	return s != nil && s.repo != nil && s.repo.DB() != nil && s.repo.DB().Migrator().HasTable(&model.SystemSetting{})
+}
+
+func (s *Service) hydrateCanvasDocumentLimitFromDB() {
+	if !s.hasSystemSettingsTable() {
+		return
+	}
+	gen := canvasDocumentLimitGeneration.Load()
+	if setting, err := s.repo.SystemSetting(canvasDocumentLimitSettingKey); err == nil && setting != nil {
+		if parsed, parseErr := strconv.ParseInt(strings.TrimSpace(setting.ValueJSON), 10, 64); parseErr == nil && parsed >= 0 && parsed <= MaxCanvasDocumentLimitMB {
+			if canvasDocumentLimitGeneration.Load() == gen {
+				effectiveCanvasDocumentLimitMB.Store(parsed)
+			}
+		}
+	}
+}
+
+func (s *Service) CanvasDocumentLimitMB() int64 {
+	if s.hasSystemSettingsTable() {
+		gen := canvasDocumentLimitGeneration.Load()
+		if setting, err := s.repo.SystemSetting(canvasDocumentLimitSettingKey); err == nil && setting != nil {
+			if parsed, parseErr := strconv.ParseInt(strings.TrimSpace(setting.ValueJSON), 10, 64); parseErr == nil && parsed >= 0 && parsed <= MaxCanvasDocumentLimitMB {
+				if canvasDocumentLimitGeneration.Load() == gen {
+					effectiveCanvasDocumentLimitMB.Store(parsed)
+				}
+				return parsed
+			}
+		}
+	}
+	return EffectiveCanvasDocumentLimitMB()
+}
+
+func (s *Service) UpdateCanvasDocumentLimitMB(limitMB int64) (int64, error) {
+	return s.UpdateCanvasDocumentLimitMBBy("owner", limitMB)
+}
+
+func (s *Service) UpdateCanvasDocumentLimitMBBy(actorID string, limitMB int64) (int64, error) {
+	if limitMB < 0 || limitMB > MaxCanvasDocumentLimitMB {
+		return 0, kernel.BadAuthRequest("单画布容量上限必须是 0-512 MB 的整数（0 表示不限制）")
+	}
+	if strings.TrimSpace(actorID) == "" {
+		actorID = "owner"
+	}
+	if s != nil && s.repo != nil && s.repo.DB() != nil {
+		if !s.hasSystemSettingsTable() {
+			if err := s.repo.DB().AutoMigrate(&model.SystemSetting{}); err != nil {
+				return 0, err
+			}
+		}
+		setting := model.SystemSetting{
+			Key:       canvasDocumentLimitSettingKey,
+			ValueJSON: strconv.FormatInt(limitMB, 10),
+			UpdatedBy: actorID,
+		}
+		if existing, err := s.repo.SystemSetting(canvasDocumentLimitSettingKey); err == nil && existing != nil {
+			setting.CreatedAt = existing.CreatedAt
+		}
+		if err := s.repo.SaveSystemSetting(&setting); err != nil {
+			return 0, err
+		}
+	}
+	canvasDocumentLimitGeneration.Add(1)
+	effectiveCanvasDocumentLimitMB.Store(limitMB)
+	return limitMB, nil
+}
+
+func (s *Service) RequestMaxBodyBytes() int64 {
+	limitMB := s.CanvasDocumentLimitMB()
+	if limitMB <= 0 {
+		return HardRequestMaxBodyBytes
+	}
+	return min(HardRequestMaxBodyBytes, (max(limitMB, DefaultCanvasDocumentLimitMB)<<20)+(4<<20))
+}
 
 type AssetsSyncRequest = asset.AssetsSyncRequest
 
@@ -35,12 +151,22 @@ type CanvasSaveAudit struct {
 	NodesAfter  int
 }
 
-func canvasNodeCount(payload string) int {
-	var document struct {
-		Nodes []json.RawMessage `json:"nodes"`
+func rawJSONSliceCount(raw json.RawMessage) int {
+	if len(raw) == 0 {
+		return 0
 	}
-	_ = json.Unmarshal([]byte(payload), &document)
-	return len(document.Nodes)
+	var items []json.RawMessage
+	_ = json.Unmarshal(raw, &items)
+	return len(items)
+}
+
+func ensureCanvasGraphArrays(payload map[string]json.RawMessage) {
+	for _, key := range []string{"nodes", "connections"} {
+		var items []json.RawMessage
+		if json.Unmarshal(payload[key], &items) != nil || items == nil {
+			payload[key] = json.RawMessage("[]")
+		}
+	}
 }
 
 type UserDataSnapshot struct {
@@ -134,8 +260,19 @@ func (s *Service) UserCanvasProject(userID string, id string) (json.RawMessage, 
 	return canvasProjectPayload(*project)
 }
 
+func (s *Service) UserCanvasProjectRevision(userID string, id string) (int64, error) {
+	return s.repo.CanvasProjectRevision(userID, id)
+}
+
 func (s *Service) UpsertUserCanvasProject(userID string, raw json.RawMessage) (UserDataSummary, error) {
 	return s.upsertUserCanvasProjectWithHistory(userID, raw, "automatic")
+}
+
+// RestoreDeletedUserCanvasProject explicitly clears a canvas deletion tombstone
+// and recreates the canvas from a user-initiated recycle-bin restore.
+func (s *Service) RestoreDeletedUserCanvasProject(userID string, raw json.RawMessage) (UserDataSummary, error) {
+	summary, _, _, err := s.upsertUserCanvasProject(userID, raw, nil, "restore", false, true)
+	return summary, err
 }
 
 func (s *Service) upsertUserCanvasProjectWithHistory(userID string, raw json.RawMessage, reason string) (UserDataSummary, error) {
@@ -143,27 +280,46 @@ func (s *Service) upsertUserCanvasProjectWithHistory(userID string, raw json.Raw
 }
 
 func (s *Service) upsertUserCanvasProjectWithAssets(userID string, raw json.RawMessage, candidateAssets []model.Asset, reason string) (UserDataSummary, error) {
+	summary, _, err := s.upsertUserCanvasProjectAndPayload(userID, raw, candidateAssets, reason, false)
+	return summary, err
+}
+
+func (s *Service) upsertUserCanvasProjectAndPayload(userID string, raw json.RawMessage, candidateAssets []model.Asset, reason string, includePayload bool) (UserDataSummary, json.RawMessage, error) {
+	summary, payload, _, err := s.upsertUserCanvasProjectAndPayloadWithCapture(userID, raw, candidateAssets, reason, includePayload)
+	return summary, payload, err
+}
+
+func (s *Service) upsertUserCanvasProjectAndPayloadWithCapture(userID string, raw json.RawMessage, candidateAssets []model.Asset, reason string, includePayload bool) (UserDataSummary, json.RawMessage, bool, error) {
+	return s.upsertUserCanvasProject(userID, raw, candidateAssets, reason, includePayload, false)
+}
+
+func (s *Service) upsertUserCanvasProject(userID string, raw json.RawMessage, candidateAssets []model.Asset, reason string, includePayload bool, allowRestoreDeleted bool) (UserDataSummary, json.RawMessage, bool, error) {
 	var version struct {
 		Revision *int64 `json:"revision"`
 	}
 	if err := json.Unmarshal(raw, &version); err != nil {
-		return UserDataSummary{}, kernel.BadAuthRequest("画布版本格式错误")
+		return UserDataSummary{}, nil, false, kernel.BadAuthRequest("画布版本格式错误")
 	}
 	if version.Revision == nil {
-		return UserDataSummary{}, kernel.NewAppError(http.StatusPreconditionRequired, "缺少画布版本，请保留本地草稿后重新加载画布")
+		return UserDataSummary{}, nil, false, kernel.NewAppError(http.StatusPreconditionRequired, "缺少画布版本，请保留本地草稿后重新加载画布")
 	}
 	if *version.Revision < 0 || *version.Revision >= 9007199254740991 {
-		return UserDataSummary{}, kernel.BadAuthRequest("画布版本无效")
+		return UserDataSummary{}, nil, false, kernel.BadAuthRequest("画布版本无效")
 	}
+	_ = s.CanvasDocumentLimitMB()
 	project, err := canvasProjectFromJSON(userID, raw)
 	if err != nil {
-		return UserDataSummary{}, err
+		return UserDataSummary{}, nil, false, err
 	}
 	var audit CanvasSaveAudit
+	var payload map[string]json.RawMessage
+	var afterPayload json.RawMessage
 	createdAssets := 0
+	snapshotCaptured := false
 	err = s.host.WithStorageLock(func() error {
-		if err := s.validateCanvasMediaAssetsWithCandidates(userID, raw, candidateAssets); err != nil {
-			return err
+		existing, existingErr := s.repo.CanvasProjectForUser(userID, project.ID)
+		if existingErr != nil && !errors.Is(existingErr, gorm.ErrRecordNotFound) {
+			return existingErr
 		}
 		if len(candidateAssets) > 0 {
 			created, err := s.Library().PrepareAssetWrites(userID, candidateAssets)
@@ -175,10 +331,6 @@ func (s *Service) upsertUserCanvasProjectWithAssets(userID string, raw json.RawM
 		if err := s.requireCanvasLibraryFolder(userID, project.LibraryFolderID); err != nil {
 			return err
 		}
-		existing, existingErr := s.repo.CanvasProjectForUser(userID, project.ID)
-		if existingErr != nil && !errors.Is(existingErr, gorm.ErrRecordNotFound) {
-			return existingErr
-		}
 		existingBytes := int64(0)
 		project.Revision = *version.Revision
 		project.UpdatedAt = time.Now().UTC()
@@ -189,15 +341,16 @@ func (s *Service) upsertUserCanvasProjectWithAssets(userID string, raw json.RawM
 		if (existing == nil && project.Revision != 0) || (existing != nil && project.Revision != existing.Revision) {
 			return canvasRevisionConflict()
 		}
-		var payload map[string]json.RawMessage
+		payload = nil
 		if err := json.Unmarshal(raw, &payload); err != nil {
 			return err
 		}
 		delete(payload, "revision")
 		delete(payload, "remoteContentHash")
+		ensureCanvasGraphArrays(payload)
 		payload["viewport"] = json.RawMessage(`{"x":0,"y":0,"k":1}`)
+		var previous map[string]json.RawMessage
 		if existing != nil {
-			var previous map[string]json.RawMessage
 			if json.Unmarshal([]byte(existing.PayloadJSON), &previous) == nil && previous["viewport"] != nil {
 				payload["viewport"] = previous["viewport"]
 			}
@@ -212,13 +365,24 @@ func (s *Service) upsertUserCanvasProjectWithAssets(userID string, raw json.RawM
 		if err := s.host.StructuredQuota(userID, "canvas", errors.Is(existingErr, gorm.ErrRecordNotFound), int64(len(cleaned))-existingBytes); err != nil {
 			return err
 		}
-		return s.repo.Transaction(func(tx *repository.Repository) error {
+		nodesAfter := rawJSONSliceCount(payload["nodes"])
+		nodesBefore := 0
+		if existing != nil {
+			nodesBefore = rawJSONSliceCount(previous["nodes"])
+		}
+		if err := s.repo.Transaction(func(tx *repository.Repository) error {
+			if allowRestoreDeleted && project.Revision == 0 {
+				if err := tx.ClearDeletedCanvasProjectTombstone(userID, project.ID); err != nil {
+					return err
+				}
+			}
 			if len(candidateAssets) > 0 {
 				if _, err := s.Library().WithRepository(tx).PersistPreparedAssets(userID, candidateAssets); err != nil {
 					return err
 				}
 			}
-			if err := SaveDocumentWithHistory(tx, existing, &project, reason); err != nil {
+			captured, err := saveDocumentWithHistoryAndAssets(tx, existing, &project, nil, reason)
+			if err != nil {
 				if errors.Is(err, repository.ErrCanvasRevisionConflict) {
 					return canvasRevisionConflict()
 				}
@@ -230,23 +394,38 @@ func (s *Service) upsertUserCanvasProjectWithAssets(userID string, raw json.RawM
 				}
 				return err
 			}
-			audit.NodesAfter = canvasNodeCount(project.PayloadJSON)
-			if existing != nil {
-				audit.NodesBefore = canvasNodeCount(existing.PayloadJSON)
-			}
+			snapshotCaptured = captured
+			audit.NodesAfter = nodesAfter
+			audit.NodesBefore = nodesBefore
 			if existingErr != nil || existing.PayloadJSON != project.PayloadJSON || existing.Title != project.Title {
 				s.host.RecordActivity(userID, "canvas", 1)
 			}
 			return nil
-		})
+		}); err != nil {
+			return err
+		}
+		return nil
 	})
 	if err != nil {
-		return UserDataSummary{}, err
+		return UserDataSummary{}, nil, false, err
+	}
+	if includePayload {
+		for key, value := range map[string]any{"id": project.ID, "title": project.Title, "projectId": project.ProjectID, "folderId": project.LibraryFolderID, "revision": project.Revision, "createdAt": project.CreatedAt, "updatedAt": project.UpdatedAt} {
+			encoded, err := json.Marshal(value)
+			if err != nil {
+				return UserDataSummary{}, nil, false, err
+			}
+			payload[key] = encoded
+		}
+		afterPayload, err = json.Marshal(payload)
+		if err != nil {
+			return UserDataSummary{}, nil, false, err
+		}
 	}
 	if createdAssets > 0 {
 		s.host.RecordActivity(userID, "asset", createdAssets)
 	}
-	return UserDataSummary{ID: project.ID, Title: project.Title, CreatedAt: project.CreatedAt, UpdatedAt: project.UpdatedAt, Revision: project.Revision, SaveAudit: &audit}, nil
+	return UserDataSummary{ID: project.ID, Title: project.Title, CreatedAt: project.CreatedAt, UpdatedAt: project.UpdatedAt, Revision: project.Revision, SaveAudit: &audit}, afterPayload, snapshotCaptured, nil
 }
 
 func (s *Service) DeleteUserCanvasProject(userID string, id string) error {
@@ -299,7 +478,7 @@ func canvasProjectFromJSON(userID string, raw json.RawMessage) (model.CanvasProj
 }
 
 func ValidateSyncedPayload(raw json.RawMessage, label string) error {
-	return asset.ValidateSyncedPayload(raw, label)
+	return asset.ValidateSyncedPayloadWithLimit(raw, label, int(EffectiveCanvasDocumentLimitMB()))
 }
 
 func ContainsInlineMediaDataURL(value interface{}) bool {

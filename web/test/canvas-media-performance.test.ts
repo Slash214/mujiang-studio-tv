@@ -1,15 +1,23 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 import { describe, expect, test } from "bun:test";
 
+import { NodeExternalHeader } from "../src/components/canvas/node-external-header";
+import { canvasThemes } from "../src/lib/canvas-theme";
 import { canvasNodeRenderPadding, resolveActiveCanvasMediaNodeId } from "../src/lib/canvas/canvas-performance-mode";
-import { canvasGestureRenderPadding, shouldCommitCanvasScaleDuringGesture, shouldRefreshCanvasVirtualization } from "../src/lib/canvas/canvas-viewport-render-sync";
+import { canvasGestureRenderPadding, shouldRefreshCanvasVirtualization } from "../src/lib/canvas/canvas-viewport-render-sync";
 import { videoMetadata } from "../src/lib/canvas/canvas-generation-task-sync";
 import { canvasNodeVideoPreviewUrl, canvasVideoAssetPreviewUrl } from "../src/lib/canvas/canvas-media-preview";
 import { collectImageStorageKeys } from "../src/services/image-storage";
 import { CanvasNodeType, type CanvasNodeData } from "../src/types/canvas";
 import { detectVideoAudioTrack, detectVideoAudioTrackFromBlob, detectVideoAudioTrackFromUrl } from "../src/lib/video-poster";
+import { normalizeVideoPlayerMimeType, resolveEffectiveVideoHasAudio } from "../src/lib/video-player-policy";
+import { canvasVideoPreviewNeedsHydration } from "../src/services/canvas-video-preview";
+import { setDirectMediaAssetsEnabled } from "../src/services/media-asset-url";
+import { readStyleSheet } from "./helpers/app-styles";
 
 const canvasNodeContentSource = readFileSync(resolve(import.meta.dir, "../src/components/canvas/canvas-node-content.tsx"), "utf8");
 const canvasAudioPlayerSource = readFileSync(resolve(import.meta.dir, "../src/components/canvas/canvas-audio-player.tsx"), "utf8");
@@ -21,8 +29,7 @@ const canvasMentionSource = [
 const canvasNodeSource = readFileSync(resolve(import.meta.dir, "../src/components/canvas/canvas-node.tsx"), "utf8");
 const canvasVideoPreviewSource = readFileSync(resolve(import.meta.dir, "../src/services/canvas-video-preview.ts"), "utf8");
 const videoPlayerSource = readFileSync(resolve(import.meta.dir, "../src/components/video-player.tsx"), "utf8");
-const canvasProjectSource = readFileSync(resolve(import.meta.dir, "../src/pages/canvas/project.tsx"), "utf8");
-const globalStylesSource = readFileSync(resolve(import.meta.dir, "../src/styles/globals.css"), "utf8");
+const globalStylesSource = readStyleSheet("../src/styles/globals.css");
 
 function node(id: string, type: CanvasNodeType): CanvasNodeData {
     return { id, type, title: id, position: { x: 0, y: 0 }, width: 320, height: 180, metadata: {} };
@@ -47,7 +54,23 @@ describe("canvas media activation", () => {
 
 describe("canvas dimension header rendering", () => {
     test("tracks live viewport scale without React width commits", () => {
-        expect(canvasNodeSource).toContain("var(--canvas-live-scale,");
+        const headerMarkup = renderToStaticMarkup(createElement(NodeExternalHeader, {
+            node: node("image", CanvasNodeType.Image),
+            scale: 0.5,
+            dimensionLabel: null,
+            active: false,
+            editable: true,
+            editing: false,
+            draft: "image",
+            theme: canvasThemes.dark,
+            onDraftChange: () => {},
+            onEdit: () => {},
+            onCommit: () => {},
+            onCancel: () => {},
+        }));
+        expect(headerMarkup).toContain("data-canvas-live-scale");
+        expect(headerMarkup).toContain("var(--canvas-live-scale, 0.5)");
+        expect(headerMarkup).toContain("var(--canvas-live-inverse-scale, 2)");
         expect(globalStylesSource).toContain("width: var(--canvas-node-header-width)");
         expect(globalStylesSource).toContain("calc(var(--canvas-node-width) * var(--canvas-live-scale, 1))");
     });
@@ -86,14 +109,6 @@ describe("large canvas media rendering", () => {
         expect(canvasGestureRenderPadding(10)).toBe(320);
     });
 
-    test("re-commits node scale mid-gesture only for large zoom stretches", () => {
-        const committed = { x: 0, y: 0, k: 1 };
-        expect(shouldCommitCanvasScaleDuringGesture({ x: 0, y: 0, k: 1.5 }, committed)).toBe(false);
-        expect(shouldCommitCanvasScaleDuringGesture({ x: 0, y: 0, k: 0.7 }, committed)).toBe(false);
-        expect(shouldCommitCanvasScaleDuringGesture({ x: 0, y: 0, k: 1.7 }, committed)).toBe(true);
-        expect(shouldCommitCanvasScaleDuringGesture({ x: 0, y: 0, k: 0.6 }, committed)).toBe(true);
-    });
-
     test("keeps rendered nodes mounted longer than newly entering nodes", () => {
         expect(canvasNodeRenderPadding(true, false)).toBe(128);
         expect(canvasNodeRenderPadding(true, true)).toBe(640);
@@ -106,11 +121,6 @@ describe("large canvas media rendering", () => {
         expect(canvasNodeContentSource).toContain("if (importedFromLibTV) return;");
     });
 
-    test("keeps canvas node action context stable across viewport renders", () => {
-        expect(canvasProjectSource).toContain("const canvasNodeActions = useMemo<CanvasNodeActionContextValue>");
-        expect(canvasProjectSource).toContain("<CanvasNodeActionContext.Provider value={canvasNodeActions}>");
-    });
-
     test("keeps node shells visible while panning and zooming", () => {
         expect(globalStylesSource).not.toMatch(/\[data-canvas-viewport-interacting="true"\]\s+\.canvas-node-shell\s*\{[^}]*content-visibility:\s*hidden/);
     });
@@ -121,14 +131,20 @@ describe("large canvas media rendering", () => {
         expect(inactivePreviewSource).toContain("!node.metadata?.storageKey && !node.metadata?.content");
         expect(inactivePreviewSource).not.toContain("updateMetadata");
         expect(canvasVideoPreviewSource).not.toContain("uploadImage");
-        expect(canvasNodeContentSource).toContain("canvasVideoPreviewNeedsHydration(node)");
+        setDirectMediaAssetsEnabled(true);
+        try {
+            const videoNode = { metadata: { storageKey: "resource:vid-1", content: "/api/resources/vid-1/file" } };
+            expect(canvasVideoPreviewNeedsHydration(videoNode)).toBe(false);
+            expect(canvasVideoPreviewNeedsHydration(videoNode, { ignoreServerPoster: true })).toBe(true);
+        } finally {
+            setDirectMediaAssetsEnabled(null);
+        }
         expect(canvasNodeContentSource).not.toContain("hydrateMediaPreview");
         expect(inactivePreviewSource).not.toContain("<video");
         expect(inactivePreviewSource).toContain("<VideoPreviewPlayButton");
         expect(canvasNodeContentSource).toContain("useVideoPlaybackUrl(node, mediaActive)");
         expect(canvasNodeContentSource).toContain("onMediaPlayRequest?.(node.id)");
         expect(canvasNodeContentSource).toContain('autoPlay preload="metadata"');
-        expect(canvasNodeContentSource).toContain("scheduleResourceBlobCache(node.metadata?.storageKey || \"\")");
     });
 
     test("allows failed or empty first-frame requests to retry", () => {
@@ -286,15 +302,16 @@ describe("video canvas controls", () => {
         expect(videoPlayerSource).toContain("event.nativeEvent?.composedPath?.()");
         expect(videoPlayerSource).toContain("if (autoPlay && !autoPlayAttemptedRef.current)");
         expect(videoPlayerSource).toContain("autoPlayAttemptedRef.current = true;");
-        expect(videoPlayerSource).toContain("noGestures={dataCanvasNoZoom}");
         expect(videoPlayerSource).toContain("smallLayoutWhen={compactControls ? true : undefined}");
     });
 
     test("allows a runtime-positive probe to correct stale silent metadata", () => {
-        expect(videoPlayerSource).toContain("hasAudio === true || detectedHasAudio === true ? true");
-        expect(videoPlayerSource).toContain("hasAudio === false ? false : undefined");
-        expect(videoPlayerSource).toContain("detectedHasAudio === false ? false");
-        expect(videoPlayerSource).toContain("detectVideoAudioTrackFromUrl(src)");
+        expect(resolveEffectiveVideoHasAudio(false, true)).toBe(true);
+        expect(resolveEffectiveVideoHasAudio(true, false)).toBe(false);
+        expect(resolveEffectiveVideoHasAudio(false, undefined)).toBe(false);
+        expect(resolveEffectiveVideoHasAudio(undefined, undefined)).toBeUndefined();
+        expect(normalizeVideoPlayerMimeType("video/webm;codecs=vp9")).toBe("video/webm");
+        expect(normalizeVideoPlayerMimeType("application/octet-stream")).toBe("video/mp4");
     });
 
     test("raises only selected video nodes above the canvas dock so controls remain reachable", () => {

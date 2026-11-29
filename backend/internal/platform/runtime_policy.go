@@ -17,7 +17,8 @@ import (
 const runtimePolicySettingKey = "runtime_policy"
 
 const (
-	maxRuntimeUploadMB       int64 = 999
+	maxRuntimeUploadMB       int64 = 2048
+	maxRuntimeRelayMB        int64 = 999
 	maxRuntimeStorageGB      int64 = 999
 	maxRuntimeDataMB         int64 = 999_999
 	maxRuntimeCount          int64 = 999_999_999
@@ -38,6 +39,7 @@ type RuntimeResourcePolicy struct {
 	TaskCount               int64 `json:"taskCount"`
 	APICallLogCount         int64 `json:"apiCallLogCount"`
 	RecycleBinRetentionDays int   `json:"recycleBinRetentionDays"`
+	Unlimited               bool  `json:"-"`
 }
 
 type RuntimeTaskPolicy struct {
@@ -68,20 +70,13 @@ type RuntimeRequestPolicy struct {
 	SystemRelayResponseMB      int64 `json:"systemRelayResponseMB"`
 	ChannelCircuitFailureCount int   `json:"channelCircuitFailureCount"`
 	ChannelCircuitOpenSeconds  int   `json:"channelCircuitOpenSeconds"`
+	Unlimited                  bool  `json:"-"`
 }
 
 type RuntimePolicySetting struct {
 	Resource RuntimeResourcePolicy `json:"resource"`
 	Task     RuntimeTaskPolicy     `json:"task"`
 	Request  RuntimeRequestPolicy  `json:"request"`
-}
-
-type PublicRuntimePolicySetting struct {
-	RuntimePolicySetting
-	Configured bool      `json:"configured"`
-	UpdatedBy  string    `json:"updatedBy"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
 type PublicRuntimeLimits struct {
@@ -148,6 +143,7 @@ func selfUseRuntimePolicy() RuntimePolicySetting {
 		TaskDataGB: maxRuntimeStorageGB, AssetCount: maxRuntimeCount, CanvasCount: maxRuntimeCount,
 		TaskCount: maxRuntimeCount, APICallLogCount: maxRuntimeCount,
 		RecycleBinRetentionDays: 0,
+		Unlimited:               true,
 	}
 	value.Task = RuntimeTaskPolicy{
 		WorkerConcurrency: maxRuntimeConcurrency, ChannelConcurrency: maxRuntimeConcurrency, ActiveTaskLimit: maxRuntimeConcurrency,
@@ -160,10 +156,11 @@ func selfUseRuntimePolicy() RuntimePolicySetting {
 		ResourceUploadPerMinute: maxRuntimeRate, ResourceImportPerMinute: maxRuntimeRate,
 		AssetWritePerMinute: maxRuntimeRate, CanvasWritePerMinute: maxRuntimeRate,
 		SystemRelayPerMinute: maxRuntimeRate, CustomRelayPerMinute: maxRuntimeRate,
-		CustomRelayConcurrency: maxRuntimeConcurrency, CustomRelayRequestMB: maxRuntimeUploadMB,
-		CustomRelayResponseMB: maxRuntimeUploadMB, CustomRelayTimeoutMinutes: maxRuntimeTimeoutMinutes,
-		SystemRelayRequestMB: maxRuntimeUploadMB, SystemRelayResponseMB: maxRuntimeUploadMB,
+		CustomRelayConcurrency: maxRuntimeConcurrency, CustomRelayRequestMB: maxRuntimeRelayMB,
+		CustomRelayResponseMB: maxRuntimeRelayMB, CustomRelayTimeoutMinutes: maxRuntimeTimeoutMinutes,
+		SystemRelayRequestMB: maxRuntimeRelayMB, SystemRelayResponseMB: maxRuntimeRelayMB,
 		ChannelCircuitFailureCount: maxRuntimeConcurrency, ChannelCircuitOpenSeconds: 1,
+		Unlimited: true,
 	}
 	return value
 }
@@ -198,74 +195,6 @@ func (s *Service) PublicRuntimeLimits() (*PublicRuntimeLimits, error) {
 		ActiveTaskLimit: policy.Task.ActiveTaskLimit, ResourceUploadMB: policy.Resource.ResourceUploadMB,
 		RecycleBinRetentionDays: policy.Resource.RecycleBinRetentionDays,
 	}, nil
-}
-
-func (s *Service) AdminRuntimePolicySetting(actor *model.User) (*PublicRuntimePolicySetting, error) {
-	if err := s.requireAdmin(actor); err != nil {
-		return nil, err
-	}
-	setting, value, err := s.readRuntimePolicy()
-	if err != nil {
-		return nil, err
-	}
-	return publicRuntimePolicy(setting, value), nil
-}
-
-func (s *Service) AdminSelfUseRuntimePolicy(actor *model.User) (*PublicRuntimePolicySetting, error) {
-	if err := s.requireAdmin(actor); err != nil {
-		return nil, err
-	}
-	return publicRuntimePolicy(nil, selfUseRuntimePolicy()), nil
-}
-
-func (s *Service) UpdateRuntimePolicySetting(actor *model.User, value RuntimePolicySetting) (*PublicRuntimePolicySetting, error) {
-	if err := s.requireAdmin(actor); err != nil {
-		return nil, err
-	}
-	if err := validateRuntimePolicy(value); err != nil {
-		return nil, err
-	}
-	current, before, err := s.readRuntimePolicy()
-	if err != nil {
-		return nil, err
-	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return nil, err
-	}
-	setting := model.SystemSetting{Key: runtimePolicySettingKey, ValueJSON: string(encoded), UpdatedBy: actor.ID}
-	if current != nil {
-		setting.CreatedAt = current.CreatedAt
-	}
-	if err := s.repo.SaveSystemSetting(&setting); err != nil {
-		return nil, err
-	}
-
-	s.concurrencyCache.Clear()
-	if err := s.appendAdminAudit(actor, "runtime_policy.update", "system_setting", runtimePolicySettingKey, "更新资源与请求策略", map[string]any{"before": before, "after": value}); err != nil {
-		return nil, err
-	}
-	return publicRuntimePolicy(&setting, value), nil
-}
-
-func (s *Service) ResetRuntimePolicySetting(actor *model.User) (*PublicRuntimePolicySetting, error) {
-	if err := s.requireAdmin(actor); err != nil {
-		return nil, err
-	}
-	_, before, err := s.readRuntimePolicy()
-	if err != nil {
-		return nil, err
-	}
-	if err := s.repo.DeleteSystemSetting(runtimePolicySettingKey); err != nil {
-		return nil, err
-	}
-
-	s.concurrencyCache.Clear()
-	after := DefaultRuntimePolicy()
-	if err := s.appendAdminAudit(actor, "runtime_policy.reset", "system_setting", runtimePolicySettingKey, "重置资源与请求策略", map[string]any{"before": before, "after": after}); err != nil {
-		return nil, err
-	}
-	return publicRuntimePolicy(nil, after), nil
 }
 
 func (s *Service) readRuntimePolicy() (*model.SystemSetting, RuntimePolicySetting, error) {
@@ -357,8 +286,8 @@ func validateRuntimePolicy(value RuntimePolicySetting) error {
 		"自定义渠道请求体": request.CustomRelayRequestMB, "自定义渠道响应体": request.CustomRelayResponseMB,
 		"系统渠道请求体": request.SystemRelayRequestMB, "系统渠道响应体": request.SystemRelayResponseMB,
 	} {
-		if item < 1 || item > maxRuntimeUploadMB {
-			return kernel.BadAuthRequest(fmt.Sprintf("%s必须是 1-%d MB 的整数", label, maxRuntimeUploadMB))
+		if item < 1 || item > maxRuntimeRelayMB {
+			return kernel.BadAuthRequest(fmt.Sprintf("%s必须是 1-%d MB 的整数", label, maxRuntimeRelayMB))
 		}
 	}
 	if request.CustomRelayTimeoutMinutes < 1 || request.CustomRelayTimeoutMinutes > maxRuntimeTimeoutMinutes {
@@ -374,16 +303,6 @@ func validateRuntimePolicy(value RuntimePolicySetting) error {
 }
 
 func ValidateRuntimePolicy(value RuntimePolicySetting) error { return validateRuntimePolicy(value) }
-
-func publicRuntimePolicy(setting *model.SystemSetting, value RuntimePolicySetting) *PublicRuntimePolicySetting {
-	result := &PublicRuntimePolicySetting{RuntimePolicySetting: value, Configured: setting != nil}
-	if setting != nil {
-		result.UpdatedBy = setting.UpdatedBy
-		result.CreatedAt = setting.CreatedAt
-		result.UpdatedAt = setting.UpdatedAt
-	}
-	return result
-}
 
 func megabytes(value int64) int64 { return kernel.Megabytes(value) }
 func gigabytes(value int64) int64 { return kernel.Gigabytes(value) }

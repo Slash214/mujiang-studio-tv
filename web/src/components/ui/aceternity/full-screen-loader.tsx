@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { cn } from "@/lib/utils";
+import { MUJIANG_TAGLINE } from "@/mujiang/brand";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 
 type FullScreenLoaderProps = {
@@ -11,6 +12,7 @@ type FullScreenLoaderProps = {
 
 export function FullScreenLoader({ label = "正在恢复工作区", detail = "同步账号、模型和项目数据", className }: FullScreenLoaderProps) {
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
+    // MUJIANG: 加载画面展示幕匠品牌名与标语 (#T1)
     return (
         <div
             data-full-screen-loader
@@ -22,7 +24,7 @@ export function FullScreenLoader({ label = "正在恢复工作区", detail = "�
             <div className="mujiang-loading-brand">
                 <span className="mujiang-loading-logo" aria-hidden="true" />
                 <strong>{brandName}</strong>
-                <span className="mujiang-loading-tagline">让故事，从这里开场</span>
+                <span className="mujiang-loading-tagline">{MUJIANG_TAGLINE}</span>
             </div>
         </div>
     );
@@ -39,6 +41,7 @@ export function WorkspaceRouteLoader({ label = "正在打开页面" }: { label?:
     return (
         <section data-workspace-route-loader className={cn("workspace-route-loader", visible && "is-visible")} role="status" aria-live="polite" aria-label={label}>
             <div className="workspace-route-loader-content">
+                {/* MUJIANG: 路由加载使用幕匠标识 (#T1) */}
                 <span className="mujiang-loading-logo is-compact" aria-hidden="true" />
                 <span>{label}</span>
             </div>

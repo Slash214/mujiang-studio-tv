@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { chromium, type Browser } from "playwright";
-import postcss from "postcss";
-import tailwind from "@tailwindcss/postcss";
+import { compileAppStyles } from "./helpers/app-styles";
 
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
@@ -17,11 +16,7 @@ beforeAll(async () => {
     } }] });
     if (!build.success) throw new Error(build.logs.join("\n"));
     const js = await build.outputs.find((output) => output.path.endsWith(".js"))!.text();
-    const cssPath = import.meta.dir + "/../src/styles/globals.css";
-    const css = (await postcss([tailwind({ base: import.meta.dir + "/.." })]).process(readFileSync(cssPath, "utf8"), { from: cssPath })).css
-        + readFileSync(import.meta.dir + "/../src/styles/beeftv-local-overrides.css", "utf8")
-        + readFileSync(import.meta.dir + "/../src/styles/workspace-product.css", "utf8")
-        + await build.outputs.find((output) => output.path.endsWith(".css"))!.text();
+    const css = await compileAppStyles([await build.outputs.find((output) => output.path.endsWith(".css"))!.text()]);
     const providers = [
         { id: "newapi", name: "OpenAI Videos / Sora", create: "POST /v1/videos", poll: "GET /v1/videos/{task_id}", contentType: "multipart/form-data" },
         { id: "video-generations-json", name: "视频生成 JSON · ratio / duration", create: "POST /v1/video/generations", poll: "GET /v1/video/generations/{task_id}", contentType: "application/json" },
@@ -31,6 +26,8 @@ beforeAll(async () => {
         if (url.pathname === "/harness.js") return new Response(js, { headers: { "Content-Type": "application/javascript" } });
         if (url.pathname === "/harness.css") return new Response(css, { headers: { "Content-Type": "text/css" } });
         if (url.pathname === "/api/plugins/catalog") return Response.json({ code: 0, data: { providers }, msg: "ok" });
+        // 地址展示是只读查询，不算提交生成。
+        if (url.pathname === "/api/ai/request-urls") return Response.json({ code: 0, data: { catalog: "", text: {} }, msg: "ok" });
         if (url.pathname.startsWith("/api/")) { generationRequests++; return Response.json({ code: 0, data: {}, msg: "ok" }); }
         const dark = url.searchParams.get("theme") === "dark";
         return new Response(`<html class="${dark ? "dark" : ""}"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/harness.css"><body class="app-product-overlays"><div id="root" class="app-product-workspace"></div><script type="module" src="/harness.js"></script></body></html>`, { headers: { "Content-Type": "text/html" } });
@@ -47,6 +44,10 @@ test("an unconfigured model displays, tests and saves its explicitly selected ch
         await page.getByRole("button", { name: "高级模型设置与测试", exact: true }).click();
         await page.getByText("POST /v1/video/generations", { exact: true }).waitFor();
         await page.getByRole("button", { name: "配置使用", exact: true }).click();
+        // 已经有接口格式时只显示一行摘要，点「更改」才展开选择列表。
+        await page.getByText("视频生成 JSON · ratio / duration", { exact: true }).waitFor();
+        expect(await page.locator(".choice-browser").count()).toBe(0);
+        await page.getByRole("button", { name: /^更\s*改$/ }).click();
         expect(await page.locator('input[type="radio"][value="video-generations-json"]').isChecked()).toBe(true);
         expect(await page.getByRole("button", { name: "生成测试", exact: true }).isEnabled()).toBe(true);
         expect(await page.getByTestId("saved-profile").textContent()).toBe("unsaved");
@@ -69,7 +70,7 @@ for (const [width, dark] of [[1280, false], [390, true]] as const) {
             await page.locator('.ant-select-item-option[title="视频"]').click();
             await page.getByRole("button", { name: /^添\s*加$/ }).click();
             await page.getByRole("button", { name: "保存并使用", exact: true }).click();
-            await page.getByText("seedance-2.5 还需要选择请求协议，请打开高级模型设置", { exact: true }).waitFor();
+            await page.getByText("seedance-2.5 还需要选择接口格式，请打开高级模型设置", { exact: true }).waitFor();
             expect(await page.getByTestId("saved-profile").textContent()).toBe("unsaved");
             // 保存时缺协议，会直接打开这个模型的协议设置，不需要再点「配置使用」。
             await page.locator(".choice-browser").waitFor();

@@ -9,13 +9,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"infinite-canvas/backend/internal/beefapi"
+	"infinite-canvas/backend/internal/beeftv"
 	"infinite-canvas/backend/internal/generation"
 	"infinite-canvas/backend/internal/kernel"
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/modelcatalog"
 	"infinite-canvas/backend/internal/protocol"
-	"infinite-canvas/backend/internal/provider/workflow"
 	"infinite-canvas/backend/internal/repository"
 )
 
@@ -203,7 +202,7 @@ func RecoverFailedVideo(
 	if err != nil {
 		return err
 	}
-	if task.Status != model.TaskStatusFailed || !VideoRecoveryNeedsPolling(*task) {
+	if task.Status != model.TaskStatusFailed || (!ManualRecovery(ctx) && task.Stage == model.TaskStageRecoveryStopped) || !VideoRecoveryNeedsPolling(*task) {
 		return nil
 	}
 	hydrateReqID(task)
@@ -283,7 +282,7 @@ func RecoverFailedImageForUser(
 	if !needsPoll(*task) && !needsRecheck(*task) {
 		return task, nil
 	}
-	_ = recoverImg(ctx, *task)
+	recoverErr := recoverImg(ctx, *task)
 	updated, err := repo.TaskForUser(userID, taskID)
 	if err != nil {
 		return nil, err
@@ -291,6 +290,9 @@ func RecoverFailedImageForUser(
 	if updated.Status == model.TaskStatusSucceeded {
 		_ = deliver(*updated)
 		return repo.TaskForUser(userID, taskID)
+	}
+	if recoverErr != nil && !errors.Is(recoverErr, repository.ErrTaskProviderRecoveryConflict) {
+		updated.RecoveryLastError = RecoveryAttemptError(recoverErr)
 	}
 	return updated, nil
 }
@@ -313,49 +315,66 @@ func RecoverFailedVideoOrUpscaleForUser(
 	if !VideoRecoveryNeedsPolling(*task) {
 		return task, nil
 	}
-	_ = recoverVid(ctx, *task)
-	return repo.TaskForUser(userID, taskID)
+	recoverErr := recoverVid(ctx, *task)
+	updated, err := repo.TaskForUser(userID, taskID)
+	if err != nil {
+		return nil, err
+	}
+	if updated.Status != model.TaskStatusSucceeded && recoverErr != nil && !errors.Is(recoverErr, repository.ErrTaskProviderRecoveryConflict) {
+		updated.RecoveryLastError = RecoveryAttemptError(recoverErr)
+	}
+	return updated, nil
 }
 
-func AdminQueryFailedVideoTask(
-	ctx context.Context,
-	repo *repository.Repository,
-	requireAdmin func(*model.User) error,
-	queryTask func(context.Context, *model.Task, string) (*ProviderTaskQueryResult, error),
-	appendAudit func(actor *model.User, action, targetType, targetID, summary string, detail any) error,
-	actor *model.User,
-	logID string,
-) (*ProviderTaskQueryResult, error) {
-	if err := requireAdmin(actor); err != nil {
-		return nil, err
-	}
-	logRow, err := repo.APICallLog(strings.TrimSpace(logID))
+type ManagedToolRecoveryDeps struct {
+	Repo          *repository.Repository
+	Deliver       func(model.Task) error
+	ReloadTask    func(string, string) (*model.Task, error)
+	ProjectTask   func(model.Task) *model.Task
+	HydrateReqID  func(*model.Task)
+	HasManagedRef func(context.Context, model.Task) (bool, error)
+	RecordMissing func(*model.Task, string)
+	QueryFailed   func(context.Context, string, string) (*ProviderTaskQueryResult, error)
+}
+
+func RecoverManagedToolTaskForUser(ctx context.Context, deps ManagedToolRecoveryDeps, user, id, label string, match func(model.Task) bool) (*model.Task, error) {
+	task, err := deps.Repo.TaskForUser(user, id)
 	if err != nil {
 		return nil, err
 	}
-	if logRow.Capability != "video" || strings.TrimSpace(logRow.TaskID) == "" {
-		return nil, kernel.BadAuthRequest("该请求没有可查询的视频任务")
+	if !match(*task) {
+		return nil, kernel.BadAuthRequest("此任务不是" + label + "任务")
 	}
-	task, err := repo.Task(logRow.TaskID)
+	if task.Status == model.TaskStatusCancelled {
+		return nil, kernel.BadAuthRequest("原" + label + "任务已取消，请在任务详情核对结果与扣费状态")
+	}
+	if task.Status == model.TaskStatusSucceeded {
+		if err := deps.Deliver(*task); err != nil {
+			return nil, err
+		}
+		return deps.ReloadTask(user, id)
+	}
+	if task.Status != model.TaskStatusFailed {
+		return deps.ProjectTask(*task), nil
+	}
+	deps.HydrateReqID(task)
+	managed, queryErr := deps.HasManagedRef(ctx, *task)
+	if queryErr != nil {
+		return nil, queryErr
+	}
+	if task.ProviderRequestID == "" && !managed {
+		deps.RecordMissing(task, user)
+		return nil, kernel.BadAuthRequest("原" + label + "任务没有可恢复的上游回执，请根据任务结论重新生成")
+	}
+	_ = deps.Repo.ResetTaskRecoveryBackoff(user, id)
+	result, err := deps.QueryFailed(ctx, user, id)
 	if err != nil {
 		return nil, err
 	}
-	if task.UserID != logRow.UserID {
-		return nil, kernel.BadAuthRequest("请求与任务归属不一致")
+	if !result.Recovered {
+		return nil, kernel.BadAuthRequest("原" + label + "任务仍在处理中，请稍后取回原结果")
 	}
-	if task.ProviderRequestID == "" {
-		task.ProviderRequestID = strings.TrimSpace(logRow.ProviderRequestID)
-	}
-	result, err := queryTask(ctx, task, "")
-	if err != nil {
-		return nil, err
-	}
-	if err := appendAudit(actor, "api_log.query_provider_task", "task", task.ID, "人工查询失败视频任务", map[string]any{
-		"apiCallLogId": logRow.ID, "providerRequestId": task.ProviderRequestID, "providerStatus": result.ProviderStatus, "recovered": result.Recovered,
-	}); err != nil {
-		return nil, err
-	}
-	return result, nil
+	return result.Task, nil
 }
 
 type VideoTaskRecoveryDeps struct {
@@ -369,7 +388,6 @@ type VideoTaskRecoveryDeps struct {
 	DeclarativeAdapter    func(context.Context, string) (protocol.Adapter, bool)
 	BindAnalytics         func(context.Context, model.Task) context.Context
 	ManagedQuery          func(ctx context.Context, task *model.Task) (unified bool, kind string, execute func(queryCtx context.Context) (result map[string]interface{}, providerStatus string, earlyResult *ProviderTaskQueryResult, err error), err error)
-	QueryWorkflowVideo    func(ctx context.Context, config generation.Config, providerRequestID string) (map[string]interface{}, string, error)
 	RecordMissing         func(*model.Task, string)
 	RecordUnrecoverable   func(*model.Task, string)
 	ClassifyOutcome       func(model.Task, string, error) string
@@ -399,7 +417,8 @@ func QueryFailedVideoTaskWithDeps(ctx context.Context, deps VideoTaskRecoveryDep
 		return nil, kernel.BadAuthRequest("原任务不是视频或超分任务")
 	}
 	upscale := task.IsUpscale() || (unified && managedKind == "upscale")
-	if !strings.HasPrefix(task.Type, "canvas_video") && !strings.HasPrefix(task.Type, "video_") && !upscale && !(unified && task.Type == "canvas_audio" && managedKind == "audio") {
+	subtitleErase := task.IsSubtitleErase()
+	if !strings.HasPrefix(task.Type, "canvas_video") && !strings.HasPrefix(task.Type, "video_") && !upscale && !subtitleErase && !(unified && task.Type == "canvas_audio" && managedKind == "audio") {
 		return nil, kernel.BadAuthRequest("该任务不是视频生成任务")
 	}
 
@@ -411,7 +430,7 @@ func QueryFailedVideoTaskWithDeps(ctx context.Context, deps VideoTaskRecoveryDep
 	}
 	var input generation.Input
 	var adapter protocol.Adapter
-	var declarative, beefVideo, workflowVideo, legacyVideo bool
+	var declarative, beefVideo, legacyVideo bool
 	var err error
 	if !unified {
 		decryptedInput, err := deps.DecryptTaskInput(task.InputJSON)
@@ -428,11 +447,10 @@ func QueryFailedVideoTaskWithDeps(ctx context.Context, deps VideoTaskRecoveryDep
 		}
 		ctx = deps.EnsureOfficialAdapter(ctx, config.InterfaceType)
 		adapter, declarative = deps.DeclarativeAdapter(ctx, config.InterfaceType)
-		beefVideo = generation.IsBeefAPIVideoConfig(ctx, config)
-		workflowVideo = workflow.IsProviderInterface(config.InterfaceType)
+		beefVideo = generation.IsBeefTVVideoConfig(ctx, config)
 		_, officialVideo := generation.OfficialDeclarativeVideoInterface(config.InterfaceType)
 		legacyVideo = !officialVideo && (strings.TrimSpace(config.InterfaceType) == "" || generation.IsArkPlanVideoConfig(config))
-		if !declarative && !beefVideo && !workflowVideo && !legacyVideo && !upscale {
+		if !declarative && !beefVideo && !legacyVideo && !upscale && !subtitleErase {
 			deps.RecordUnrecoverable(task, claimUserID)
 			return nil, kernel.BadAuthRequest("该任务的请求协议不支持安全查询上游状态")
 		}
@@ -463,13 +481,15 @@ func QueryFailedVideoTaskWithDeps(ctx context.Context, deps VideoTaskRecoveryDep
 	queryCtx := deps.BindAnalytics(recoveryCtx, *task)
 	var result map[string]interface{}
 	var providerStatus string
-	var settlement generation.BeefAPIVideoSettlement
+	var settlement generation.BeefTVVideoSettlement
 	if unified {
 		var early *ProviderTaskQueryResult
 		result, providerStatus, early, err = execManaged(queryCtx)
 		if early != nil {
 			return early, err
 		}
+	} else if subtitleErase {
+		result, providerStatus, err = generation.RecoverSubtitleEraseResult(queryCtx, input, providerRequestID)
 	} else if upscale {
 		result, providerStatus, err = generation.RecoverUpscaleResult(queryCtx, input, providerRequestID)
 	} else if beefVideo {
@@ -489,8 +509,6 @@ func QueryFailedVideoTaskWithDeps(ctx context.Context, deps VideoTaskRecoveryDep
 		if settlement.UsageState != nil || settlement.ReconcileDeadline != nil {
 			_ = deps.Repo.UpdateTaskBeefVideoSettlement(task.ID, task.BeefUsageState, task.BeefReconcileDeadline)
 		}
-	} else if workflowVideo {
-		result, providerStatus, err = deps.QueryWorkflowVideo(queryCtx, input.Config, providerRequestID)
 	} else if !declarative && legacyVideo {
 		result, providerStatus, err = generation.QueryHandwrittenVideoTask(queryCtx, input, providerRequestID)
 	} else {
@@ -564,7 +582,6 @@ func SelectCatalogTask(
 	userID string,
 	req SelectRequest,
 	upscaleConfig func(string) (generation.Config, error),
-	requireWorkflowPlugin func(userID, interfaceType string) error,
 	frontendEnabled func() (bool, error),
 	lookup modelcatalog.TaskSelectLookup,
 ) (SelectResult, error) {
@@ -589,16 +606,21 @@ func SelectCatalogTask(
 		if err != nil {
 			return SelectResult{}, err
 		}
-		if kernel.StringValue(config["credentialRef"]) != beefapi.CredentialRef || kernel.StringValue(config["apiKey"]) != managed.APIKey || kernel.StringValue(config["baseUrl"]) != managed.BaseURL {
+		if kernel.StringValue(config["credentialRef"]) != beeftv.CredentialRef || kernel.StringValue(config["apiKey"]) != managed.APIKey || kernel.StringValue(config["baseUrl"]) != managed.BaseURL {
 			return SelectResult{}, kernel.BadAuthRequest("AI 超分需要使用已连接的官方算力账号")
 		}
 	}
-	if modelcatalog.TaskInputUsesWorkflowProvider(input) {
-		config, _ := input["config"].(map[string]any)
-		if err := requireWorkflowPlugin(userID, strings.TrimSpace(fmt.Sprint(config["interfaceType"]))); err != nil {
+	if input["subtitleErase"] != nil {
+		if req.Model != name || req.Type != "canvas_video" || kernel.StringValue(input["mode"]) != "video" {
+			return SelectResult{}, kernel.BadAuthRequest("视频去字幕模型与任务类型不一致")
+		}
+		managed, err := upscaleConfig(name)
+		if err != nil {
 			return SelectResult{}, err
 		}
-		return SelectResult{Input: input, Workflow: true}, nil
+		if kernel.StringValue(config["credentialRef"]) != beeftv.CredentialRef || kernel.StringValue(config["apiKey"]) != managed.APIKey || kernel.StringValue(config["baseUrl"]) != managed.BaseURL {
+			return SelectResult{}, kernel.BadAuthRequest("视频去字幕需要使用已连接的官方算力账号")
+		}
 	}
 	enabled, err := frontendEnabled()
 	if err != nil {
@@ -632,12 +654,11 @@ func SelectCatalogTask(
 func ValidateCatalogCapability(
 	input map[string]any,
 	validateCapability func(map[string]any) error,
-	validatePortraitQuote func(map[string]any) error,
 ) error {
 	config, _ := input["config"].(map[string]any)
 	if input["upscale"] != nil || generation.UpscaleMediaType(kernel.StringValue(config["model"])) != "" {
-		if kernel.StringValue(config["credentialRef"]) == beefapi.CredentialRef {
-			config["mediaProtocolVersion"] = beefapi.MediaProtocolVersion
+		if kernel.StringValue(config["credentialRef"]) == beeftv.CredentialRef {
+			config["mediaProtocolVersion"] = beeftv.MediaProtocolVersion
 		}
 		raw, err := json.Marshal(input)
 		if err != nil {
@@ -649,16 +670,26 @@ func ValidateCatalogCapability(
 		}
 		return generation.ValidateUpscaleInput(prepared)
 	}
-	if err := validateCapability(input); err != nil {
-		return err
+	if input["subtitleErase"] != nil {
+		if kernel.StringValue(config["credentialRef"]) == beeftv.CredentialRef {
+			config["mediaProtocolVersion"] = beeftv.MediaProtocolVersion
+		}
+		raw, err := json.Marshal(input)
+		if err != nil {
+			return err
+		}
+		var prepared generation.Input
+		if err := json.Unmarshal(raw, &prepared); err != nil {
+			return err
+		}
+		return generation.ValidateSubtitleEraseInput(prepared)
 	}
-	return validatePortraitQuote(input)
+	return validateCapability(input)
 }
 
 func ValidateTaskMediaTransport(
 	userID string,
 	input map[string]any,
-	isWorkflow func(string) bool,
 	resolveConfig func(generation.Config) (generation.Config, error),
 	bindRuntime func(context.Context, generation.CallMeta) context.Context,
 	registry *protocol.Registry,
@@ -672,9 +703,6 @@ func ValidateTaskMediaTransport(
 		return kernel.BadAuthRequest("任务参数格式无效，请检查模型设置后重新提交")
 	}
 	if len(prepared.ReferenceImages)+len(prepared.ReferenceVideos)+len(prepared.ReferenceAudios) == 0 && prepared.Mask == nil {
-		return nil
-	}
-	if isWorkflow != nil && isWorkflow(prepared.Config.InterfaceType) {
 		return nil
 	}
 	if prepared.Config.ChannelID != "" || modelcatalog.SystemChannelIDFromBaseURL(prepared.Config.BaseURL) != "" {

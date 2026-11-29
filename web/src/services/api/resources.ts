@@ -1,4 +1,5 @@
 import { waitForRetryDelay } from "@/lib/retry-delay";
+import { isTrustedLocalOriginUrl } from "@/lib/desktop-shell";
 import { isLocalRuntimeMode } from "@/lib/runtime-mode";
 import { createClientId } from "@/lib/client-id";
 import { http, apiBaseURL, ApiError, type HttpRequestConfig } from "@/services/api/request";
@@ -32,6 +33,75 @@ export type AccountFileStorageUsage = {
     usedBytes: number;
     totalBytes: number;
 };
+
+export type ExtractedVideoFrameItem = {
+    timeMs: number;
+    resource: RemoteResource;
+};
+
+export type ExtractedVideoFrameFailure = {
+    timeMs: number;
+    reason: string;
+};
+
+export type ExtractResourceVideoFramesRequest = {
+    preset?: "first" | "last";
+    timesMs?: number[];
+};
+
+export type ExtractResourceVideoFramesResponse = {
+    frames: ExtractedVideoFrameItem[];
+    failures?: ExtractedVideoFrameFailure[];
+    durationMs?: number;
+};
+
+export type SeparateResourceVideoAudioResponse = {
+    audio: RemoteResource;
+    mutedVideo: RemoteResource;
+    durationMs?: number;
+};
+
+const VIDEO_DERIVE_REQUEST_TIMEOUT_MS = 120_000;
+
+export async function extractResourceVideoFrames(
+    id: string,
+    payload: ExtractResourceVideoFramesRequest,
+    options?: { idempotencyKey?: string; signal?: AbortSignal },
+) {
+    const base = uploadConfig(options?.idempotencyKey);
+    const data = await http.post<ExtractResourceVideoFramesResponse>(
+        `/resources/${encodeURIComponent(id)}/frames`,
+        payload,
+        {
+            ...base,
+            signal: options?.signal,
+            timeout: VIDEO_DERIVE_REQUEST_TIMEOUT_MS,
+        },
+    );
+    for (const item of data.frames || []) {
+        if (item?.resource?.id) rememberResource(item.resource);
+    }
+    return data;
+}
+
+export async function separateResourceVideoAudio(
+    id: string,
+    options?: { idempotencyKey?: string; signal?: AbortSignal },
+) {
+    const base = uploadConfig(options?.idempotencyKey);
+    const data = await http.post<SeparateResourceVideoAudioResponse>(
+        `/resources/${encodeURIComponent(id)}/separate-audio`,
+        {},
+        {
+            ...base,
+            signal: options?.signal,
+            timeout: VIDEO_DERIVE_REQUEST_TIMEOUT_MS,
+        },
+    );
+    if (data.audio?.id) rememberResource(data.audio);
+    if (data.mutedVideo?.id) rememberResource(data.mutedVideo);
+    return data;
+}
 
 export async function prepareResourcePlayback(id: string, config?: HttpRequestConfig) {
     const data = await http.post<{ resource: RemoteResource }>(`/resources/${encodeURIComponent(id)}/playback`, {}, config);
@@ -85,9 +155,53 @@ export function resourceStorageKey(id: string) {
     return `resource:${id}`;
 }
 
-export async function getAccountFileStorageUsage() {
-    const data = await http.get<{ usage: AccountFileStorageUsage }>("/resources/storage-usage");
-    return data.usage;
+export const DEFAULT_CANVAS_DOCUMENT_LIMIT_MB = 64;
+export const MAX_CANVAS_DOCUMENT_LIMIT_MB = 512;
+const CANVAS_DOCUMENT_LIMIT_STORAGE_KEY = "beeftv-canvas-document-limit-mb";
+
+export function readLocalCanvasDocumentLimitMB(): number {
+    try {
+        const raw = typeof localStorage !== "undefined" ? localStorage.getItem(CANVAS_DOCUMENT_LIMIT_STORAGE_KEY) : null;
+        if (raw !== null && raw.trim() !== "") {
+            const parsed = Number(raw);
+            if (Number.isInteger(parsed) && parsed >= 0 && parsed <= MAX_CANVAS_DOCUMENT_LIMIT_MB) return parsed;
+        }
+    } catch {
+        // Ignore storage read failures.
+    }
+    return DEFAULT_CANVAS_DOCUMENT_LIMIT_MB;
+}
+
+export async function getCanvasDocumentLimitMB(): Promise<number> {
+    try {
+        const data = await http.get<{ usage?: AccountFileStorageUsage; canvasDocumentMB?: number }>("/resources/storage-usage");
+        if (typeof data?.canvasDocumentMB === "number" && Number.isInteger(data.canvasDocumentMB) && data.canvasDocumentMB >= 0) {
+            try {
+                localStorage.setItem(CANVAS_DOCUMENT_LIMIT_STORAGE_KEY, String(data.canvasDocumentMB));
+            } catch {
+                // Ignore storage write failures.
+            }
+            return data.canvasDocumentMB;
+        }
+    } catch {
+        // Offline or fixture harness without /api/resources/storage-usage: fall back to last confirmed local value.
+    }
+    return readLocalCanvasDocumentLimitMB();
+}
+
+export async function updateCanvasDocumentLimitMB(canvasDocumentMB: number): Promise<number> {
+    const normalized = Math.trunc(canvasDocumentMB);
+    if (!Number.isFinite(normalized) || normalized < 0 || normalized > MAX_CANVAS_DOCUMENT_LIMIT_MB) {
+        throw new Error(`单画布容量上限请填写 0（不限制）或 1–${MAX_CANVAS_DOCUMENT_LIMIT_MB} 之间的整数（MB）`);
+    }
+    const data = await http.patch<{ canvasDocumentMB?: number }>("/resources/storage-usage", { canvasDocumentMB: normalized });
+    const persisted = typeof data?.canvasDocumentMB === "number" ? data.canvasDocumentMB : normalized;
+    try {
+        localStorage.setItem(CANVAS_DOCUMENT_LIMIT_STORAGE_KEY, String(persisted));
+    } catch {
+        // Ignore storage write failures.
+    }
+    return persisted;
 }
 
 export async function syncResourceToArkPrivateAsset(id: string) {
@@ -115,6 +229,21 @@ export function ownedResourceIdFromMediaRef(storageKey?: string, url?: string) {
     return resourceIdFromTrustedLocalFileUrl(url);
 }
 
+export function ownedResourceStorageKey(storageKey?: string, url?: string) {
+    const explicit = storageKey?.trim() || "";
+    if (explicit) return explicit;
+    const fromUrl = ownedResourceIdFromMediaRef(undefined, url);
+    return fromUrl ? `resource:${fromUrl}` : "";
+}
+
+export function isProtectedResourceFileUrl(url?: string) {
+    return Boolean(url?.trim() && ownedResourceIdFromMediaRef(undefined, url));
+}
+
+export function renderableMediaUrl(url?: string) {
+    return url && !isProtectedResourceFileUrl(url) ? url : "";
+}
+
 function resourceIdFromResourceFilePath(path: string) {
     const match = path.match(RESOURCE_FILE_PATH);
     if (!match) return "";
@@ -126,14 +255,10 @@ function resourceIdFromResourceFilePath(path: string) {
 }
 
 function resourceIdFromTrustedLocalFileUrl(url: string) {
+    if (!isTrustedLocalOriginUrl(url)) return "";
     try {
         const parsed = new URL(url, "http://127.0.0.1");
-        if (parsed.protocol === "wails:") return resourceIdFromResourceFilePath(parsed.pathname);
-        if ((parsed.protocol === "http:" || parsed.protocol === "https:") && (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost")) {
-            return resourceIdFromResourceFilePath(parsed.pathname);
-        }
-        if (url.startsWith("/")) return resourceIdFromResourceFilePath(parsed.pathname);
-        return "";
+        return resourceIdFromResourceFilePath(parsed.pathname);
     } catch {
         return "";
     }
@@ -178,9 +303,13 @@ export async function uploadResourceFile(
         progress.done("文件已确认并保存");
         return data.resource;
     } catch (error) {
-        
-        progress.fail("文件保存未完成，请查看上传提示后重试");
-        throw normalizeUploadError(error);
+        if (error instanceof DOMException && error.name === "AbortError") {
+            progress.dismiss();
+            throw error;
+        }
+        const normalized = normalizeUploadError(error);
+        progress.fail(normalized.message || "文件保存未完成，请稍后重试");
+        throw normalized;
     }
 }
 
@@ -352,7 +481,9 @@ export function resolveResourceUrl(storageKey?: string, fallback = "") {
     const id = resourceIdFromStorageKey(storageKey);
     // 资源引用本身已经包含稳定 ID；恢复/展示阶段不需要再查一遍元数据。
     // 需要 publicUrl、mime 或尺寸时必须显式调用 getResource，避免隐式 N+1。
-    return id ? resourceFileUrl(id) : fallback;
+    if (id) return resourceFileUrl(id);
+    const legacyId = ownedResourceIdFromMediaRef(undefined, fallback);
+    return legacyId ? `${resourceFileUrl(legacyId)}${fallback.match(/[?#].*$/u)?.[0] || ""}` : fallback;
 }
 
 // playbackVariantUrl 返回浏览器兼容播放副本 URL（H.265→H.264 转码结果）。
@@ -422,6 +553,7 @@ function extensionFromMime(mimeType: string, kind: string) {
     if (mimeType.includes("jpeg")) return "jpg";
     if (mimeType.includes("webp")) return "webp";
     if (mimeType.includes("gif")) return "gif";
+    if (mimeType.startsWith("audio/") && (mimeType.includes("mp4") || mimeType.includes("m4a"))) return "m4a";
     if (mimeType.includes("mp4")) return "mp4";
     if (mimeType.includes("webm")) return "webm";
     if (mimeType.includes("mpeg")) return "mp3";

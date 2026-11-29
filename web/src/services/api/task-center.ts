@@ -1,19 +1,24 @@
 import { generationErrorMessage } from "@/lib/generation-error";
 import { GENERATION_RESULT_FETCH_STAGE } from "@/lib/generation-delivery-progress";
+import { triggerSoundForCompletedTask } from "@/lib/task-completion-sound";
+import { normalizeTaskOutcome, taskOutcomeCopy, type TaskOutcome } from "@/lib/task-outcome";
 import { ApiError, http, apiBaseURL, type BackendEnvelope, type HttpRequestConfig } from "@/services/api/request";
 import { consumeTaskTextStream, createTaskTextStreamParser, type TaskTextStreamEvent } from "@/services/api/task-text-stream";
 import { getDiagnosticTraceId, recordDiagnosticEvent } from "@/services/diagnostics/client-diagnostics";
+import { isDesktopStreamingAvailable } from "@/services/workspace-startup-state";
 import { publishGenerationDeliveryProgress } from "@/stores/use-generation-delivery-progress";
+import { clearGenerationTaskTelemetry, publishGenerationTaskTelemetry } from "@/stores/use-generation-task-telemetry";
 import { beginTaskReferenceObservation, publishTaskReferenceProgress } from "@/services/task-reference-progress";
 
 export type { BackendEnvelope } from "@/services/api/request";
 
-export type TaskStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+export type TaskStatus = "queued" | "running" | "text_replay" | "succeeded" | "failed" | "cancelled";
 export type ProviderCancelStatus = "requested" | "confirmed" | "uncertain";
 export type GenerationTaskResultState = "NOT_AVAILABLE" | "PENDING_MATERIALIZATION" | "MATERIALIZING" | "READY" | "FAILED_RETRYABLE" | "FAILED_PERMANENT";
 export type GenerationTaskOutput = {
     outputIndex: number;
     mediaType: "image" | "video" | "audio";
+    resourceId?: string;
     providerArtifactRef?: string;
     materializedAssetId?: string;
     materializationErrorCode?: string;
@@ -53,6 +58,7 @@ export type GenerationTask = {
     providerCancelRequestedAt?: string;
     providerCancelledAt?: string;
     errorCode?: string;
+    recoveryLastError?: string;
     officialStatus?: "pending" | "processing" | "completed" | "failed" | "cancelled";
     receiptRecorded?: boolean;
     previewUrl?: string;
@@ -137,6 +143,7 @@ export type CreateTaskInput = {
 export function createGenerationTask(input: CreateTaskInput, config?: HttpRequestConfig) {
     return http.post<GenerationTask>("/tasks", input, config).then((task) => {
         recordDiagnosticEvent({ level: "info", category: "task", code: "task_created", message: "任务已创建", taskId: task.id, projectId: task.projectId, canvasId: task.projectId, nodeId: task.clientContext?.nodeId, clientOperationId: task.clientOperationId, traceId: task.traceId || getDiagnosticTraceId(task.id) });
+        publishGenerationTaskTelemetry(task);
         notifyCanvasTaskCreated(task);
         return task;
     });
@@ -146,6 +153,7 @@ export type GenerationTaskPageRequest = {
     limit: number;
     projectId?: string;
     activeOnly: boolean;
+    allActive?: boolean;
     cursor?: string;
 };
 
@@ -170,20 +178,29 @@ type GenerationTaskListDependencies = {
 const defaultGenerationTaskListDependencies: GenerationTaskListDependencies = {
     listBackendPage: async (page, signal) => ({
         tasks: await http.get<GenerationTask[]>("/tasks", {
-                params: { pageSize: Math.min(page.limit, 100), projectId: page.projectId, activeOnly: page.activeOnly || undefined },
+                params: { pageSize: Math.min(page.limit, 100), projectId: page.projectId, activeOnly: page.activeOnly || undefined, allActive: page.allActive || undefined },
                 signal,
             }),
     }),
 };
 
-export async function listGenerationTasks(limit = 30, options?: { projectId?: string; activeOnly?: boolean }, dependencies: GenerationTaskListDependencies = defaultGenerationTaskListDependencies, signal?: AbortSignal) {
+export function isActiveGenerationTask(task: Pick<GenerationTask, "status" | "outcome">) {
+    const outcome = normalizeTaskOutcome(task.outcome);
+    if (outcome) {
+        return outcome.phase === "running" || outcome.phase === "fetching" || outcome.phase === "retrievable";
+    }
+    return task.status === "queued" || task.status === "running";
+}
+
+export async function listGenerationTasks(limit = 30, options?: { projectId?: string; activeOnly?: boolean; allActive?: boolean; orderBy?: "createdAt" }, dependencies: GenerationTaskListDependencies = defaultGenerationTaskListDependencies, signal?: AbortSignal) {
     const observationRequest = beginTaskReferenceObservation();
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    const boundedLimit = Number.isFinite(limit) ? Math.max(1, Math.min(10_000, Math.trunc(limit))) : 30;
+    const boundedLimit = options?.allActive && options.activeOnly && options.projectId ? Infinity : Number.isFinite(limit) ? Math.max(1, Math.min(10_000, Math.trunc(limit))) : 30;
     const baseRequest = {
         limit: Math.min(100, boundedLimit),
         ...(options?.projectId ? { projectId: options.projectId } : {}),
         activeOnly: options?.activeOnly === true,
+        ...(boundedLimit === Infinity ? { allActive: true } : {}),
     } satisfies GenerationTaskPageRequest;
     const backendPageReader =
         dependencies.listBackendPage ??
@@ -200,11 +217,19 @@ export async function listGenerationTasks(limit = 30, options?: { projectId?: st
         }));
     const backendTasks = await collectGenerationTaskPages(backendPageReader, baseRequest, boundedLimit, signal);
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    backendTasks.forEach(task => publishTaskReferenceProgress(task, observationRequest));
+    backendTasks.forEach(task => {
+        publishTaskReferenceProgress(task, observationRequest);
+        publishGenerationTaskTelemetry(task);
+    });
     return backendTasks
         .filter((task) => !options?.projectId || task.projectId === options.projectId)
-        .filter((task) => !options?.activeOnly || task.status === "queued" || task.status === "running")
-        .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || right.id.localeCompare(left.id))
+        .filter((task) => !options?.activeOnly || isActiveGenerationTask(task))
+        .sort((left, right) => {
+            const order = options?.orderBy === "createdAt"
+                ? Date.parse(right.createdAt) - Date.parse(left.createdAt)
+                : right.updatedAt.localeCompare(left.updatedAt);
+            return order || right.id.localeCompare(left.id);
+        })
         .slice(0, boundedLimit);
 }
 
@@ -229,13 +254,21 @@ export function queryGenerationTask(id: string, options?: { signal?: AbortSignal
     return http.get<GenerationTask>(`/tasks/${encodeURIComponent(id)}`, { signal: options?.signal }).then(task => {
         if (options?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
         publishTaskReferenceProgress(task, observationRequest);
+        publishGenerationTaskTelemetry(task);
         return task;
     });
 }
 
+function isTerminalTaskStatus(status?: TaskStatus) {
+    return status === "succeeded" || status === "failed" || status === "cancelled";
+}
+
 type GenerationTaskSubscriptionDependencies = {
-    queryTask(id: string): Promise<GenerationTask>;
-    waitTask(id: string, options?: { initialTask?: GenerationTask; onTaskUpdate?: (task: GenerationTask) => void }): Promise<GenerationTask>;
+    queryTask(id: string, options?: { signal?: AbortSignal }): Promise<GenerationTask>;
+    waitTask(
+        id: string,
+        options?: { initialTask?: GenerationTask; onTaskUpdate?: (task: GenerationTask) => void; signal?: AbortSignal },
+    ): Promise<GenerationTask>;
     notifyTaskChanged?: (task: GenerationTask) => void;
 };
 
@@ -244,6 +277,7 @@ export function createGenerationTaskSubscriptionService(dependencies: Generation
         listeners: Set<(task: GenerationTask) => void>;
         latest?: GenerationTask;
         observation?: Promise<void>;
+        controller?: AbortController;
     };
     const entries = new Map<string, Entry>();
     const publish = (entry: Entry, task: GenerationTask) => {
@@ -261,23 +295,38 @@ export function createGenerationTaskSubscriptionService(dependencies: Generation
         }
     };
     const observe = (id: string, entry: Entry) => {
-        if (entry.observation) return entry.observation;
-        const observation = (async () => {
-            const initial = await dependencies.queryTask(id);
+        if (entry.observation && !entry.controller?.signal.aborted) return entry.observation;
+        const controller = new AbortController();
+        entry.controller = controller;
+        let observation!: Promise<void>;
+        observation = (async () => {
+            const initial = await dependencies.queryTask(id, { signal: controller.signal });
+            if (controller.signal.aborted) return;
             publish(entry, initial);
-            if (initial.status === "succeeded" || initial.status === "failed" || initial.status === "cancelled") return;
+            // text_replay 是前端自管的本地存档容器，后台没有 worker 推进；直接原样发布服务端状态与 outcome。
+            if (isTerminalTaskStatus(initial.status) || initial.status === "text_replay") return;
             const terminal = await dependencies.waitTask(id, {
                 initialTask: initial,
                 onTaskUpdate: (task) => publish(entry, task),
+                signal: controller.signal,
             });
+            if (controller.signal.aborted) return;
             publish(entry, terminal);
-        })().catch((error) => {
-            // 观察失败不能永久占住 entry，否则页面重新订阅时也不会再查询任务。
-            // Only clear this attempt: a newer subscriber may already have
-            // installed its replacement while this rejection was settling.
-            if (entry.observation === observation) entry.observation = undefined;
-            console.warn("生成任务观察中断，后续订阅将重新建立连接", { taskId: id, error });
-        });
+        })()
+            .catch((error) => {
+                if (controller.signal.aborted) return;
+                console.warn("生成任务观察中断，后续订阅将重新建立连接", { taskId: id, error });
+            })
+            .finally(() => {
+                // 观察结束或中断都不能永久占住 entry；仅清理当前轮次，避免覆盖新订阅者刚建立的观察。
+                if (entry.observation === observation) {
+                    entry.observation = undefined;
+                    entry.controller = undefined;
+                }
+                if (entry.listeners.size === 0 && !entry.observation) {
+                    entries.delete(id);
+                }
+            });
         entry.observation = observation;
         return observation;
     };
@@ -291,22 +340,37 @@ export function createGenerationTaskSubscriptionService(dependencies: Generation
                 if (entry.latest) listener(entry.latest);
                 const activeObservation = observe(id, entry);
                 // A subscriber can arrive after an observation has rejected but
-                // before its catch handler clears the shared promise. Hand off
+                // before its finally handler clears the shared promise. Hand off
                 // once that promise settles so this live subscriber cannot be
                 // stranded in that narrow cleanup window.
                 void activeObservation?.then(() => {
-                    if (entry.listeners.has(listener) && !entry.observation) observe(id, entry);
+                    if (entry.listeners.has(listener) && !entry.observation && !isTerminalTaskStatus(entry.latest?.status) && entry.latest?.status !== "text_replay") {
+                        entries.set(id, entry);
+                        observe(id, entry);
+                    }
                 });
             }
             return () => {
-                for (const id of uniqueIds) entries.get(id)?.listeners.delete(listener);
+                for (const id of uniqueIds) {
+                    const entry = entries.get(id);
+                    if (!entry) continue;
+                    entry.listeners.delete(listener);
+                    if (entry.listeners.size === 0) {
+                        // 留出一个微任务窗口，让同一轮页面切换/刷新的无缝重连复用在途观察；真卸载时立即中止后台轮询。
+                        queueMicrotask(() => {
+                            if (entry.listeners.size > 0) return;
+                            entry.controller?.abort();
+                            if (!entry.observation) entries.delete(id);
+                        });
+                    }
+                }
             };
         },
     };
 }
 
 const generationTaskSubscriptionService = createGenerationTaskSubscriptionService({
-    queryTask: (id) => queryGenerationTask(id),
+    queryTask: (id, options) => queryGenerationTask(id, options),
     waitTask: (id, options) => waitForGenerationTask(id, options),
 });
 
@@ -319,7 +383,10 @@ export function appendTaskTextDelta(id: string, content: string) {
 }
 
 export function completeTextReplayTask(id: string, text: string) {
-    return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/text-replay-complete`, { text });
+    return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/text-replay-complete`, { text }).then((task) => {
+        publishGenerationTaskTelemetry(task);
+        return task;
+    });
 }
 
 export function queryTaskTextReplay(id: string, after = 0) {
@@ -327,26 +394,47 @@ export function queryTaskTextReplay(id: string, after = 0) {
 }
 
 export function retryGenerationTask(id: string, options?: { signal?: AbortSignal }) {
-    return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/retry`, undefined, options);
+    return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/retry`, undefined, options).then((task) => {
+        publishGenerationTaskTelemetry(task);
+        return task;
+    });
 }
 
+// 与后端 GenerationDownloadTimeout (15 分钟) 匹配并留出 1 分钟收尾余量：
+// 解除 apiClient 默认的 4 秒短超时，同时避免请求在无 AbortSignal 时无限挂起。
+export const TASK_RECOVER_TIMEOUT_MS = 16 * 60 * 1000;
+
 export function recoverTask(id: string, options?: { signal?: AbortSignal }) {
-    return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/recover`, undefined, options);
+    return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/recover`, undefined, {
+        ...options,
+        timeout: TASK_RECOVER_TIMEOUT_MS,
+    }).then((task) => {
+        publishGenerationTaskTelemetry(task);
+        return task;
+    });
 }
 
 export function cancelGenerationTask(id: string) {
     return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/cancel`).then((task) => {
-        window.dispatchEvent(new CustomEvent("canvas:task-cancelled", { detail: { task } }));
+        publishGenerationTaskTelemetry(task);
+        if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+            window.dispatchEvent(new CustomEvent("canvas:task-cancelled", { detail: { task } }));
+        }
         return task;
     });
 }
 
 export function refreshGenerationTaskStatus(id: string, options?: { signal?: AbortSignal }) {
-    return http.get<GenerationTask>(`/tasks/${encodeURIComponent(id)}`, { signal: options?.signal });
+    return http.get<GenerationTask>(`/tasks/${encodeURIComponent(id)}`, { signal: options?.signal }).then((task) => {
+        publishGenerationTaskTelemetry(task);
+        return task;
+    });
 }
 
 export function deleteGenerationTask(id: string) {
-    return http.delete<void>(`/tasks/${encodeURIComponent(id)}`);
+    return http.delete<void>(`/tasks/${encodeURIComponent(id)}`).then(() => {
+        clearGenerationTaskTelemetry(id);
+    });
 }
 
 export async function listTaskLogs(id: string, options?: { signal?: AbortSignal }) {
@@ -404,29 +492,59 @@ export type WaitForGenerationTaskOptions = {
 };
 
 export function shouldUseTaskTextEvents(options?: Pick<WaitForGenerationTaskOptions, "onTextDelta" | "useTextEvents">) {
+    if (!isDesktopStreamingAvailable()) return false;
     return Boolean(options?.onTextDelta || options?.useTextEvents);
+}
+
+function extractPolledTaskText(task: GenerationTask): string {
+    if (typeof task.textDraft === "string" && task.textDraft.length > 0) return task.textDraft;
+    if (task.status === "succeeded" && typeof task.resultJson === "string" && task.resultJson.trim()) {
+        try {
+            const parsed = JSON.parse(task.resultJson) as { text?: unknown; content?: unknown };
+            if (typeof parsed?.text === "string") return parsed.text;
+            if (typeof parsed?.content === "string") return parsed.content;
+        } catch {
+            // Ignore non-JSON resultJson payloads.
+        }
+    }
+    return "";
+}
+
+function notifyNewlyCompletedGenerationTask(task: GenerationTask, initialTask?: GenerationTask) {
+    if (initialTask?.status === "succeeded" && initialTask.resultState !== "PENDING_MATERIALIZATION" && initialTask.resultState !== "MATERIALIZING") {
+        return;
+    }
+    triggerSoundForCompletedTask(task.id);
 }
 
 export async function waitForGenerationTask(id: string, options?: WaitForGenerationTaskOptions) {
     if (shouldUseTaskTextEvents(options)) return waitForGenerationTaskTextEvents(id, options || {});
     const startedAt = Date.now();
-    const intervalMs = options?.intervalMs || 2000;
-    let lastTask = options?.initialTask;
+    const wantsTextDelta = Boolean(options?.onTextDelta || options?.useTextEvents);
+    const intervalMs = options?.intervalMs || (wantsTextDelta ? 800 : 2000);
+    const timeoutMs = explicitObservationTimeoutMs(options?.timeoutMs);
     let lastQueryError: unknown;
     let consecutiveFailures = 0;
+    let lastTextDraft = options?.initialTask?.textDraft || "";
     // Only the progress this waiter published is cleared on exit, so a second
     // waiter for the same task keeps its own view.
     let publishedDelivery = false;
     try {
-        while (Date.now() - startedAt < (options?.timeoutMs || taskWaitTimeoutMs(lastTask))) {
+        while (Date.now() - startedAt < timeoutMs) {
             if (options?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
             let task: GenerationTask;
             try {
                 task = await queryGenerationTask(id, { signal: options?.signal });
-                lastTask = task;
                 lastQueryError = undefined;
                 consecutiveFailures = 0;
                 options?.onTaskUpdate?.(task);
+                if (options?.onTextDelta) {
+                    const latestText = extractPolledTaskText(task);
+                    if (latestText && latestText !== lastTextDraft) {
+                        lastTextDraft = latestText;
+                        options.onTextDelta(latestText);
+                    }
+                }
             } catch (error) {
                 lastQueryError = error;
                 consecutiveFailures += 1;
@@ -438,27 +556,32 @@ export async function waitForGenerationTask(id: string, options?: WaitForGenerat
                 await delay(intervalMs, options?.signal);
                 continue;
             }
-            if (task.status === "queued" || task.status === "running") {
-                const progress = task.delivery?.outputs[0];
-                if (progress) {
-                    publishGenerationDeliveryProgress(id, progress);
-                    publishedDelivery = true;
-                } else if (publishedDelivery) {
-                    publishGenerationDeliveryProgress(id, undefined);
-                    publishedDelivery = false;
-                }
+            const settled = settleGenerationTaskWait(task);
+            if (settled.kind === "ready") {
+                notifyNewlyCompletedGenerationTask(settled.task, options?.initialTask);
+                return settled.task;
             }
-            if (task.status === "succeeded") {
-                return task;
-            }
-            if (task.status === "failed" || task.status === "cancelled") {
-                const message = task.error ? generationErrorMessage(task.errorCode ? { code: task.errorCode, message: task.error } : task.error) : `任务${task.status === "cancelled" ? "已取消" : "失败"}`;
-                const error = new Error(message) as Error & { code?: string; taskOutcome?: import("@/lib/task-outcome").TaskOutcome };
+            if (settled.kind === "failed") {
+                const error = new Error(generationTaskWaitFailureMessage(task, settled.outcome)) as Error & {
+                    code?: string;
+                    taskOutcome?: TaskOutcome;
+                    failureDiagnostics?: import("@/lib/generation-error").GenerationFailureDiagnostics;
+                };
                 if (task.errorCode) error.code = task.errorCode;
-                if (task.outcome) error.taskOutcome = task.outcome;
+                const taskOutcome = settled.outcome ?? task.outcome;
+                if (taskOutcome) error.taskOutcome = taskOutcome;
+                if (task.failureDiagnostics) error.failureDiagnostics = task.failureDiagnostics;
                 throw error;
             }
-            const retrieving = Boolean(task.delivery) || task.stage === GENERATION_RESULT_FETCH_STAGE;
+            const progress = task.delivery?.outputs[0];
+            if (progress) {
+                publishGenerationDeliveryProgress(id, progress);
+                publishedDelivery = true;
+            } else if (publishedDelivery) {
+                publishGenerationDeliveryProgress(id, undefined);
+                publishedDelivery = false;
+            }
+            const retrieving = Boolean(task.delivery) || task.stage === GENERATION_RESULT_FETCH_STAGE || settled.outcome?.phase === "fetching" || settled.outcome?.phase === "retrievable";
             await delay(retrieving ? Math.min(intervalMs, 500) : intervalMs, options?.signal);
         }
     } catch (error) {
@@ -473,22 +596,77 @@ export async function waitForGenerationTask(id: string, options?: WaitForGenerat
     throw new Error(lastQueryError instanceof Error ? `任务状态同步失败：${lastQueryError.message}` : "任务执行超时，请稍后重试");
 }
 
+function createBoundedAttemptSignal(outerSignal: AbortSignal | undefined, remainingMs: number) {
+    if (!Number.isFinite(remainingMs)) {
+        return {
+            signal: outerSignal,
+            timedOut: () => false,
+            dispose: () => undefined,
+        };
+    }
+    const controller = new AbortController();
+    let isTimedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onOuterAbort = () => controller.abort();
+    if (outerSignal?.aborted) {
+        controller.abort();
+    } else {
+        outerSignal?.addEventListener("abort", onOuterAbort, { once: true });
+        if (remainingMs <= 0) {
+            isTimedOut = true;
+            controller.abort();
+        } else {
+            timer = setTimeout(() => {
+                isTimedOut = true;
+                controller.abort();
+            }, remainingMs);
+        }
+    }
+    return {
+        signal: controller.signal,
+        timedOut: () => isTimedOut,
+        dispose: () => {
+            if (timer !== undefined) {
+                clearTimeout(timer);
+                timer = undefined;
+            }
+            outerSignal?.removeEventListener("abort", onOuterAbort);
+        },
+    };
+}
+
 async function waitForGenerationTaskTextEvents(id: string, options: WaitForGenerationTaskOptions) {
     const startedAt = Date.now();
     const intervalMs = options.intervalMs || 1000;
+    const timeoutMs = explicitObservationTimeoutMs(options.timeoutMs);
     let lastTask = options.initialTask;
     let lastEventId = 0;
     // 已有草稿先落到文本里，重开对话时同一批增量不会被当成新内容重复拼接。
     let fullText = lastTask?.textDraft || "";
     let lastStreamError: unknown;
+    let consecutiveFailures = 0;
     if (!lastTask) {
-        lastTask = await queryGenerationTask(id, { signal: options.signal });
-        options.onTaskUpdate?.(lastTask);
+        const initialAttempt = createBoundedAttemptSignal(options.signal, timeoutMs);
+        try {
+            lastTask = await queryGenerationTask(id, { signal: initialAttempt.signal });
+            options.onTaskUpdate?.(lastTask);
+        } catch (error) {
+            if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+            if (initialAttempt.timedOut()) throw new Error("任务执行超时，请稍后重试");
+            throw error;
+        } finally {
+            initialAttempt.dispose();
+        }
     }
-    const timeoutMs = options.timeoutMs || taskWaitTimeoutMs(lastTask);
+    const initialSettled = settleTerminalTextEventTask(lastTask);
+    if (initialSettled) return initialSettled;
     while (Date.now() - startedAt < timeoutMs) {
         if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        const remainingMs = Number.isFinite(timeoutMs) ? Math.max(0, timeoutMs - (Date.now() - startedAt)) : Infinity;
+        if (remainingMs <= 0) break;
         let terminalReceived = false;
+        let progressedOnStream = false;
+        const attempt = createBoundedAttemptSignal(options.signal, remainingMs);
         try {
             const base = String(apiBaseURL).replace(/\/+$/, "");
             const cursor = lastEventId > 0 ? `?after=${encodeURIComponent(String(lastEventId))}` : "";
@@ -496,7 +674,7 @@ async function waitForGenerationTaskTextEvents(id: string, options: WaitForGener
             const response = await fetch(`${base}${path}${cursor}`, {
                 headers: { Accept: "text/event-stream" },
                 credentials: "include",
-                signal: options.signal,
+                signal: attempt.signal,
             });
             if (!response.ok) throw new TaskTextStreamFatalError(await taskTextStreamHTTPError(response));
             if (!(response.headers.get("content-type") || "").toLowerCase().includes("text/event-stream")) {
@@ -504,6 +682,8 @@ async function waitForGenerationTaskTextEvents(id: string, options: WaitForGener
             }
             if (!response.body) throw new Error("任务文本流不可用");
             const reader = response.body.getReader();
+            const streamOpenedAt = Date.now();
+            let streamLifetimeMs = 0;
             const decoder = new TextDecoder();
             const parser = createTaskTextStreamParser();
             const onEvent = (event: TaskTextStreamEvent) => {
@@ -513,6 +693,8 @@ async function waitForGenerationTaskTextEvents(id: string, options: WaitForGener
                     if (sequence <= lastEventId) return;
                     const content = typeof payload.content === "string" ? payload.content : "";
                     lastEventId = sequence;
+                    progressedOnStream = true;
+                    consecutiveFailures = 0;
                     if (!content) return;
                     fullText += content;
                     options.onTextDelta?.(fullText);
@@ -530,6 +712,7 @@ async function waitForGenerationTaskTextEvents(id: string, options: WaitForGener
                         ...(typeof payload.stage === "string" ? { stage: payload.stage } : {}),
                         ...(numberValue(payload.progress) !== undefined ? { progress: numberValue(payload.progress) } : {}),
                     };
+                    publishGenerationTaskTelemetry(lastTask);
                     options.onTaskUpdate?.(lastTask);
                     return;
                 }
@@ -543,35 +726,139 @@ async function waitForGenerationTaskTextEvents(id: string, options: WaitForGener
                 }
                 if (event.event === "error") throw new Error(typeof payload.message === "string" ? payload.message : "任务文本流不可用");
             };
+            let rejectOnStreamAbort: ((reason?: unknown) => void) | undefined;
+            const streamAbortedPromise = attempt.signal
+                ? new Promise<never>((_resolve, reject) => {
+                      rejectOnStreamAbort = reject;
+                  })
+                : null;
+            void streamAbortedPromise?.catch(() => undefined);
+            const onStreamAbort = () => {
+                void reader.cancel().catch(() => undefined);
+                rejectOnStreamAbort?.(new DOMException("Aborted", "AbortError"));
+            };
+            if (attempt.signal) {
+                if (attempt.signal.aborted) {
+                    onStreamAbort();
+                } else {
+                    attempt.signal.addEventListener("abort", onStreamAbort, { once: true });
+                }
+            }
             try {
                 for (;;) {
-                    const { done, value } = await reader.read();
+                    const readPromise = reader.read();
+                    const { done, value } = streamAbortedPromise
+                        ? await Promise.race([readPromise, streamAbortedPromise])
+                        : await readPromise;
                     if (done) break;
                     consumeTaskTextStream(parser, decoder.decode(value, { stream: true }), onEvent);
                 }
                 consumeTaskTextStream(parser, decoder.decode(), onEvent, true);
+                streamLifetimeMs = Date.now() - streamOpenedAt;
             } finally {
+                attempt.signal?.removeEventListener("abort", onStreamAbort);
                 await reader.cancel().catch(() => undefined);
                 reader.releaseLock();
             }
-            if (terminalReceived) {
-                const completed = await queryGenerationTask(id, { signal: options.signal });
-                options.onTaskUpdate?.(completed);
-                if (completed.status === "succeeded") return completed;
-                if (completed.status === "failed" || completed.status === "cancelled") {
-                    const message = completed.error ? generationErrorMessage(completed.errorCode ? { code: completed.errorCode, message: completed.error } : completed.error) : `任务${completed.status === "cancelled" ? "已取消" : "失败"}`;
-                    throw new TaskTextStreamFatalError(message, completed.errorCode);
+            const latest = await queryGenerationTask(id, { signal: attempt.signal });
+            lastTask = latest;
+            options.onTaskUpdate?.(latest);
+            const settled = settleTerminalTextEventTask(latest);
+            if (settled) {
+                notifyNewlyCompletedGenerationTask(settled, options.initialTask);
+                return settled;
+            }
+            if (!terminalReceived) {
+                const prematureError = new Error("任务文本流连接提前结束");
+                lastStreamError = prematureError;
+                // 正常反向代理空闲断开通常在数秒到数分钟后发生；若连接刚打开不到 5 秒即无增量提前结束，
+                // 计入连续故障，避免异常网关返回 200 空流时无限重连。
+                if (!progressedOnStream && streamLifetimeMs < 5_000) {
+                    consecutiveFailures += 1;
+                    if (consecutiveFailures >= 5) {
+                        throw new Error(`任务文本流同步失败：${prematureError.message}`);
+                    }
                 }
             }
-            lastStreamError = new Error("任务文本流连接提前结束");
         } catch (error) {
             if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+            if (attempt.timedOut()) throw new Error("任务执行超时，请稍后重试");
             if (error instanceof TaskTextStreamFatalError) throw error;
+            if (error instanceof Error && error.message.startsWith("任务文本流同步失败：")) throw error;
+            try {
+                const latest = await queryGenerationTask(id, { signal: attempt.signal });
+                lastTask = latest;
+                options.onTaskUpdate?.(latest);
+                const settled = settleTerminalTextEventTask(latest);
+                if (settled) return settled;
+            } catch (queryError) {
+                if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+                if (attempt.timedOut()) throw new Error("任务执行超时，请稍后重试");
+                if (queryError instanceof TaskTextStreamFatalError) throw queryError;
+            }
             lastStreamError = error;
+            consecutiveFailures += 1;
+            if (consecutiveFailures >= 5) {
+                throw new Error(`任务文本流同步失败：${error instanceof Error ? error.message : String(error)}`);
+            }
+        } finally {
+            attempt.dispose();
         }
-        await delay(intervalMs, options.signal);
+        const sleepRemaining = Number.isFinite(timeoutMs) ? timeoutMs - (Date.now() - startedAt) : intervalMs;
+        if (sleepRemaining <= 0) break;
+        await delay(Math.min(intervalMs, sleepRemaining), options.signal);
     }
     throw new Error(lastStreamError instanceof Error ? `任务文本流同步失败：${lastStreamError.message}` : "任务执行超时，请稍后重试");
+}
+
+function isPausedGenerationDelivery(task: Pick<GenerationTask, "stage" | "outputs">) {
+    if (task.stage === "delivery_paused" || task.stage === "delivery_timed_out") return true;
+    return (task.outputs ?? []).some((item) => item?.materializationErrorCode === "delivery_paused" || item?.materializationErrorCode === "delivery_timed_out");
+}
+
+function settleGenerationTaskWait(task: GenerationTask):
+    | { kind: "ready"; task: GenerationTask }
+    | { kind: "failed"; outcome?: TaskOutcome }
+    | { kind: "waiting"; outcome?: TaskOutcome } {
+    // 正在流式写入的 text_replay 容器在后端投影为 failed(task_failed)，必须等待收尾或取消后再结算。
+    if (task.status === "text_replay") {
+        return { kind: "waiting" };
+    }
+    const explicitOutcome = normalizeTaskOutcome(task.outcome);
+    if (explicitOutcome) {
+        if (explicitOutcome.phase === "ready") return { kind: "ready", task };
+        if (explicitOutcome.phase === "failed") return { kind: "failed", outcome: explicitOutcome };
+        if (explicitOutcome.phase === "retrievable" && task.status === "succeeded" && isPausedGenerationDelivery(task)) {
+            return { kind: "ready", task };
+        }
+        return { kind: "waiting", outcome: explicitOutcome };
+    }
+    if (task.status === "succeeded") return { kind: "ready", task };
+    if (task.status === "failed" || task.status === "cancelled") return { kind: "failed" };
+    return { kind: "waiting" };
+}
+
+function generationTaskWaitFailureMessage(task: GenerationTask, outcome?: TaskOutcome) {
+    if (task.error) {
+        return generationErrorMessage(task.errorCode ? { code: task.errorCode, message: task.error } : task.error);
+    }
+    if (task.status === "cancelled") return "任务已取消";
+    if (outcome?.phase === "failed") return taskOutcomeCopy(outcome).message;
+    return "任务失败";
+}
+
+function settleTerminalTextEventTask(task: GenerationTask): GenerationTask | undefined {
+    const settled = settleGenerationTaskWait(task);
+    if (settled.kind === "ready") return settled.task;
+    if (settled.kind === "failed") {
+        throw new TaskTextStreamFatalError(
+            generationTaskWaitFailureMessage(task, settled.outcome),
+            task.errorCode,
+            settled.outcome ?? task.outcome,
+            task.failureDiagnostics,
+        );
+    }
+    return undefined;
 }
 
 function asTaskTextStreamRecord(value: unknown): Record<string, unknown> {
@@ -583,15 +870,24 @@ function numberValue(value: unknown) {
 }
 
 function isTaskStatus(value: unknown): value is TaskStatus {
-    return value === "queued" || value === "running" || value === "succeeded" || value === "failed" || value === "cancelled";
+    return value === "queued" || value === "running" || value === "text_replay" || value === "succeeded" || value === "failed" || value === "cancelled";
 }
 
 class TaskTextStreamFatalError extends Error {
     code?: string;
-    constructor(message: string, code?: string) {
+    taskOutcome?: import("@/lib/task-outcome").TaskOutcome;
+    failureDiagnostics?: import("@/lib/generation-error").GenerationFailureDiagnostics;
+    constructor(
+        message: string,
+        code?: string,
+        taskOutcome?: import("@/lib/task-outcome").TaskOutcome,
+        failureDiagnostics?: import("@/lib/generation-error").GenerationFailureDiagnostics,
+    ) {
         super(message);
         this.name = "TaskTextStreamFatalError";
         if (code) this.code = code;
+        if (taskOutcome) this.taskOutcome = taskOutcome;
+        if (failureDiagnostics) this.failureDiagnostics = failureDiagnostics;
     }
 }
 
@@ -605,14 +901,10 @@ async function taskTextStreamHTTPError(response: Response) {
     return `任务文本流请求失败（HTTP ${response.status}）`;
 }
 
-function taskWaitTimeoutMs(task?: GenerationTask) {
-    const type = task?.type || "";
-    if (type === "depth_capture") return 122 * 60 * 1000;
-    if (type.includes("storyboard")) return 13 * 60 * 1000;
-    if (type.includes("video")) return 32 * 60 * 1000;
-    if (type.includes("image")) return 10 * 60 * 1000;
-    if (type.includes("text") || type.includes("audio")) return 12 * 60 * 1000;
-    return 10 * 60 * 1000;
+function explicitObservationTimeoutMs(timeoutMs?: number) {
+    return typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0
+        ? timeoutMs
+        : Number.POSITIVE_INFINITY;
 }
 
 function delay(ms: number, signal?: AbortSignal) {

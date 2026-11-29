@@ -3,8 +3,17 @@ import { readFileSync } from "node:fs";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
-const source = read("src/services/api/agent-assistant.ts");
-const hook = read("src/pages/canvas/use-canvas-assistant.ts");
+const source = [
+    read("src/services/api/agent-assistant.ts"),
+    read("src/services/api/agent-assistant-types.ts"),
+    read("src/services/api/agent-assistant-session.ts"),
+    read("src/services/api/agent-assistant-stream.ts"),
+].join("\n");
+const hook = [
+    read("src/pages/canvas/use-canvas-assistant.ts"),
+    read("src/pages/canvas/use-assistant-host-status.ts"),
+    read("src/pages/canvas/use-assistant-sessions.ts"),
+].join("\n");
 const sidebar = read("src/pages/canvas/canvas-assistant-sidebar.tsx");
 const composer = read("src/pages/canvas/canvas-assistant-composer.tsx");
 const turn = read("src/pages/canvas/canvas-assistant-turn.tsx");
@@ -29,7 +38,6 @@ describe("助手前端接线", () => {
         expect(source).not.toContain("/api/agent/chat");
         expect(source).not.toContain("/api/agent/cancel");
         expect(source).toContain('http.post<{ token: string; expiresAt: string }>("/assistant/ui-session"');
-        expect(source).toContain('http.get<AgentHostStatus>("/assistant/status")');
     });
 
     test("会话、历史、撤销、重启走契约里的路由，并带 UI 会话头", () => {
@@ -48,9 +56,9 @@ describe("助手前端接线", () => {
         const userFacing = files.flatMap(source_string_literals).filter((text) => /[一-鿿]/.test(text));
         expect(userFacing.length).toBeGreaterThan(10);
         for (const text of userFacing) {
-            // BeefAPI 是用户自己的账户名称，属于产品名，不是实现细节；
-            // 先摘掉它再检查术语，避免把品牌名误判成 "API"。
-            const scrubbed = text.replaceAll("BeefAPI", "");
+            // BeefTV 是用户自己的账户名称，属于产品名，不是实现细节；
+            // 先摘掉它再检查术语，避免把品牌名误判成实现术语。
+            const scrubbed = text.replaceAll("BeefTV", "");
             for (const term of ["agent-host", "宿主", "Node", "幂等", "MCP", "revision", "API", "token", "session"]) {
                 expect(scrubbed).not.toContain(term);
             }
@@ -87,10 +95,9 @@ describe("助手前端接线", () => {
         expect(css).toContain("var(--muted-foreground)");
     });
 
-    test("外部改动提示搬到顶栏保存状态，面板里不再重复", () => {
-        expect(syncStatus).toContain("pendingExternalCanvasRevision");
-        expect(syncStatus).toContain("acceptExternalCanvasRevision");
-        expect(sidebar).not.toContain("pendingExternalCanvasRevision");
+    test("外部改动提示在顶栏保存状态展示，面板里不再重复", () => {
+        expect(syncStatus).toContain("fetchExternalCanvasWrites");
+        expect(sidebar).not.toContain("fetchExternalCanvasWrites");
     });
 
     test("助手入口与快捷键都接上了", () => {

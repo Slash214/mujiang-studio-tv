@@ -43,6 +43,7 @@ test('optional short-film storyboard and cross-shot method lives in the versione
   expect(SYSTEM_PROMPT).not.toContain('prepareMedia');
   expect(SYSTEM_PROMPT).not.toContain('syncBoundNodes');
   expect(SYSTEM_PROMPT).toContain('省略 image/video');
+  expect(SYSTEM_PROMPT).toContain('媒体节点只写模型提示词不塞推理表，连线用 @[node:id]');
   expect(SYSTEM_PROMPT).toContain('不要编造审批，也不要承诺已经扣费或已经出图');
   const skills = JSON.parse(fs.readFileSync(new URL('../backend/internal/skills/seed/skills.json', import.meta.url), 'utf8'));
   const producerSkill = skills.find((item) => item.skill_id === '14811816970252');
@@ -51,4 +52,33 @@ test('optional short-film storyboard and cross-shot method lives in the versione
   expect(producerSkill?.instruction).toContain('H3 系列');
   expect(producerSkill?.instruction).toContain('此规则不用于多素材参考模式');
   expect(producerSkill?.instruction).toContain('不声称完成工具未提供的模式切换');
+});
+test('storyboard preparation and proposals allow full-batch submission without artificial 8/24 caps', () => {
+  for (const instruction of [
+    'canvas_script_prepare', 'canvas_script_rows_append', 'canvas_nodes_configure',
+    'productionNodeIds 列出全部计划素材',
+  ]) {
+    expect(SYSTEM_PROMPT).toContain(instruction);
+  }
+  expect(SYSTEM_PROMPT).not.toContain('单次最多 8 行');
+  expect(SYSTEM_PROMPT).not.toContain('每批≤24');
+  const skills = JSON.parse(fs.readFileSync(new URL('../backend/internal/skills/seed/skills.json', import.meta.url), 'utf8'));
+  const producerSkill = skills.find((item) => item.skill_id === '14811816970252');
+  for (const instruction of [
+    'canvas_script_prepare', 'canvas_script_rows_append', 'canvas_nodes_configure',
+    'productionNodeIds 列出全部计划素材', 'audioVoice', 'title 模板',
+  ]) {
+    expect(producerSkill?.instruction).toContain(instruction);
+  }
+  expect(producerSkill?.instruction).not.toContain('单次最多 8 行');
+  expect(producerSkill?.instruction).not.toContain('每批不超过 24 的提案');
+  const descriptors = JSON.parse(
+    fs.readFileSync(new URL('./operation-descriptors.fixture.json', import.meta.url), 'utf8'),
+  );
+  const propose = descriptors.find((item) => item.id === 'canvas.generation.propose');
+  expect(propose?.params?.properties?.nodeIds?.maxItems).toBeUndefined();
+  expect(propose?.params?.properties?.productionNodeIds?.maxItems).toBeUndefined();
+  const batchConfigure = descriptors.find((item) => item.id === 'canvas.nodes.configure');
+  expect(batchConfigure?.assistantModes).toContain('canvas');
+  expect(batchConfigure?.params?.properties?.nodes?.maxItems).toBeUndefined();
 });

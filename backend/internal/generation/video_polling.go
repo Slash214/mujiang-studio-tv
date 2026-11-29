@@ -17,7 +17,7 @@ import (
 
 const DefaultVideoPollInterval = 30 * time.Second
 
-const beefAPIVideoPollInterval = 5 * time.Second
+const beefTVVideoPollInterval = 5 * time.Second
 
 type VideoPollPolicy struct {
 	QueryStage            string
@@ -25,10 +25,12 @@ type VideoPollPolicy struct {
 	Interval              time.Duration
 	MaxNotFoundMisses     int
 	MaxMalformedResponses int
-	MaxDownloadTries      int
-	RetryTransient        bool
-	Sleep                 func(context.Context, time.Duration) error
-	Notify                func(context.Context, string, VideoPollEvent, error)
+	// MaxTransientFailures 限制连续的可重试瞬时失败（5xx、网络中断）。0 表示只受轮询总时限约束。
+	MaxTransientFailures int
+	MaxDownloadTries     int
+	RetryTransient       bool
+	Sleep                func(context.Context, time.Duration) error
+	Notify               func(context.Context, string, VideoPollEvent, error)
 }
 
 type VideoPollEvent string
@@ -57,6 +59,23 @@ func (e VideoDownloadError) Error() string {
 
 func (e VideoDownloadError) Unwrap() error { return e.Cause }
 
+// VideoPersistError separates local workspace persistence failures (disk,
+// quota, SQLite) from upstream network download failures so callers do not
+// mislabel a local save error as a download failure.
+type VideoPersistError struct {
+	TaskID string
+	Cause  error
+}
+
+func (e VideoPersistError) Error() string {
+	if strings.TrimSpace(e.TaskID) == "" {
+		return fmt.Sprintf("视频结果保存失败：%v", e.Cause)
+	}
+	return fmt.Sprintf("视频结果保存失败（任务 %s）：%v", e.TaskID, e.Cause)
+}
+
+func (e VideoPersistError) Unwrap() error { return e.Cause }
+
 func DefaultVideoPollPolicy() VideoPollPolicy {
 	return VideoPollPolicy{
 		InitialDelay:          DefaultVideoPollInterval,
@@ -71,12 +90,12 @@ func DefaultVideoPollPolicy() VideoPollPolicy {
 }
 
 func videoPollPolicyForConfig(ctx context.Context, config Config, policy VideoPollPolicy) VideoPollPolicy {
-	if IsBeefAPIVideoConfig(ctx, config) {
+	if IsBeefTVVideoConfig(ctx, config) {
 		if policy.InitialDelay == DefaultVideoPollInterval {
-			policy.InitialDelay = beefAPIVideoPollInterval
+			policy.InitialDelay = beefTVVideoPollInterval
 		}
 		if policy.Interval == DefaultVideoPollInterval {
-			policy.Interval = beefAPIVideoPollInterval
+			policy.Interval = beefTVVideoPollInterval
 		}
 	}
 	return policy
@@ -95,6 +114,7 @@ func RunVideoPollLoop(ctx context.Context, taskID string, policy VideoPollPolicy
 	nextDelay := policy.InitialDelay
 	notFoundMisses := 0
 	malformedResponses := 0
+	transientFailures := 0
 	retrying := false
 	for time.Now().Before(deadline) {
 		if nextDelay > 0 {
@@ -115,18 +135,26 @@ func RunVideoPollLoop(ctx context.Context, taskID string, policy VideoPollPolicy
 			if malformed {
 				malformedResponses++
 				notFoundMisses = 0
+				transientFailures = 0
 				if malformedResponses >= policy.MaxMalformedResponses {
 					return nil, err
 				}
 			} else if notFound {
 				malformedResponses = 0
 				notFoundMisses++
+				transientFailures = 0
 				if notFoundMisses >= policy.MaxNotFoundMisses {
 					return nil, err
 				}
 			} else {
 				malformedResponses = 0
 				notFoundMisses = 0
+				transientFailures++
+				// Return the upstream error, not a timeout: a channel that is
+				// fully down must not keep an image task retrying for minutes.
+				if policy.MaxTransientFailures > 0 && transientFailures >= policy.MaxTransientFailures {
+					return nil, err
+				}
 			}
 			if !retrying {
 				retrying = true
@@ -137,6 +165,7 @@ func RunVideoPollLoop(ctx context.Context, taskID string, policy VideoPollPolicy
 		}
 		notFoundMisses = 0
 		malformedResponses = 0
+		transientFailures = 0
 		nextDelay = policy.Interval
 		if retrying {
 			retrying = false
@@ -178,28 +207,45 @@ func NormalizeVideoPollPolicy(policy VideoPollPolicy) VideoPollPolicy {
 }
 
 func RunVideoDownload(ctx context.Context, taskID string, policy VideoPollPolicy, download func(context.Context) ([]byte, string, error)) ([]byte, string, error) {
+	return runVideoDownloadWith(ctx, taskID, policy, download)
+}
+
+func RunVideoDownloadFile(ctx context.Context, taskID string, policy VideoPollPolicy, download func(context.Context) (string, string, error)) (string, string, error) {
+	return runVideoDownloadWith(ctx, taskID, policy, download)
+}
+
+func runVideoDownloadWith[T any](ctx context.Context, taskID string, policy VideoPollPolicy, download func(context.Context) (T, string, error)) (T, string, error) {
+	var zero T
 	ctx, cancel := context.WithDeadline(ctx, PollingDeadline(ctx))
 	defer cancel()
 	runtime, _ := RuntimeFromContext(ctx)
 	if err := setExecutionStage(ctx, runtime, "正在取回生成结果"); err != nil {
-		return nil, "", err
+		return zero, "", err
 	}
 	ctx, cleanup, err := withVideoDownloadPartial(ctx)
 	if err != nil {
-		return nil, "", err
+		return zero, "", err
 	}
 	defer cleanup()
 	policy = NormalizeVideoPollPolicy(policy)
 	reporter := newVideoDownloadReporter(runtime.Delivery)
 	defer reporter.clear()
 	failures := 0
+	freshConn := false
 	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
-			return nil, "", err
+			return zero, "", err
 		}
-		data, mimeType, err := download(reporter.beginAttempt(ctx, attempt))
+		attemptCtx := reporter.beginAttempt(ctx, attempt)
+		if freshConn {
+			attemptCtx = outbound.WithFreshConnection(attemptCtx)
+		}
+		payload, mimeType, err := download(attemptCtx)
 		if err == nil {
-			return data, mimeType, nil
+			return payload, mimeType, nil
+		}
+		if outbound.IsConnectionDrop(err) {
+			freshConn = true
 		}
 		pending := videoResultPending(err)
 		// A file still being saved is not a failed transfer. Keep polling the
@@ -209,7 +255,7 @@ func RunVideoDownload(ctx context.Context, taskID string, policy VideoPollPolicy
 		}
 		retry, _ := RetryableVideoPollError(ctx, err)
 		if !retry || failures >= policy.MaxDownloadTries {
-			return nil, "", VideoDownloadError{TaskID: taskID, Cause: err}
+			return zero, "", VideoDownloadError{TaskID: taskID, Cause: err}
 		}
 		delay := ProviderRetryAfter(err)
 		if delay <= 0 {
@@ -217,7 +263,7 @@ func RunVideoDownload(ctx context.Context, taskID string, policy VideoPollPolicy
 		}
 		reporter.waitForRetry(attempt+1, pending)
 		if err := policy.Sleep(ctx, delay); err != nil {
-			return nil, "", err
+			return zero, "", err
 		}
 	}
 }
@@ -244,12 +290,20 @@ func RetryableVideoPollError(ctx context.Context, err error) (retry bool, notFou
 	if err == nil || ctx.Err() != nil || errors.Is(err, context.Canceled) {
 		return false, false
 	}
+	var moduleQuery moduleQueryError
+	if errors.As(err, &moduleQuery) {
+		return true, true
+	}
 	var preparation RequestPreparationError
 	if errors.As(err, &preparation) {
 		return false, false
 	}
 	var downloadError VideoDownloadError
 	if errors.As(err, &downloadError) {
+		return false, false
+	}
+	var persistError VideoPersistError
+	if errors.As(err, &persistError) {
 		return false, false
 	}
 	var expiredBackup videoBackupLinkExpiredError

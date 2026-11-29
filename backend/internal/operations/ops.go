@@ -12,37 +12,63 @@ import (
 	"infinite-canvas/backend/internal/canvas/capability"
 )
 
+type CanvasProjectCreator interface {
+	UpsertUserCanvasProject(userID string, raw json.RawMessage) (canvas.UserDataSummary, error)
+	DeleteUserCanvasProject(userID string, id string) error
+}
+
 // RegisterDefaultOps 注册全部对外操作（手工 UI、CLI、MCP 与内置助手共用）。
 // 内置助手的付费生成先提议、由界面确认；外部客户端负责自身执行审批。
 // 未经参数与费用风险验收的能力明确不注册，而不是提供 stub 伪成功。
 func RegisterDefaultOps(r *Registry) {
+	registerCanvasDigestOp(r)
 	registerCanvasEditOps(r)
+	registerCanvasVideoDeriveOps(r)
+	registerCanvasMediaProcessOps(r)
+	registerCanvasUIControlOp(r)
 	registerCanvasNodeBindAsset(r)
+	registerAgentGuideOp(r)
 	registerModelCatalogOp(r)
+	registerGenerationEstimateOp(r)
 	registerMediaOps(r)
+	registerFileReadOp(r)
+	registerFileExportOp(r)
+	registerBusinessGatewayOps(r)
 	registerSkillOps(r)
 	registerSkillMarketOps(r)
 	registerSkillPublishingOps(r)
 	registerProjectSearchOps(r)
+	registerCreativeBibleOps(r)
 	registerCanvasTimelineOps(r)
 	registerCanvasRenderOps(r)
+	registerCanvasTimelineDeliverOp(r)
 	registerCanvasNodeConfigureOps(r)
+	registerCanvasNodesBatchOps(r)
 	registerStoryboardPreparation(r)
 	registerGenerationSubmit(r)
+	registerGenerationRegenerate(r)
+
+	registerTaskCancelOp(r)
+	registerGenerationOrderListOp(r)
+	registerExternalWriteOps(r)
 	registerCanvasProjectExportOps(r)
+	r.Register(Op{ReplaySafe: true, NoTurnCanvas: true, ID: "canvas.create", Summary: "创建新画布", Scope: ScopeCanvas,
+		Params:  json.RawMessage(`{"type":"object","properties":{"title":{"type":"string","description":"画布名称（默认：未命名画布）"},"canvasId":{"type":"string","description":"可选自定义画布 ID；省略时由服务端生成"},"projectId":{"type":"string","description":"可选关联项目 ID"},"folderId":{"type":"string","description":"可选画布文件夹 ID"}}}`),
+		Handler: opCanvasCreate})
 	r.Register(Op{AssistantCanvas: true, ID: "canvas.get", Summary: "读取画布内容（节点与连线）", ReadOnly: true, Scope: ScopeCanvas,
 		Params:  json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"}},"required":["canvasId"]}`),
 		Handler: opCanvasGet})
-	r.Register(Op{ID: "canvas.search", Summary: "搜索工作区内的画布", ReadOnly: true, Scope: ScopeWorkspaceRead,
+	r.Register(Op{AssistantCanvas: true, ID: "canvas.search", Summary: "搜索工作区内的画布", ReadOnly: true, Scope: ScopeWorkspaceRead,
 		Params:  json.RawMessage(`{"type":"object","properties":{"page":{"type":"integer"},"pageSize":{"type":"integer"},"query":{"type":"string"},"canvasId":{"type":"string"},"sort":{"type":"string"}}}`),
 		Handler: opCanvasSearch})
-	r.Register(Op{ID: "asset.list", Summary: "列出素材库中的素材", ReadOnly: true, Scope: ScopeWorkspaceRead,
+	r.Register(Op{AssistantCanvas: true, ID: "asset.list", Summary: "列出素材库中的素材", ReadOnly: true, Scope: ScopeWorkspaceRead,
 		Params:  json.RawMessage(`{"type":"object","properties":{"page":{"type":"integer"},"pageSize":{"type":"integer"},"query":{"type":"string"},"kind":{"type":"string"},"category":{"type":"string"},"favorite":{"type":"boolean"},"recent":{"type":"boolean"},"project":{"type":"string"},"generated":{"type":"boolean"}}}`),
 		Handler: opAssetList})
 	r.Register(assetGetOperation())
 	r.Register(Op{AssistantCanvas: true, ID: "task.get", Summary: "查询任务状态与产物", ReadOnly: true, Scope: ScopeWorkspaceRead,
 		Params:  json.RawMessage(`{"type":"object","properties":{"taskId":{"type":"string"}},"required":["taskId"]}`),
 		Handler: opTaskGet})
+	registerTaskWaitOp(r)
 	r.Register(Op{ReplaySafe: true, AssistantCanvas: true, ID: "canvas.node.update", Summary: "局部修改节点（省略的字段保持原样）", Scope: ScopeCanvas,
 		Params:  json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"},"nodeId":{"type":"string"},"expectedRevision":{"type":"integer"},"patch":{"type":"object","properties":{"title":{"type":"string"},"prompt":{"type":"string","description":"外部 CLI/MCP 提示词草稿别名"},"content":{"type":"string","description":"文本节点的正文，或下次生成提示词草稿"}}}},"required":["canvasId","nodeId","patch","expectedRevision"]}`),
 		Handler: opCanvasNodeUpdate})
@@ -65,9 +91,12 @@ func RegisterDefaultOps(r *Registry) {
 	r.Register(Op{ReplaySafe: true, ID: "canvas.document.commit", Summary: "按 revision 提交整份画布文档", Scope: ScopeCanvas,
 		Params:  json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"},"expectedRevision":{"type":"integer"},"document":{"type":"object"}},"required":["canvasId","expectedRevision","document"]}`),
 		Handler: opCanvasDocumentCommit})
+	r.Register(Op{ExternalOnly: true, ReplaySafe: true, ID: "canvas.document.patch", Summary: "按节点/连线增量提交画布改动并在服务端原子合并", Scope: ScopeCanvas,
+		Params:  json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"},"baseRevision":{"type":"integer"},"upsertNodes":{"type":"array"},"deleteNodeIds":{"type":"array"},"upsertConnections":{"type":"array"},"deleteConnectionIds":{"type":"array"},"upsertChatSessions":{"type":"array"},"deleteChatSessionIds":{"type":"array"},"fields":{"type":"object"},"expectedNodes":{"type":"object"},"expectedConnections":{"type":"object"},"expectedChatSessions":{"type":"object"},"expectedFields":{"type":"object"},"forceHistorySnapshot":{"type":"boolean"}},"required":["canvasId","baseRevision"]}`),
+		Handler: opCanvasDocumentPatch})
 	// 付费生成只提议不执行：这里校验目标并给出用户要确认的模型，真正的生成由界面在用户确认后发起。
-	r.Register(Op{AssistantProposal: true, AssistantCanvas: true, ID: "canvas.generation.propose", Summary: "登记付费生成单提议（不直接扣费）", ReadOnly: true, Scope: ScopeCanvas,
-		Params:  json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"},"nodeIds":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8},"kind":{"type":"string","enum":["image","video","audio"]},"productionNodeIds":{"type":"array","items":{"type":"string"},"maxItems":24,"description":"整片制作时列出全部计划生成的节点，nodeIds 只列当前参考已就绪的首批"},"note":{"type":"string"}},"required":["canvasId","nodeIds","kind"]}`),
+	r.Register(Op{AssistantProposal: true, AssistantCanvas: true, ID: "canvas.generation.propose", Summary: "按节点参数冻结生成单与报价（支持多模型/混合媒体合并）。核对 targets.parameters 与 estimate 后再提交", ReadOnly: true, Scope: ScopeCanvas,
+		Params:  json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"},"nodeIds":{"type":"array","items":{"type":"string"},"minItems":1},"kind":{"type":"string","enum":["image","video","audio","mixed"]},"productionNodeIds":{"type":"array","items":{"type":"string"},"description":"本批生成的节点（不限数量，可一次列出全部计划素材）；nodeIds 只列已就绪首批"},"regenerate":{"type":"boolean","description":"原地重做已结束节点，旧结果保留在素材库"},"note":{"type":"string"}},"required":["canvasId","nodeIds"]}`),
 		Handler: opCanvasGenerationPropose})
 	r.Register(Op{ReplaySafe: true, AssistantCanvas: true, ID: "canvas.task.bind", Summary: "把已交付任务产物绑定到节点", Scope: ScopeCanvas,
 		Params:  json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"},"taskId":{"type":"string"},"nodeId":{"type":"string"},"outputIndex":{"type":"integer"}},"required":["canvasId","taskId","nodeId"]}`),
@@ -84,6 +113,7 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 		Kind              string   `json:"kind"`
 		Note              string   `json:"note"`
 		ProductionNodeIDs []string `json:"productionNodeIds"`
+		Regenerate        bool     `json:"regenerate"`
 	}
 	if err := decodeParams(params, &args); err != nil {
 		return nil, err
@@ -91,11 +121,12 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 	if strings.TrimSpace(args.CanvasID) == "" {
 		return nil, InvalidArg("invalid_params", "canvasId 必填")
 	}
-	if args.Kind != "image" && args.Kind != "video" && args.Kind != "audio" {
-		return nil, InvalidArg("invalid_kind", "kind 只能是 image、video 或 audio")
+	requestedKind := strings.ToLower(strings.TrimSpace(args.Kind))
+	if requestedKind != "" && requestedKind != "image" && requestedKind != "video" && requestedKind != "audio" && requestedKind != "mixed" {
+		return nil, InvalidArg("invalid_kind", "kind 只能是 image、video、audio 或 mixed")
 	}
-	if len(args.NodeIDs) == 0 || len(args.NodeIDs) > 8 {
-		return nil, InvalidArg("invalid_batch", "nodeIds 必须是 1..8 项的数组")
+	if len(args.NodeIDs) == 0 {
+		return nil, InvalidArg("invalid_batch", "nodeIds 至少需要 1 项")
 	}
 	raw, err := ctx.Domain.UserCanvasProject(ctx.UserID, args.CanvasID)
 	if err != nil {
@@ -125,41 +156,78 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 		seen[id] = true
 		nodeIDs = append(nodeIDs, id)
 	}
-	var resolved AssistantGenerationModel
+	type resolvedProposalItem struct {
+		nodeID  string
+		kind    string
+		choice  AssistantGenerationModel
+		pricing any
+	}
+	resolvedItems := make([]resolvedProposalItem, 0, len(nodeIDs))
+	var configRevision int64
+	hasConfigRevision := false
+	kindSet := map[string]bool{}
+	modelKeySet := map[string]bool{}
 	for _, id := range nodeIDs {
 		node := owned[id]
-		if err := validateProposalNodeKind(node, args.Kind); err != nil {
-			return nil, err
+		itemKind := requestedKind
+		if itemKind == "" || itemKind == "mixed" {
+			itemKind = nodeGenerationKind(node)
+			if itemKind != "image" && itemKind != "video" && itemKind != "audio" {
+				return nil, InvalidArg("generation_kind_mismatch", "节点不是可生成的图片、视频或音频节点: "+id)
+			}
+		} else {
+			if err := validateProposalNodeKind(node, itemKind); err != nil {
+				return nil, err
+			}
 		}
-		choice, err := ctx.Domain.ResolveAssistantGenerationModel(args.Kind, nodeSelectedModel(node))
+		choice, err := ctx.Domain.ResolveAssistantGenerationModel(itemKind, nodeSelectedModel(node))
 		if err != nil {
 			return nil, AsError(err)
 		}
 		if choice.KindMismatch {
-			return nil, InvalidArg("generation_model_kind_mismatch", "这个节点当前的模型不能用来生成"+generationKindLabel(args.Kind))
+			return nil, InvalidArg("generation_model_kind_mismatch", "这个节点当前的模型不能用来生成"+generationKindLabel(itemKind))
 		}
 		if choice.Display == "" || choice.ModelKey == "" {
 			if nodeSelectedModel(node) != "" {
 				return nil, PreconditionFailed("generation_model_unavailable", "当前节点的模型暂不可用，请重新选择模型后再生成", nil)
 			}
-			return nil, PreconditionFailed("generation_model_not_configured", "还没有设置默认的"+generationKindLabel(args.Kind)+"模型", nil)
+			return nil, PreconditionFailed("generation_model_not_configured", "还没有设置默认的"+generationKindLabel(itemKind)+"模型", nil)
 		}
-		if resolved.ModelKey == "" {
-			resolved = choice
-			continue
-		}
-		if choice.Revision != resolved.Revision {
+		if !hasConfigRevision {
+			configRevision = choice.Revision
+			hasConfigRevision = true
+		} else if choice.Revision != configRevision {
 			return nil, PreconditionFailed("generation_config_changed", "模型配置刚刚有变动，请再提出一次生成", nil)
 		}
-		if choice.ModelKey != resolved.ModelKey {
-			return nil, InvalidArg("mixed_generation_models", "这些节点当前选用了不同的模型，请按模型分开提出生成")
-		}
+		kindSet[itemKind] = true
+		modelKeySet[choice.ModelKey] = true
+		resolvedItems = append(resolvedItems, resolvedProposalItem{
+			nodeID:  id,
+			kind:    itemKind,
+			choice:  choice,
+			pricing: ResolveModelPricing(ctx.Domain, choice.ModelKey),
+		})
 	}
-	if err := validateGenerationDependencies(doc, owned, nodeIDs, args.Kind); err != nil {
+	effectiveKind := "mixed"
+	if len(kindSet) == 1 {
+		effectiveKind = resolvedItems[0].kind
+	}
+	effectiveModel := "多个模型"
+	effectiveModelKey := ""
+	var effectivePricing any = "mixed"
+	if len(modelKeySet) == 1 {
+		effectiveModel = resolvedItems[0].choice.Display
+		effectiveModelKey = resolvedItems[0].choice.ModelKey
+		effectivePricing = resolvedItems[0].pricing
+	}
+	depKind := effectiveKind
+	if depKind == "mixed" {
+		depKind = ""
+	}
+	if err := validateGenerationDependencies(doc, owned, nodeIDs, depKind); err != nil {
 		return nil, err
 	}
 	proposalID := newProposalID()
-	pricing := ResolveModelPricing(ctx.Domain, resolved.ModelKey)
 	graph := generationDependencyGraph{nodes: owned, incoming: map[string][]string{}, config: map[string]string{}}
 	if edges, ok := doc["connections"].([]any); ok {
 		for _, v := range edges {
@@ -168,9 +236,10 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 			graph.incoming[to] = append(graph.incoming[to], from)
 		}
 	}
-	targetsSummary := make([]map[string]any, 0, len(nodeIDs))
-	fallbackTargets := make([]GenerationTarget, 0, len(nodeIDs))
-	for _, id := range nodeIDs {
+	targetsSummary := make([]map[string]any, 0, len(resolvedItems))
+	fallbackTargets := make([]GenerationTarget, 0, len(resolvedItems))
+	for _, item := range resolvedItems {
+		id := item.nodeID
 		node := owned[id]
 		meta := dependencyMetadata(node)
 		prompt := dependencyString(meta, "composerContent")
@@ -178,22 +247,22 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 			prompt = dependencyString(meta, "prompt")
 		}
 		paramsMap := map[string]string{}
-		for _, key := range []string{"size", "quality", "count", "transparentBackground", "seconds", "vquality", "generateAudio", "watermark", "audioVoice", "audioFormat", "audioSpeed", "audioInstructions", "videoStartFrameNodeId", "videoEndFrameNodeId", "videoMiddleFrameNodeId"} {
+		for _, key := range []string{"size", "quality", "count", "transparentBackground", "seconds", "vquality", "generateAudio", "watermark", "audioVoice", "audioFormat", "audioSpeed", "audioPitch", "audioVolume", "audioInstructions", "videoStartFrameNodeId", "videoEndFrameNodeId", "videoMiddleFrameNodeId"} {
 			if v, ok := meta[key]; ok && v != nil && fmt.Sprint(v) != "" {
 				paramsMap[key] = fmt.Sprint(v)
 			}
 		}
-		refs := uniqueTargetIDs(graph.references(id, args.Kind))
+		refs := uniqueTargetIDs(graph.references(id, item.kind))
 		if refs == nil {
 			refs = []string{}
 		}
 		targetsSummary = append(targetsSummary, map[string]any{
 			"nodeId":           id,
 			"title":            dependencyString(node, "title"),
-			"kind":             args.Kind,
-			"model":            resolved.Display,
-			"modelKey":         resolved.ModelKey,
-			"pricing":          pricing,
+			"kind":             item.kind,
+			"model":            item.choice.Display,
+			"modelKey":         item.choice.ModelKey,
+			"pricing":          item.pricing,
 			"prompt":           prompt,
 			"parameters":       paramsMap,
 			"referenceNodeIds": refs,
@@ -201,20 +270,29 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 		fallbackTargets = append(fallbackTargets, GenerationTarget{
 			NodeID:           id,
 			Title:            dependencyString(node, "title"),
-			Kind:             args.Kind,
-			ModelKey:         resolved.ModelKey,
+			Kind:             item.kind,
+			ModelKey:         item.choice.ModelKey,
 			Prompt:           prompt,
 			Parameters:       paramsMap,
 			ReferenceNodeIDs: refs,
 		})
 	}
+	orderEstimate := EstimateGenerationCost(ctx.Domain, estimateGenerationTargets(owned, fallbackTargets))
+	for i := range targetsSummary {
+		targetsSummary[i]["estimate"] = orderEstimate.Items[i]
+	}
 	approvalMode := ctx.Caller.EffectiveApprovalMode()
+	suggestedBase := orderEstimate.Summary.Amount
 	result := map[string]any{
-		"proposalId": proposalID, "orderId": proposalID, "kind": args.Kind, "nodeIds": nodeIDs,
-		"model": resolved.Display, "modelKey": resolved.ModelKey, "pricing": pricing,
+		"proposalId": proposalID, "orderId": proposalID, "kind": effectiveKind, "nodeIds": nodeIDs,
+		"model": effectiveModel, "modelKey": effectiveModelKey, "pricing": effectivePricing,
+		"estimate":     orderEstimate.Summary,
 		"approvalMode": string(approvalMode), "status": string(GenerationOrderPending),
 		"note": strings.TrimSpace(args.Note), "targets": targetsSummary,
-		"source": map[string]any{"canvasId": args.CanvasID, "canvasRevision": doc["revision"], "modelConfigRevision": resolved.Revision},
+		"source": map[string]any{"canvasId": args.CanvasID, "canvasRevision": doc["revision"], "modelConfigRevision": configRevision},
+	}
+	if args.Regenerate {
+		result["regenerate"] = true
 	}
 	var proposedTargets []GenerationTarget
 	if len(args.ProductionNodeIDs) > 0 {
@@ -232,8 +310,17 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 			}
 		}
 		proposedTargets = targets
-		result["production"] = map[string]any{"targets": targets}
+		productionEstimate := EstimateGenerationCost(ctx.Domain, estimateGenerationTargets(owned, targets))
+		if productionEstimate.Summary.Amount > suggestedBase {
+			suggestedBase = productionEstimate.Summary.Amount
+		}
+		estimated := make([]estimatedGenerationTarget, len(targets))
+		for i, target := range targets {
+			estimated[i] = estimatedGenerationTarget{GenerationTarget: target, Estimate: productionEstimate.Items[i]}
+		}
+		result["production"] = map[string]any{"targets": estimated, "estimate": productionEstimate.Summary}
 	}
+	result["suggestedCapCny"] = suggestedMandateCap(suggestedBase)
 	_, hasOrderRecorder := ctx.Domain.(GenerationOrderRecorder)
 	if len(proposedTargets) == 0 {
 		if strings.TrimSpace(ctx.TurnID) != "" || (hasOrderRecorder && !ctx.Caller.ReadOnly) {
@@ -246,37 +333,28 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 			proposedTargets = fallbackTargets
 		}
 	}
-	if strings.TrimSpace(ctx.TurnID) != "" {
-		if recorder, ok := ctx.Domain.(ProposedGenerationRecorder); ok {
-			if err := recorder.RecordAssistantGenerationProposal(ctx.UserID, ctx.TurnID, args.CanvasID, GenerationAuthorization{
-				ProposalID: proposalID,
-				Targets:    proposedTargets,
-			}); err != nil {
-				return nil, AsError(err)
-			}
-		}
-	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	order := GenerationOrder{
 		OrderID:             proposalID,
 		ProposalID:          proposalID,
 		CanvasID:            args.CanvasID,
 		CanvasRevision:      canvasRevision(doc),
-		ModelConfigRevision: resolved.Revision,
+		ModelConfigRevision: configRevision,
 		CallerKind:          ctx.Caller.Kind,
 		CallerClient:        ctx.Caller.EffectiveClientLabel(),
 		ApprovalMode:        approvalMode,
 		Status:              GenerationOrderPending,
-		Kind:                args.Kind,
-		Model:               resolved.Display,
-		ModelKey:            resolved.ModelKey,
-		Pricing:             pricing,
+		Kind:                effectiveKind,
+		Model:               effectiveModel,
+		ModelKey:            effectiveModelKey,
+		Pricing:             effectivePricing,
 		Note:                strings.TrimSpace(args.Note),
 		NodeIDs:             nodeIDs,
 		ProductionNodeIDs:   args.ProductionNodeIDs,
 		Targets:             proposedTargets,
 		TargetViews:         BuildGenerationOrderTargetViews(ctx.Domain, proposedTargets),
 		SourceTurnID:        strings.TrimSpace(ctx.TurnID),
+		Regenerate:          args.Regenerate,
 		CreatedAt:           now,
 		UpdatedAt:           now,
 	}
@@ -289,20 +367,26 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 		result["order"] = order
 	}
 	if ctx.Caller.Kind == CallerExternal && !ctx.Caller.ReadOnly {
-		if approvalMode == ApprovalModeAsk {
+		nextParams := map[string]any{"canvasId": args.CanvasID, "proposalId": proposalID, "nodeIds": nodeIDs, "expectedRevision": doc["revision"], "expectedModelConfigRevision": configRevision}
+		if effectiveKind != "mixed" {
+			nextParams["kind"] = effectiveKind
+		}
+		proposeOnly := GetExternalGenerationGuardrail(ctx.DB()).Mode == ExternalGuardrailModePropose
+		if approvalMode == ApprovalModeAsk || proposeOnly {
+			result["approvalRequired"] = true
 			result["nextAction"] = map[string]any{
 				"operation":  "beeftv approve " + proposalID,
 				"approval":   "owner-required",
 				"proposalId": proposalID,
-				"params":     map[string]any{"canvasId": args.CanvasID, "proposalId": proposalID, "nodeIds": nodeIDs, "kind": args.Kind, "expectedRevision": doc["revision"], "expectedModelConfigRevision": resolved.Revision},
-				"message":    "生成单已开出（待人工批准）。请在 BeefTV 界面确认，或在终端运行 `beeftv approve " + proposalID + "` 批准并执行；Agent 自身凭据不能自批。",
+				"params":     nextParams,
+				"message":    "生成单已开出（待人工批准）。请在终端运行 `beeftv approve " + proposalID + "` 批准并执行；当前设置不允许外部 Agent 直接提交扣费。",
 			}
 		} else {
 			result["nextAction"] = map[string]any{
 				"operation":  "canvas.generation.submit",
 				"approval":   "external-client",
 				"proposalId": proposalID,
-				"params":     map[string]any{"canvasId": args.CanvasID, "proposalId": proposalID, "nodeIds": nodeIDs, "kind": args.Kind, "expectedRevision": doc["revision"], "expectedModelConfigRevision": resolved.Revision},
+				"params":     nextParams,
 				"message":    "本次提议尚未生成或扣费。由外部调用方确认后，使用稳定 operationId 提交；无需寻找内置助手确认卡。",
 			}
 		}
@@ -376,7 +460,11 @@ func opCanvasGet(ctx *Context, params json.RawMessage) (any, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, AsError(err)
 	}
-	return map[string]any{"canvasId": args.CanvasID, "canvas": sanitizeForClient(doc)}, nil
+	out := map[string]any{"canvasId": args.CanvasID, "canvas": sanitizeForClient(doc)}
+	if digest := creativeBibleDigestForCanvas(ctx, args.CanvasID); digest != "" {
+		out["creativeBibleDigest"] = digest
+	}
+	return out, nil
 }
 
 func opCanvasSearch(ctx *Context, params json.RawMessage) (any, error) {
@@ -525,9 +613,10 @@ func opCanvasNodeUpdate(ctx *Context, params json.RawMessage) (any, error) {
 		NodeID           string `json:"nodeId"`
 		ExpectedRevision int64  `json:"expectedRevision"`
 		Patch            struct {
-			Title   *string `json:"title"`
-			Prompt  *string `json:"prompt"`
-			Content *string `json:"content"`
+			Title      *string        `json:"title"`
+			Prompt     *string        `json:"prompt"`
+			Content    *string        `json:"content"`
+			PluginData map[string]any `json:"pluginData"`
 		} `json:"patch"`
 	}
 	if err := decodeParams(params, &args); err != nil {
@@ -549,6 +638,9 @@ func opCanvasNodeUpdate(ctx *Context, params json.RawMessage) (any, error) {
 	if args.Patch.Content != nil {
 		patch["content"] = *args.Patch.Content
 	}
+	if args.Patch.PluginData != nil {
+		patch["pluginData"] = args.Patch.PluginData
+	}
 	if len(patch) == 0 {
 		return nil, InvalidArg("empty_patch", "patch 至少要有一个字段")
 	}
@@ -568,6 +660,9 @@ func opCanvasNodesCreate(ctx *Context, params json.RawMessage) (any, error) {
 			Title  string `json:"title"`
 			Type   string `json:"type"`
 			Prompt string `json:"prompt"`
+			// Plugin tools pass their node data here; it stays out of the
+			// model-facing schema so the assistant's tool definitions do not grow.
+			PluginData map[string]any `json:"pluginData"`
 		} `json:"nodes"`
 	}
 	if err := decodeParams(params, &args); err != nil {
@@ -576,12 +671,12 @@ func opCanvasNodesCreate(ctx *Context, params json.RawMessage) (any, error) {
 	if strings.TrimSpace(args.CanvasID) == "" {
 		return nil, InvalidArg("invalid_params", "canvasId 必填")
 	}
-	if len(args.Nodes) == 0 || len(args.Nodes) > 8 {
-		return nil, InvalidArg("invalid_batch", "nodes 必须是 1..8 项的数组")
+	if len(args.Nodes) == 0 {
+		return nil, InvalidArg("invalid_batch", "nodes 至少需要 1 项")
 	}
 	drafts := make([]canvas.NodeDraft, 0, len(args.Nodes))
 	for _, node := range args.Nodes {
-		drafts = append(drafts, canvas.NodeDraft{Title: node.Title, Type: node.Type, Prompt: node.Prompt})
+		drafts = append(drafts, canvas.NodeDraft{Title: node.Title, Type: node.Type, Prompt: node.Prompt, PluginData: node.PluginData})
 	}
 	_, createdNodes, err := ctx.Domain.CreateUserCanvasNodes(ctx.UserID, args.CanvasID, drafts, args.ExpectedRevision)
 	if err != nil {
@@ -594,6 +689,60 @@ func opCanvasNodesCreate(ctx *Context, params json.RawMessage) (any, error) {
 		}
 		return map[string]any{"canvasId": args.CanvasID, "created": created}
 	})
+}
+
+func opCanvasCreate(ctx *Context, params json.RawMessage) (any, error) {
+	var args struct {
+		CanvasID  string `json:"canvasId"`
+		Title     string `json:"title"`
+		ProjectID string `json:"projectId"`
+		FolderID  string `json:"folderId"`
+	}
+	if err := decodeParams(params, &args); err != nil {
+		return nil, err
+	}
+	creator, ok := ctx.Domain.(CanvasProjectCreator)
+	if !ok {
+		return nil, Unsupported("canvas_create_unavailable", "当前工作区无法创建画布")
+	}
+	title := strings.TrimSpace(args.Title)
+	if title == "" {
+		title = "未命名画布"
+	}
+	doc := map[string]any{
+		"revision":    int64(0),
+		"title":       title,
+		"nodes":       []any{},
+		"connections": []any{},
+		"viewport":    map[string]any{"x": 0, "y": 0, "k": 1},
+	}
+	if id := strings.TrimSpace(args.CanvasID); id != "" {
+		if _, err := ctx.Domain.UserCanvasProject(ctx.UserID, id); err == nil {
+			return nil, Conflict("canvas_already_exists", "画布已存在", nil)
+		}
+		doc["id"] = id
+	}
+	if projectID := strings.TrimSpace(args.ProjectID); projectID != "" {
+		doc["projectId"] = projectID
+	}
+	if folderID := strings.TrimSpace(args.FolderID); folderID != "" {
+		doc["folderId"] = folderID
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return nil, AsError(err)
+	}
+	summary, err := creator.UpsertUserCanvasProject(ctx.UserID, raw)
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	return map[string]any{
+		"canvasId":  summary.ID,
+		"title":     summary.Title,
+		"revision":  summary.Revision,
+		"createdAt": summary.CreatedAt,
+		"updatedAt": summary.UpdatedAt,
+	}, nil
 }
 
 func opCanvasDocumentCommit(ctx *Context, params json.RawMessage) (any, error) {
@@ -627,6 +776,66 @@ func opCanvasDocumentCommit(ctx *Context, params json.RawMessage) (any, error) {
 		"title":     summary.Title,
 		"updatedAt": summary.UpdatedAt,
 	}, nil
+}
+
+func opCanvasDocumentPatch(ctx *Context, params json.RawMessage) (any, error) {
+	var args struct {
+		CanvasID             string                    `json:"canvasId"`
+		BaseRevision         *int64                    `json:"baseRevision"`
+		UpsertNodes          []map[string]any          `json:"upsertNodes"`
+		DeleteNodeIDs        []string                  `json:"deleteNodeIds"`
+		UpsertConnections    []map[string]any          `json:"upsertConnections"`
+		DeleteConnectionIDs  []string                  `json:"deleteConnectionIds"`
+		UpsertChatSessions   []map[string]any          `json:"upsertChatSessions"`
+		DeleteChatSessionIDs []string                  `json:"deleteChatSessionIds"`
+		Fields               map[string]any            `json:"fields"`
+		ExpectedNodes        map[string]map[string]any `json:"expectedNodes"`
+		ExpectedConnections  map[string]map[string]any `json:"expectedConnections"`
+		ExpectedChatSessions map[string]map[string]any `json:"expectedChatSessions"`
+		ExpectedFields       map[string]any            `json:"expectedFields"`
+		ForceHistorySnapshot bool                      `json:"forceHistorySnapshot"`
+	}
+	if err := decodeParams(params, &args); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(args.CanvasID) == "" || args.BaseRevision == nil || *args.BaseRevision < 0 {
+		return nil, InvalidArg("invalid_params", "canvasId 和有效 baseRevision 必填")
+	}
+	result, err := ctx.Domain.PatchUserCanvasDocument(ctx.UserID, args.CanvasID, canvas.DocumentPatch{
+		BaseRevision:         *args.BaseRevision,
+		UpsertNodes:          args.UpsertNodes,
+		DeleteNodeIDs:        args.DeleteNodeIDs,
+		UpsertConnections:    args.UpsertConnections,
+		DeleteConnectionIDs:  args.DeleteConnectionIDs,
+		UpsertChatSessions:   args.UpsertChatSessions,
+		DeleteChatSessionIDs: args.DeleteChatSessionIDs,
+		Fields:               args.Fields,
+		ExpectedNodes:        args.ExpectedNodes,
+		ExpectedConnections:  args.ExpectedConnections,
+		ExpectedChatSessions: args.ExpectedChatSessions,
+		ExpectedFields:       args.ExpectedFields,
+		ForceHistorySnapshot: args.ForceHistorySnapshot,
+	})
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	out := map[string]any{
+		"canvasId":           args.CanvasID,
+		"revision":           result.Summary.Revision,
+		"title":              result.Summary.Title,
+		"updatedAt":          result.Summary.UpdatedAt,
+		"serverAdvanced":     result.ServerAdvanced,
+		"mediaPreserved":     result.MediaPreserved,
+		"snapshotCaptured":   result.SnapshotCaptured,
+		"mergedFromRevision": result.MergedFromRevision,
+	}
+	if len(result.Document) > 0 {
+		var doc any
+		if json.Unmarshal(result.Document, &doc) == nil {
+			out["document"] = doc
+		}
+	}
+	return out, nil
 }
 
 func opCanvasEdgeCreate(ctx *Context, params json.RawMessage) (any, error) {

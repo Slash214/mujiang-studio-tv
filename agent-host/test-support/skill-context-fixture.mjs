@@ -33,3 +33,19 @@ export function serveEmptySkillContext(req,res) {
   res.end(JSON.stringify({code:0,data:{canvasId:decodeURIComponent(match[1]),sessionId:url.searchParams.get('sessionId'),scopeId:'fixture-empty-scope',revision:0,activePins:[],lifecycle:'active'}}));
   return true;
 }
+
+// Fake Go servers answer every host-state read the agent host makes per turn:
+// the empty skill context above and an empty list of enabled plugin packages.
+export function serveEmptyHostState(req,res) {
+  if(serveEmptySkillContext(req,res))return true;
+  const pathname = new URL(req.url,'http://fixture.local').pathname;
+  if(req.method==='GET' && pathname==='/api/plugins/packages/enabled'){
+    res.end(JSON.stringify({code:0,data:{packages:[]}}));
+    return true;
+  }
+  if(req.method==='GET' && pathname==='/api/assistant/runtime/mcp-servers'){
+    res.end(JSON.stringify({code:0,data:{fingerprint:'empty',servers:[]}}));
+    return true;
+  }
+  return false;
+}

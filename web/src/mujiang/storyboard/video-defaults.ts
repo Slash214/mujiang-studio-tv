@@ -1,6 +1,5 @@
 // 幕匠：分镜表批量生成视频时的模型和秒数取值（M7、M8）。
-// 目前函数体照搬现状，用来让测试复现问题；修复排在 T1 之后，设计见 docs/mujiang/设计-M6-M9.md。
-import { defaultComfyUIModelOption } from "@/lib/canvas/comfyui-model-option";
+// 修复排在 T1 之后，设计见 docs/mujiang/设计-M6-M9.md。
 import type { AiConfig } from "@/stores/use-config-store";
 import type { CanvasNodeData, CanvasNodeMetadata, StoryboardRow } from "@/types/canvas";
 
@@ -26,11 +25,12 @@ export type ComfyUIVideoSignals = {
  * 视频节点没选工作流时，下拉框默认显示的本机 ComfyUI 视频工作流。
  * 应按上游连线推断用途槽位（连了首帧 → 图生视频），再取该槽位的默认工作流。
  *
- * M8：现状是 defaultComfyUIModelOption(config, "video")，固定优先文生视频槽位。
+ * M8：路线 B 已删除 comfyui-model-option。槽位默认工作流由插件 PR 接回，这里先返回空串，测试保持 skip。
  */
 export function defaultComfyUIVideoOption(config: AiConfig, signals: ComfyUIVideoSignals): string {
+    void config;
     void signals;
-    return defaultComfyUIModelOption(config, "video");
+    return "";
 }
 
 /**

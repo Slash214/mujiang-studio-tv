@@ -80,12 +80,15 @@ func TestFailedVideoManualRecoveryResumesProviderDownloadCache(t *testing.T) {
 	if err := db.Create(&task).Error; err != nil {
 		t.Fatal(err)
 	}
-	ctx := generation.WithEndpoints(context.Background(), generation.Endpoints{BeefAPIVideoBaseURL: gateway.URL})
-	_, _, err = generation.RunVideoDownload(withProviderAnalytics(ctx, svc, task), "original", generation.VideoPollPolicy{
+	ctx := generation.WithEndpoints(context.Background(), generation.Endpoints{BeefTVVideoBaseURL: gateway.URL})
+	filePath, _, err := generation.RunVideoDownloadFile(withProviderAnalytics(ctx, svc, task), "original", generation.VideoPollPolicy{
 		Interval: time.Millisecond, MaxDownloadTries: 1, Sleep: generation.SleepContext,
-	}, func(ctx context.Context) ([]byte, string, error) {
-		return generation.GetExternalBinary(ctx, media.URL+"/video.mp4?signature=old")
+	}, func(ctx context.Context) (string, string, error) {
+		return generation.GetExternalVideoFile(ctx, media.URL+"/video.mp4?signature=old")
 	})
+	if filePath != "" {
+		_ = os.Remove(filePath)
+	}
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("initial download did not retain partial: %v", err)
 	}

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -6,6 +6,7 @@ import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { STORYBOARD_HEADER_HEIGHT, STORYBOARD_ROW_HEIGHT, storyboardTableHeight } from "@/lib/canvas/canvas-storyboard-layout";
 import { batchReferenceHandleY } from "@/lib/canvas/canvas-batch-table";
 import type { CanvasConnection, CanvasNodeData, ConnectionHandle, Position } from "@/types/canvas";
+import "./canvas-connections.css";
 
 export const ConnectionPath = React.memo(function ConnectionPath({
     connection,
@@ -14,6 +15,7 @@ export const ConnectionPath = React.memo(function ConnectionPath({
     fromScrollTop = 0,
     toScrollTop = 0,
     active,
+    spotlight = false,
     visualMode = "full",
     hideVisual = false,
     onSelect,
@@ -25,25 +27,37 @@ export const ConnectionPath = React.memo(function ConnectionPath({
     fromScrollTop?: number;
     toScrollTop?: number;
     active: boolean;
+    spotlight?: boolean;
     visualMode?: "full" | "hover-only";
     hideVisual?: boolean;
-    onSelect: () => void;
-    onContextMenu?: (event: ReactMouseEvent<SVGPathElement>) => void;
+    onSelect: (connectionId: string) => void;
+    onContextMenu?: (event: ReactMouseEvent<SVGPathElement>, connectionId: string) => void;
 }) {
     const theme = canvasThemes[useActiveTheme()];
-    const [hovered, setHovered] = useState(false);
-    const { pathD, startX, startY, endX, endY } = canvasConnectionPath(connection, from, to, fromScrollTop, toScrollTop);
-    const emphasized = active || hovered;
+    const { pathD, startX, startY, endX, endY } = useMemo(
+        () => canvasConnectionPath(connection, from, to, fromScrollTop, toScrollTop),
+        [connection, from, to, fromScrollTop, toScrollTop],
+    );
+    const emphasized = active && !spotlight;
     // The public read-only LibTV overview uses hairline, low-contrast graph
     // wires at 10% zoom. Keep the fixture's wires visually faithful without
     // changing the normal interactive connection treatment.
     const denseReadonlyWire = connection.id.startsWith("libtv-dense-");
-    const showVisual = shouldShowConnectionVisual({ visualMode, hovered, hideVisual });
+    // Hover-only paths stay mounted so crossing a wire never rebuilds SVG
+    // filters/gradients or invalidates the live-drag geometry.
+    const showVisual = !hideVisual;
     const showEmphasis = !hideVisual && emphasized && !denseReadonlyWire;
     const gradientId = `canvas-flow-${connection.id.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
     return (
-        <g data-canvas-connection-id={connection.id}>
+        <g
+            data-canvas-connection-id={connection.id}
+            data-connection-visual-mode={visualMode}
+            data-connection-active={active ? "true" : undefined}
+            data-connection-spotlight={spotlight ? "true" : undefined}
+            data-connection-dense={denseReadonlyWire ? "true" : undefined}
+            style={{ "--connection-hover-color": theme.accent.primary } as React.CSSProperties}
+        >
             {showEmphasis ? <defs>
                 <linearGradient id={gradientId} gradientUnits="userSpaceOnUse" x1={startX} y1={startY} x2={endX} y2={endY}>
                     <stop offset="0%" stopColor={theme.node.muted} stopOpacity={0.18} />
@@ -57,18 +71,16 @@ export const ConnectionPath = React.memo(function ConnectionPath({
                     <stop offset="100%" stopColor={theme.accent.primary} stopOpacity={0} />
                 </linearGradient>
             </defs> : null}
-            {/* 光晕：只在强调态渲染。blur 是 filter，成本随线条数量线性上升，
-                常态几十条线全开会明显掉帧，所以刻意只给悬停/选中的那一条。
-                垫在底衬描边之下，不改动常态可读性那几层。 */}
+            {/* 纯矢量半透明外晕：不使用 SVG/CSS blur filter，避免大画布缩放时分配数百 MB GPU 模糊纹理。 */}
             {showEmphasis ? <path
                 d={pathD}
                 stroke={theme.accent.primary}
-                strokeWidth="8"
+                strokeWidth="7"
                 vectorEffect="non-scaling-stroke"
-                strokeOpacity={0.18}
+                strokeOpacity={0.14}
                 fill="none"
                 strokeLinecap="round"
-                style={{ pointerEvents: "none", filter: "blur(3px)" }}
+                style={{ pointerEvents: "none" }}
             /> : null}
             <path
                 data-connection-id={connection.id}
@@ -79,16 +91,14 @@ export const ConnectionPath = React.memo(function ConnectionPath({
                 vectorEffect="non-scaling-stroke"
                 fill="none"
                 style={{ cursor: "pointer", pointerEvents: "stroke" }}
-                onMouseEnter={() => setHovered(true)}
-                onMouseLeave={() => setHovered(false)}
                 onClick={(event) => {
                     event.stopPropagation();
-                    onSelect();
+                    onSelect(connection.id);
                 }}
                 onContextMenu={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
-                    onContextMenu?.(event);
+                    onContextMenu?.(event, connection.id);
                 }}
             />
             {showVisual ? <path
@@ -107,10 +117,10 @@ export const ConnectionPath = React.memo(function ConnectionPath({
             {showVisual ? <path
                 className="canvas-connection-line"
                 d={pathD}
-                stroke={emphasized ? theme.accent.primary : theme.node.muted}
-                strokeWidth={denseReadonlyWire ? 0.75 : emphasized ? 2.8 : 1.5}
+                stroke={spotlight || emphasized ? theme.accent.primary : theme.node.muted}
+                strokeWidth={denseReadonlyWire ? 0.75 : spotlight ? 1.8 : emphasized ? 2.8 : 1.5}
                 vectorEffect="non-scaling-stroke"
-                strokeOpacity={denseReadonlyWire ? 0.16 : emphasized ? 0.95 : 0.62}
+                strokeOpacity={denseReadonlyWire ? 0.16 : spotlight ? 0.52 : emphasized ? 0.95 : 0.62}
                 fill="none"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -118,8 +128,8 @@ export const ConnectionPath = React.memo(function ConnectionPath({
                 style={{ pointerEvents: "none" }}
             /> : null}
             {showVisual ? <>
-                <circle cx={startX} cy={startY} r={denseReadonlyWire ? 0.35 : emphasized ? 3.5 : 2} fill={emphasized ? theme.accent.primary : theme.node.muted} fillOpacity={denseReadonlyWire ? 0.12 : emphasized ? 0.9 : 0.56} vectorEffect="non-scaling-stroke" style={{ pointerEvents: "none" }} />
-                <circle cx={endX} cy={endY} r={denseReadonlyWire ? 0.35 : emphasized ? 3.5 : 2} fill={emphasized ? theme.accent.primary : theme.node.muted} fillOpacity={denseReadonlyWire ? 0.12 : emphasized ? 0.9 : 0.56} vectorEffect="non-scaling-stroke" style={{ pointerEvents: "none" }} />
+                <circle cx={startX} cy={startY} r={denseReadonlyWire ? 0.35 : spotlight ? 2.5 : emphasized ? 3.5 : 2} fill={spotlight || emphasized ? theme.accent.primary : theme.node.muted} fillOpacity={denseReadonlyWire ? 0.12 : spotlight ? 0.56 : emphasized ? 0.9 : 0.56} vectorEffect="non-scaling-stroke" style={{ pointerEvents: "none" }} />
+                <circle cx={endX} cy={endY} r={denseReadonlyWire ? 0.35 : spotlight ? 2.5 : emphasized ? 3.5 : 2} fill={spotlight || emphasized ? theme.accent.primary : theme.node.muted} fillOpacity={denseReadonlyWire ? 0.12 : spotlight ? 0.56 : emphasized ? 0.9 : 0.56} vectorEffect="non-scaling-stroke" style={{ pointerEvents: "none" }} />
             </> : null}
             {showVisual && emphasized ? <path
                 className="canvas-connection-flow"
@@ -149,7 +159,7 @@ export const ConnectionPath = React.memo(function ConnectionPath({
             /> : null}
         </g>
     );
-}, (previous, next) => previous.connection === next.connection && previous.from === next.from && previous.to === next.to && previous.active === next.active && previous.visualMode === next.visualMode && previous.hideVisual === next.hideVisual && previous.fromScrollTop === next.fromScrollTop && previous.toScrollTop === next.toScrollTop);
+});
 
 export function canvasConnectionPath(connection: CanvasConnection, from: CanvasNodeData, to: CanvasNodeData, fromScrollTop = 0, toScrollTop = 0) {
     if (connection.pathD) return { pathD: connection.pathD, startX: from.position.x + from.width, startY: from.position.y + from.height / 2, endX: to.position.x, endY: to.position.y + to.height / 2 };
@@ -160,10 +170,6 @@ export function canvasConnectionPath(connection: CanvasConnection, from: CanvasN
     const dx = Math.abs(endX - startX);
     const curvature = Math.max(dx * 0.5, 50);
     return { pathD: `M ${startX} ${startY} C ${startX + curvature} ${startY}, ${endX - curvature} ${endY}, ${endX} ${endY}`, startX, startY, endX, endY };
-}
-
-export function shouldShowConnectionVisual({ visualMode, hovered, hideVisual }: { visualMode: "full" | "hover-only"; hovered: boolean; hideVisual: boolean }) {
-    return !hideVisual && (visualMode === "full" || hovered);
 }
 
 export function activeConnectionPath(node: CanvasNodeData | undefined, handle: ConnectionHandle, mouseWorld: Position, target?: CanvasNodeData, nodeScrollTop = 0) {

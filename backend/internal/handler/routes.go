@@ -1,18 +1,39 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
 
 	"infinite-canvas/backend/internal/app"
+	"infinite-canvas/backend/internal/editing"
+	"infinite-canvas/backend/internal/model"
 	localtask "infinite-canvas/backend/internal/task"
+	"infinite-canvas/backend/internal/textreplay"
 
 	"github.com/gin-gonic/gin"
 )
 
-func RegisterTaskRoutes(r *gin.RouterGroup, svc *app.Service, hostedProfile ...bool) {
+type taskRouteService interface {
+	workspaceOwners
+	runtimePolicies
+	serviceRuntimeSource
+	mediaUpscaleService
+	videoSubtitleEraseService
+	CompileTimelineRenderPlan(userID string, req app.TimelineRenderPlanRequest) (*editing.Plan, error)
+	TaskByClientOperation(userID, projectID, operationID string) (*model.Task, error)
+	Task(userID string, id string) (*model.Task, error)
+	TextReplay() *textreplay.Service
+	RetryTask(userID string, id string) (*model.Task, error)
+	QueryFailedVideoTask(ctx context.Context, userID string, taskID string) (*app.ProviderTaskQueryResult, error)
+	CancelTask(ctx context.Context, userID string, id string) (*model.Task, error)
+	TaskLogs(userID string, id string) ([]model.TaskLog, error)
+}
+
+func RegisterTaskRoutes(r *gin.RouterGroup, svc taskRouteService, hostedProfile ...bool) {
 	registerMediaUpscaleRoutes(r, svc)
+	registerVideoSubtitleEraseRoutes(r, svc)
 	r.POST("/tasks", func(c *gin.Context) {
 		if !requireTrustedDesktopWritePrincipal(c, "任务只能由当前桌面界面创建") {
 			return
@@ -23,7 +44,7 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *app.Service, hostedProfile ...b
 			return
 		}
 		policy, available := loadRuntimePolicy(c, svc)
-		if !available || !enforceRateLimit(c, "tasks:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
+		if !available || !enforcePolicyRateLimit(c, policy, "tasks:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
 			return
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<20)
@@ -51,7 +72,7 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *app.Service, hostedProfile ...b
 			return
 		}
 		policy, available := loadRuntimePolicy(c, svc)
-		if !available || !enforceRateLimit(c, "timeline-ts:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
+		if !available || !enforcePolicyRateLimit(c, policy, "timeline-ts:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
 			return
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
@@ -79,7 +100,7 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *app.Service, hostedProfile ...b
 			return
 		}
 		policy, available := loadRuntimePolicy(c, svc)
-		if !available || !enforceRateLimit(c, "timeline-render:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
+		if !available || !enforcePolicyRateLimit(c, policy, "timeline-render:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
 			return
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<20)
@@ -104,7 +125,7 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *app.Service, hostedProfile ...b
 			return
 		}
 		policy, available := loadRuntimePolicy(c, svc)
-		if !available || !enforceRateLimit(c, "timeline-plan:"+user.ID, policy.Request.CanvasWritePerMinute, time.Minute) {
+		if !available || !enforcePolicyRateLimit(c, policy, "timeline-plan:"+user.ID, policy.Request.CanvasWritePerMinute, time.Minute) {
 			return
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<20)
@@ -130,7 +151,7 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *app.Service, hostedProfile ...b
 			return
 		}
 		policy, available := loadRuntimePolicy(c, svc)
-		if !available || !enforceRateLimit(c, "depth-capture:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
+		if !available || !enforcePolicyRateLimit(c, policy, "depth-capture:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
 			return
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
@@ -159,9 +180,11 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *app.Service, hostedProfile ...b
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
+		projectID := c.Query("projectId")
 		tasks, err := requestTaskPort(c, svc).TasksWithOptions(user.ID, localtask.ListOptions{
 			Limit:      pageSize,
-			ProjectID:  c.Query("projectId"),
+			ProjectID:  projectID,
+			AllActive:  projectID != "" && c.Query("allActive") == "true",
 			ActiveOnly: c.Query("activeOnly") == "true",
 		})
 		if err != nil {
@@ -196,7 +219,11 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *app.Service, hostedProfile ...b
 		}
 		ok(c, task)
 	})
-	registerTaskTextReplayRoutes(r, svc, svc.TextReplay())
+	var replay *textreplay.Service
+	if !isNilService(svc) {
+		replay = svc.TextReplay()
+	}
+	registerTaskTextReplayRoutes(r, svc, replay)
 	r.POST("/tasks/:id/retry", func(c *gin.Context) {
 		if !requireTrustedDesktopWritePrincipal(c, "任务只能由当前桌面界面重试") {
 			return
@@ -224,7 +251,7 @@ func RegisterTaskRoutes(r *gin.RouterGroup, svc *app.Service, hostedProfile ...b
 			failService(c, err)
 			return
 		}
-		// 用户点「继续取回」：只有这个入口允许把 BeefAPI 没收到的托管原请求按原编号补交一次。
+		// 用户点「继续取回」：只有这个入口允许把 BeefTV 没收到的托管原请求按原编号补交一次。
 		task, err := requestTaskPort(c, svc).RecoverTask(localtask.WithManualRecovery(c.Request.Context()), user.ID, c.Param("id"))
 		if err != nil {
 			failService(c, err)

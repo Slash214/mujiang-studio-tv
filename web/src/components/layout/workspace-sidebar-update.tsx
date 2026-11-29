@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button, Popover } from "antd";
 import { useReducedMotion } from "motion/react";
 import { Download, LoaderCircle, RotateCcw } from "lucide-react";
@@ -20,6 +20,7 @@ import {
 import { useDesktopUpdate } from "@/hooks/use-desktop-update";
 import DiagnosticsPanel from "@/pages/settings/diagnostics-panel";
 
+import { WorkspaceSidebarTooltip } from "./workspace-sidebar-tooltip";
 import "./workspace-sidebar-update.css";
 
 type UpdateStatusLine = { title: string; detail: string; percent: number | null; tone: "active" | "paused" };
@@ -44,7 +45,7 @@ function statusLine(state: DesktopUpdateState, persistBusy: boolean, latest: str
     }
 }
 
-export function WorkspaceSidebarUpdate({ collapsed }: { collapsed: boolean }) {
+export function WorkspaceSidebarUpdate({ collapsed, leading }: { collapsed: boolean; leading?: ReactNode }) {
     const reducedMotion = useReducedMotion();
     const updater = useDesktopUpdate();
     const { state, persistBusy, actionBusy, runtime } = updater;
@@ -67,7 +68,9 @@ export function WorkspaceSidebarUpdate({ collapsed }: { collapsed: boolean }) {
     const elapsed = usePhaseElapsed(busy, persistBusy ? "saving" : `${state.status}:${state.phase ?? ""}`);
     const slow = elapsed >= 30 && (persistBusy || state.status === "installing" || state.phase === "verifying");
     const amount = state.totalBytes > 0 ? desktopUpdateProgressLabel(state) : "";
-    const tooltip = line ? [line.title, amount, line.detail].filter(Boolean).join("\n") : updateLabel;
+    const tooltip = enabled && state.status === "available" && !persistBusy
+        ? "当前有可用更新"
+        : line ? [line.title, amount, line.detail].filter(Boolean).join("\n") : updateLabel;
     const showBar = !persistBusy && ((state.status === "downloading" && state.phase !== "verifying") || (state.status === "installing" && state.phase === "extracting") || (line?.tone === "paused" && line.percent !== null));
     const barPercent = state.phase === "extracting" ? line?.percent ?? null : percent;
     const handleUpdate = () => {
@@ -88,13 +91,17 @@ export function WorkspaceSidebarUpdate({ collapsed }: { collapsed: boolean }) {
 
     return (
         <div className={cn("app-workspace-update", collapsed && "is-collapsed")} data-desktop-update-status={state.status} data-desktop-update-runtime={runtime}>
-            <AppChangelogButton className="app-workspace-update-version" showIcon={false} showVersion version={installed} versionClassName="tabular-nums" ariaLabel={installed ? `当前版本 ${installed}，查看更新日志` : "查看更新日志"} />
+            {leading ?? <AppChangelogButton className="app-workspace-update-version" showIcon={false} showVersion version={installed} versionClassName="tabular-nums" ariaLabel={installed ? `当前版本 ${installed}，查看更新日志` : "查看更新日志"} />}
                 <Popover open={collapsed && Boolean(line)} content={collapsed ? statusContent : null} placement="rightBottom" arrow={false} rootClassName="app-workspace-update-popover">
                 <div className="app-workspace-update-progress" role="status" aria-live="polite">
                     {!line ? <span className="sr-only">{updateLabel}</span> : null}
-                    <button type="button" className={cn("app-workspace-update-action", showControls && "has-update", busy && "is-busy")} disabled={!enabled || busy} onClick={() => void handleUpdate()} aria-label={updateLabel} title={tooltip}>
-                        {busy ? <LoaderCircle className="size-4 animate-spin" strokeWidth={1.8} aria-hidden="true" /> : state.status === "error" ? <RotateCcw className="size-4" strokeWidth={1.8} aria-hidden="true" /> : <Download className="size-4" strokeWidth={1.8} aria-hidden="true" />}
-                    </button>
+                    <WorkspaceSidebarTooltip title={tooltip}>
+                        <span className="app-workspace-update-trigger">
+                            <button type="button" className={cn("app-workspace-update-action", showControls && "has-update", busy && "is-busy")} disabled={!enabled || busy} onClick={() => void handleUpdate()} aria-label={updateLabel}>
+                                {busy ? <LoaderCircle className="size-4 animate-spin" strokeWidth={1.8} aria-hidden="true" /> : state.status === "error" ? <RotateCcw className="size-4" strokeWidth={1.8} aria-hidden="true" /> : <Download className="size-4" strokeWidth={1.8} aria-hidden="true" />}
+                            </button>
+                        </span>
+                    </WorkspaceSidebarTooltip>
                 </div>
                 </Popover>
                 {!collapsed ? statusContent : null}

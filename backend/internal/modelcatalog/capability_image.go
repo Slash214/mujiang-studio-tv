@@ -34,7 +34,7 @@ func DefaultImageCapabilityConfig(protocol string, modelName string) *ImageCapab
 		}
 	}
 	if family := providerpreset.SeedreamFamily(modelName); family != "" {
-		modern := family == "pro" || family == "flash"
+		modern := family == "5.5" || family == "pro" || family == "flash"
 		sizes := []string{"2K", "4K"}
 		refs := 14
 		if modern {
@@ -47,7 +47,7 @@ func DefaultImageCapabilityConfig(protocol string, modelName string) *ImageCapab
 		}
 		return &ImageCapabilityConfig{References: ImageReferenceConfig{PromptMaxChars: 32000, MaxImages: refs, MaxImageBytes: 30 * 1024 * 1024}, Size: ImageSizeConfig{Parameter: "size", Values: sizes, Default: "2K", AllowCustom: true}, Quality: ImageQualityConfig{Default: "auto"}, TransparentBackground: VideoBooleanConfig{Supported: modern}, SequentialGeneration: VideoBooleanConfig{Supported: !modern}, ResponseFormat: ImageResponseFormat{Supported: true}, OutputFormat: ParameterSupport{Supported: modern || family == "lite"}, MaxOutputs: 15}
 	}
-	if contract, ok := providerpreset.BeefAPIImageContract(modelName); ok && protocol == "openai-image" {
+	if contract, ok := providerpreset.BeefTVImageContract(modelName); ok && protocol == "openai-image" {
 		values := make([]string, 0, len(contract.Sizes))
 		for ratio := range contract.Sizes {
 			values = append(values, ratio)
@@ -64,7 +64,7 @@ func DefaultImageCapabilityConfig(protocol string, modelName string) *ImageCapab
 		}
 		return &ImageCapabilityConfig{
 			References: ImageReferenceConfig{PromptMaxChars: contract.PromptMaxChars, MaxImages: contract.MaxImages, MaxImageBytes: contract.MaxImageBytes},
-			Size:       ImageSizeConfig{Parameter: "size", Values: values, Default: "1:1", AllowCustom: contract.MinSide != contract.MaxSide, Presets: presets},
+			Size:       ImageSizeConfig{Parameter: "size", Values: values, Default: "1:1", AllowCustom: len(presets) == 0 && contract.MinSide != contract.MaxSide, Presets: presets},
 			Quality:    ImageQualityConfig{Default: "auto"}, MaxOutputs: max(1, contract.FixedOutputs), FixedOutputs: contract.FixedOutputs, GenerationOutputs: contract.GenerationOutputs,
 			ResponseFormat: ImageResponseFormat{Supported: contract.FixedOutputs > 0},
 		}
@@ -78,7 +78,7 @@ func DefaultImageCapabilityConfig(protocol string, modelName string) *ImageCapab
 		OutputFormat:          ParameterSupport{Supported: true},
 		MaxOutputs:            15,
 	}
-	if name := strings.ToLower(strings.TrimSpace(modelName)); protocol == "openai-image" && (name == "gpt-image-2.5-flare" || name == "gpt-image-2.5-sunburst") {
+	if isExtendedGPTImageModel(protocol, modelName) {
 		image.Quality.Values = []string{"auto", "low", "medium", "high", "xhigh", "max"}
 	}
 	if protocol == "openai-image" && strings.EqualFold(strings.TrimSpace(modelName), "gpt-image-2") {
@@ -150,7 +150,7 @@ func defaultImageSizeValues() []string {
 	return []string{
 		"auto", "1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "21:9", "9:16",
 		"1024x1024", "1360x1024", "1024x1360", "1536x1024", "1024x1536", "1024x1280", "1280x1024", "2048x880", "1824x1024", "1024x1824",
-		"2048x2048", "2304x1728", "1728x2304", "2496x1664", "1664x2496", "1792x2240", "2240x1792", "3136x1344", "2752x1536", "1536x2752",
+		"2048x2048", "2304x1728", "1728x2304", "2496x1664", "1664x2496", "1792x2240", "2240x1792", "3024x1296", "2560x1440", "1440x2560",
 		"2880x2880", "3264x2448", "2448x3264", "3504x2336", "2336x3504", "2560x3200", "3200x2560", "3808x1632", "3840x2160", "2160x3840",
 	}
 }
@@ -242,8 +242,8 @@ func capabilityImageSizeFromConfig(size ImageSizeConfig) *CapabilityImageSize {
 }
 
 func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
-	if value.References.PromptMaxChars < 1 || value.References.PromptMaxChars > 1000000 {
-		return kernel.BadAuthRequest("提示词最大字符数必须在 1-1000000 之间")
+	if value.References.PromptMaxChars < 0 || value.References.PromptMaxChars > 1000000 {
+		return kernel.BadAuthRequest("提示词最大字符数必须在 0-1000000 之间，0 表示交由服务商校验")
 	}
 	if value.References.MaxImages < 0 || value.References.MaxImages > 100 || value.References.MaxImageBytes < 0 {
 		return kernel.BadAuthRequest("图片引用限制无效")
@@ -336,13 +336,28 @@ func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
 	return nil
 }
 
+func isExtendedGPTImageModel(protocol, modelName string) bool {
+	name := strings.ToLower(strings.TrimSpace(modelName))
+	if protocol != "openai-image" || !strings.HasPrefix(name, "gpt-image-") {
+		return false
+	}
+	suffix := strings.TrimPrefix(name, "gpt-image-")
+	return suffix == "2.5" || suffix == "2.5-flare" || suffix == "2.5-sunburst" || suffix == "2.6" || suffix == "2.6-flare" || suffix == "2.6-sunburst"
+}
+
 // Upgrade only the old built-in GPT image choices; keep other stored limits.
 func applyModelSpecificImageCapability(profile *ImageCapabilityConfig, protocol string, modelName string, _ string) *ImageCapabilityConfig {
-	if providerpreset.SeedreamFamily(modelName) != "" || isMossImageModel(modelName) {
+	if providerpreset.SeedreamFamily(modelName) != "" {
 		return DefaultImageCapabilityConfig(protocol, modelName)
 	}
+	if isMossImageModel(modelName) {
+		if profile == nil {
+			return DefaultImageCapabilityConfig(protocol, modelName)
+		}
+		return profile
+	}
 	name := strings.ToLower(strings.TrimSpace(modelName))
-	if profile == nil || protocol != "openai-image" || (name != "gpt-image-2" && name != "gpt-image-2.5-flare" && name != "gpt-image-2.5-sunburst") {
+	if profile == nil || protocol != "openai-image" || (name != "gpt-image-2" && !isExtendedGPTImageModel(protocol, name)) {
 		return profile
 	}
 	result := *profile
@@ -373,8 +388,8 @@ func validateImageTask(profile *ImageCapabilityConfig, input TaskInput) error {
 	if !sourced {
 		profile = applyModelSpecificImageCapability(profile, input.Config.InterfaceType, input.Config.Model, input.Config.APIFormat)
 	}
-	if !sourced && providerpreset.IsBeefAPIEndpoint(input.Config.BaseURL) {
-		if contract, ok := providerpreset.BeefAPIImageContract(input.Config.Model); ok {
+	if !sourced && providerpreset.IsBeefTVEndpoint(input.Config.BaseURL) {
+		if contract, ok := providerpreset.BeefTVImageContract(input.Config.Model); ok {
 			profile = DefaultImageCapabilityConfig(contract.Protocol, input.Config.Model)
 			if _, err := contract.PixelSize(input.Config.Size); err != nil {
 				return kernel.BadAuthRequest(err.Error())
@@ -398,6 +413,9 @@ func validateImageTask(profile *ImageCapabilityConfig, input TaskInput) error {
 	}
 	modelName := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(input.Config.Model)), "models/")
 	if len(input.ReferenceImages) > profile.References.MaxImages {
+		if profile.References.MaxImages == 0 {
+			return kernel.BadAuthRequest("当前图片模型仅支持文生图，不支持图片重绘")
+		}
 		return kernel.BadAuthRequest(fmt.Sprintf("当前图片模型最多支持 %d 张参考图", profile.References.MaxImages))
 	}
 	for _, media := range input.ReferenceImages {
@@ -405,7 +423,11 @@ func validateImageTask(profile *ImageCapabilityConfig, input TaskInput) error {
 			return kernel.BadAuthRequest("参考图片文件超过当前模型大小限制")
 		}
 	}
-	if input.Mask != nil && !profile.References.MaskSupported {
+	localComposite := metadataString(input.Metadata, "maskEditMode") == "local-composite"
+	if localComposite && (input.Mask == nil || len(input.ReferenceImages) != 1) {
+		return kernel.BadAuthRequest("局部融合需要一张原图和一张蒙版")
+	}
+	if input.Mask != nil && !profile.References.MaskSupported && !localComposite {
 		return kernel.BadAuthRequest("当前图片模型不支持蒙版编辑")
 	}
 	if profile.Size.Parameter != "none" && !profile.Size.AllowCustom && strings.TrimSpace(input.Config.Size) != "" && !containsCapabilityString(profile.Size.Values, input.Config.Size) {

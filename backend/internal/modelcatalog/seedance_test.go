@@ -19,6 +19,8 @@ func TestSeedance2FamilyIdentifiesRouteByProtocolAndModel(t *testing.T) {
 		{"volcengine-ark-video", "bytedance/dreamina-seedance-2-5-flash", true, true, true},
 		{"volcengine-ark-agent-plan-video", "dreamina-seedance-2.5", true, true, true},
 		{"newapi-channel-2", "seedance-2.5-pro", true, false, true},
+		{"newapi", "seedance-2-5", true, false, true},
+		{"openai-videos", "seedance-2-5-260628", true, false, true},
 		{"newapi", "doubao-seedance-2-0", true, false, false},
 		{"openai", "seedance-2-0-fast", true, false, false},
 		{"openai-videos", "SEEDANCE-2-0", true, false, false},
@@ -52,6 +54,7 @@ func TestSeedanceDefaultCapabilityFollowsDocumentedLimits(t *testing.T) {
 		{"2.0 Pro", "volcengine-ark-video", "doubao-seedance-2-0-pro", 9, 3, 3, 15, false},
 		{"2.0 Flash", "newapi-channel-2", "seedance-2-0-fast", 9, 3, 3, 15, false},
 		{"2.5", "volcengine-ark-video", "doubao-seedance-2-5-pro", 30, 10, 10, 30, true},
+		{"2.5 external hyphen", "newapi", "seedance-2-5", 30, 10, 10, 30, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -217,8 +220,11 @@ func TestSeedanceReferenceMinimumsAndRouteIdentification(t *testing.T) {
 		if got := pixels("volcengine-ark-video", ""); got != documentedSeedanceVideoMinPixels {
 			t.Errorf("ark = %d", got)
 		}
-		if got := pixels("newapi-channel-2", "https://beefapi.com/v1"); got != documentedSeedanceVideoMinPixels {
+		if got := pixels("newapi-channel-2", "https://beeftv.app/v1"); got != documentedSeedanceVideoMinPixels {
 			t.Errorf("material host = %d", got)
+		}
+		if got := pixels("newapi-channel-2", "https://legacy.example.com/v1"); got != OfficialSeedanceVideoMinPixels {
+			t.Errorf("legacy beeftv host = %d", got)
 		}
 		if got := pixels("newapi-channel-2", "https://relay.example.com/v1"); got != OfficialSeedanceVideoMinPixels {
 			t.Errorf("custom host = %d", got)
@@ -330,10 +336,10 @@ func TestSeedanceProFlashResolutionAndReferenceRolesTable(t *testing.T) {
 			wantTaskTypeConst: true,
 		},
 		{
-			name:      "saved draft with 1s duration and 1s audio is tightened to documented floors",
-			protocol:  "newapi-channel-2",
-			model:     "seedance-2.0",
-			baseURL:   "https://relay.example.com/v1",
+			name:     "saved draft with 1s duration and 1s audio is tightened to documented floors",
+			protocol: "newapi-channel-2",
+			model:    "seedance-2.0",
+			baseURL:  "https://relay.example.com/v1",
 			saved: &ModelCapabilityConfig{
 				Version: 1,
 				Video: &VideoCapabilityConfig{
@@ -367,10 +373,10 @@ func TestSeedanceProFlashResolutionAndReferenceRolesTable(t *testing.T) {
 			wantTaskTypeConst: false,
 		},
 		{
-			name:      "legacy zero-reference BeefAPI profile repairs omni reference slots",
+			name:      "legacy zero-reference BeefTV profile repairs omni reference slots",
 			protocol:  "newapi-channel-2",
 			model:     "doubao-seedance-2-0-260128",
-			channelID: "beefapi",
+			channelID: "beeftv",
 			saved: &ModelCapabilityConfig{
 				Version: 1,
 				Video: &VideoCapabilityConfig{
@@ -468,11 +474,12 @@ func TestSeedance25DraftAndDraftToFinalCapabilityAndValidation(t *testing.T) {
 		t.Fatalf("expected valid draft_to_final reference media, got %v", err)
 	}
 
-	// Reject 480p for draft_to_final
-	invalid480 := validInput
-	invalid480.Config.VQuality = "480p"
-	if err := ValidateVideoTaskParameters(video, invalid480); err == nil {
-		t.Fatal("expected 480p draft_to_final to be rejected")
+	for _, resolution := range []string{"480p", "720p"} {
+		invalid := validInput
+		invalid.Config.VQuality = resolution
+		if err := ValidateVideoTaskParameters(video, invalid); err == nil {
+			t.Errorf("expected %s draft_to_final to be rejected", resolution)
+		}
 	}
 
 	// Reject missing videoDraftTaskId
@@ -520,7 +527,7 @@ func TestSeedance25DraftAndDraftToFinalCapabilityAndValidation(t *testing.T) {
 		Capability:       "video",
 		Protocol:         "newapi",
 		Model:            "seedance-2.5",
-		ChannelID:        "beefapi",
+		ChannelID:        "beeftv",
 		CapabilityConfig: legacy25,
 	})
 	if err != nil {
@@ -541,7 +548,7 @@ func TestSeedance25DraftAndDraftToFinalCapabilityAndValidation(t *testing.T) {
 		Capability:       "video",
 		Protocol:         "newapi",
 		Model:            "seedance-2.5",
-		ChannelID:        "beefapi",
+		ChannelID:        "beeftv",
 		CapabilityConfig: &nonZeroRefs,
 	})
 	if err != nil {

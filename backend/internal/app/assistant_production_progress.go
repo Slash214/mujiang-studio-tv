@@ -2,11 +2,11 @@ package app
 
 import (
 	"encoding/json"
-	"reflect"
 	"strings"
 
 	"gorm.io/gorm"
 	"infinite-canvas/backend/internal/assistantturns"
+	"infinite-canvas/backend/internal/canvas"
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/operations"
 )
@@ -19,14 +19,11 @@ func (s *Service) prepareAssistantProduction(tx *gorm.DB, receipt *model.Assista
 	if err := tx.First(&source, "turn_id = ? AND user_id = ?", receipt.SourceTurnID, receipt.UserID).Error; err != nil {
 		return false, err
 	}
-	if source.GenerationAuthorizationJSON == "" {
-		return true, nil
-	}
-	var plan operations.GenerationAuthorization
-	if err := json.Unmarshal([]byte(source.GenerationAuthorizationJSON), &plan); err != nil {
+	plan, err := operations.LookupConfirmedOrderPlanInTx(tx, receipt.UserID, receipt.CanvasID, receipt.SourceTurnID, receipt.ProposalID)
+	if err != nil {
 		return false, err
 	}
-	if plan.SourceTurnID == "" {
+	if plan == nil || plan.SourceTurnID == "" {
 		return true, nil
 	}
 	if source.Undone || source.ContinuationInvalidated || plan.SourceTurnID != source.TurnID || plan.ProposalID != receipt.ProposalID {
@@ -54,7 +51,7 @@ func (s *Service) prepareAssistantProduction(tx *gorm.DB, receipt *model.Assista
 	if err != nil {
 		return false, err
 	}
-	if !reflect.DeepEqual(current, plan.Targets) {
+	if !operations.GenerationTargetsEqual(current, plan.Targets) {
 		return false, &assistantturns.Error{Reason: "continuation_intent_changed", Message: "制作方案已修改，自动制作已停止，请确认新的方案"}
 	}
 	saved, planned := map[string]bool{}, map[string]bool{}
@@ -63,7 +60,7 @@ func (s *Service) prepareAssistantProduction(tx *gorm.DB, receipt *model.Assista
 	failed, running, targetChanged, changed := false, false, false, false
 	for _, target := range plan.Targets {
 		planned[target.NodeID] = true
-		key := productionTaskKey(plan, target.NodeID)
+		key := productionTaskKey(*plan, target.NodeID)
 		task, err := domain.repo.TaskByClientOperation(receipt.UserID, key)
 		if err != nil {
 			return false, err
@@ -112,9 +109,7 @@ func (s *Service) prepareAssistantProduction(tx *gorm.DB, receipt *model.Assista
 			failed = true
 			allSaved = false
 			if task.Status == model.TaskStatusFailed || task.Status == model.TaskStatusCancelled {
-				if syncProductionNodeFailure(node, meta, task, key) {
-					changed = true
-				}
+				changed = syncProductionNodeFailure(meta, task, key, inspection.Projection.Outcome) || changed
 			}
 		case assistantturns.TargetBindingReady:
 			saved[target.NodeID] = true
@@ -158,32 +153,13 @@ func (s *Service) prepareAssistantProduction(tx *gorm.DB, receipt *model.Assista
 	if len(ready) == 0 {
 		return false, nil
 	}
-	_, err = domain.admitProductionTargets(receipt.UserID, receipt.CanvasID, plan, ready)
+	_, err = domain.admitProductionTargets(receipt.UserID, receipt.CanvasID, *plan, ready)
 	return false, err
 }
 
-func syncProductionNodeFailure(node, meta map[string]any, task *model.Task, key string) bool {
-	if node == nil || task == nil {
-		return false
-	}
-	if meta == nil {
-		meta = map[string]any{}
-		node["metadata"] = meta
-	}
-	changed := false
-	for field, value := range map[string]any{
-		"taskId":                    task.ID,
-		"taskStatus":                string(task.Status),
-		"taskClientOperationId":     key,
-		"generationSubmissionState": "accepted",
-		"status":                    "error",
-		"error":                     task.Error,
-		"errorDetails":              task.Error,
-	} {
-		if meta[field] != value {
-			meta[field] = value
-			changed = true
-		}
-	}
-	return changed
+// Inspection only reports a failure for the node that still references the task.
+func syncProductionNodeFailure(meta map[string]any, task *model.Task, key string, outcome model.TaskOutcome) bool {
+	receiptChanged := meta["taskClientOperationId"] != key || meta["generationSubmissionState"] != "accepted"
+	meta["taskClientOperationId"], meta["generationSubmissionState"] = key, "accepted"
+	return canvas.ApplyTaskFailureMetadata(meta, canvas.TaskFailure{TaskID: task.ID, TaskStatus: string(task.Status), Message: task.Error, Outcome: outcome}) || receiptChanged
 }

@@ -74,7 +74,7 @@ func (e *ReferenceUploadError) Error() string {
 }
 func (e *ReferenceUploadError) Unwrap() error { return e.Cause }
 func (e *ReferenceUploadError) Is(target error) bool {
-	return e.Meta.Stage == "put" && target == errBeefAPISeedanceUploadUnavailable
+	return e.Meta.Stage == "put" && target == errBeefTVSeedanceUploadUnavailable
 }
 
 func referenceUploadError(ctx context.Context, cause error) *ReferenceUploadError {
@@ -93,15 +93,5 @@ func referenceUploadError(ctx context.Context, cause error) *ReferenceUploadErro
 		upload.Detail = firstNonEmpty(fields.Message, http.StatusText(httpErr.StatusCode))
 	}
 	upload.Detail = DiagnosticSummary(upload.Detail)
-	return upload
-}
-
-func referenceUploadAddressError(ctx context.Context, cause error) *ReferenceUploadError {
-	upload := referenceUploadError(referenceUploadStage(ctx, "put"), cause)
-	upload.Code = "upload_address_invalid"
-	// These are local DNS validation results, never upstream-provided messages.
-	if strings.Contains(cause.Error(), "外部服务域名解析失败") || strings.Contains(cause.Error(), "外部服务域名没有可用地址") {
-		upload.Code = "upload_transport_error"
-	}
 	return upload
 }

@@ -16,21 +16,14 @@ description: 在宿主机启动BeefTV前后端开发服务
 脚本会：
 
 - 使用 `.local/project-workbench-debug` 作为后端 SQLite 开发数据目录；
-- 检查 Go、Bun、Node.js 和编译 SQLite 所需的 GCC，并尝试识别 D 盘的便携工具链；
-- 将 Go 构建缓存、模块缓存、临时文件和 GOPATH 放在 `.local/cache` 下；
+- 创建 `.local/cache/go-build` 和 `.local/cache/go-mod` 缓存目录；
 - 首次启动时，如果 `web/node_modules` 不存在，执行 `bun install --frozen-lockfile`；
-- 在后台运行后端和前端，日志及启动进程 ID 写入 `.local/logs`；
-- 将前端 `/api` 请求代理到 `http://127.0.0.1:18080`。
+- 打开两个 PowerShell 窗口，分别运行后端和前端；
+- 将前端 `/api` 请求代理到 `http://127.0.0.1:8080`。
 
-脚本还会编译后端及配套 `cli/beeftv.exe` 到 `.local/runtime`，安装锁定版本的 `agent-host` 依赖，并在没有现有配置时创建开发数据目录下的 `agent_config.json`，使用 Node.js 运行源码中的 Agent 宿主。已有配置保留，不自动覆盖。
+启动后访问 [http://localhost:3000](http://localhost:3000)。后端健康检查地址是 [http://127.0.0.1:8080/api/health](http://127.0.0.1:8080/api/health)。
 
-这一启动方式启用与桌面版相同的运行时和鉴权，不要求先打包 Wails。`CANVAS_DEV_SESSION_FILE` 必须指向数据目录内的 `dev-session.json`，且后端必须监听回环地址。Vite 通过 `BEEFTV_DEV_SESSION_FILE` 在服务端读取临时凭据，只为本机同源 API 请求附加凭据；`.local` 不允许通过 Vite 文件服务访问。正常退出删除会话文件，异常退出后的旧文件在下次启动前移除。不要分享会话文件，也不要将这个开发代理暴露到公网。
-
-外部 Agent 页面提供客户端接入配置，并不负责安装或运行 Codex、Cursor 等应用。画布助手还需要有效的文本模型配置；宿主就绪不等于已通过付费模型验收。
-
-启动后访问 [http://localhost:13000](http://localhost:13000)。通过开发代理检查健康状态：[http://localhost:13000/api/health/live](http://localhost:13000/api/health/live)。后端直接访问需要启动凭据。首次编译期间后端可能尚未就绪，可查看 `.local/logs/backend.stderr.log`。
-
-脚本仅监听本机，使用固定端口：前端 `13000`，后端 `18080`。如果端口被占用，脚本会先退出，不会关闭已有进程。停止服务时，先核对 `.local/logs/local-processes.json` 中记录的启动进程仍属于本次开发会话，再结束对应进程树；不要按进程名批量结束其他 Go 或 Bun 服务。
+脚本使用固定的本地开发端口：前端 `3000`，后端 `8080`。如果端口被占用，脚本会先退出，不会关闭已有进程。请分别在两个开发窗口中按 `Ctrl+C` 停止服务。
 
 如果 PowerShell 的执行策略阻止脚本运行，可以只对当前进程临时放行：
 
@@ -123,7 +116,7 @@ curl -s -X POST http://127.0.0.1:8082/inference \
 | 变量 | 用途 |
 | --- | --- |
 | `BEEFTV_BASE_URL` | 本机工作区地址，默认 `http://127.0.0.1:8080/api`；只接受回环主机 |
-| `BEEFTV_OWNER_TOKEN` | owner 凭据：可执行写操作、登记客户端；运行时会把它写到数据目录下 0600 的文件 |
+| `BEEFTV_OWNER_TOKEN` | owner 凭据：可执行写操作、登记客户端；运行时会把它写到数据目录下只有当前用户可读的文件（macOS 和 Linux 为 0600，Windows 上不继承数据目录的访问权限） |
 | `BEEFTV_CLIENT_ID` / `BEEFTV_CLIENT_TOKEN` | 已登记客户端凭据：能力模式由服务端登记决定，不能自我提升 |
 | `BEEFTV_DESKTOP_TOKEN` | 仅供桌面管理操作（如登记客户端）通过入口守卫；不要交给外部 Agent |
 
@@ -131,7 +124,7 @@ curl -s -X POST http://127.0.0.1:8082/inference \
 
 - 已登记的外部客户端只需自身凭据，即可访问同一个桌面工作区的 `/api/ops` 和 `/api/ops/:op`。它不能访问其他桌面 API、登记客户端或签发 UI 写会话。不要向外部 Agent 分发 owner 或桌面壳凭据。
 - 内置 UI 通过 Wails 绑定获得独立的短期引导凭据，再签发 UI 会话；单独出示桌面启动令牌不能取得助手写会话。
-- 客户端登记（`beeftv client register`）按合同需要 owner 凭据；桌面形态下同时需要桌面启动令牌。令牌值只在本机进程环境与本机 0600 文件里流转，不写入日志、不写进文档示例。
+- 客户端登记（`beeftv client register`）按合同需要 owner 凭据；桌面形态下同时需要桌面启动令牌。令牌值只在本机进程环境与本机只有当前用户可读的文件里流转；旧版本写下的凭据文件和客户端登记会在启动时收紧，不写入日志、不写进文档示例。
 
 面向脚本批量使用的完整命令、退出码与幂等约定见 [beeftv 命令行基础使用](beeftv-cli.mdx)。
 
@@ -141,35 +134,18 @@ curl -s -X POST http://127.0.0.1:8082/inference \
 
 打包脚本在临时目录使用 Bun 和 `agent-host/bun.lock` 安装冻结的 production 依赖，再以随包 Node 验证 SDK 导入。它不会复制开发目录中的 `node_modules`，也不会在缺少运行时时回退到系统 Node。两个发行入口分别为 `scripts/build-beeftv-release.sh` 和 `scripts/build-beeftv-windows-release.ps1`。
 
-## 本机 ComfyUI 工作流
-
-本地工作区默认启用原生 ComfyUI；插件状态接口与任务执行使用同一启用规则，不需要先激活云端插件。更新代码不会替换已保存的工作流、字段映射或模型配置。
-
-### Qwen Image 2.1 图片工作流
-
-`scripts/prepare-qwen-image-workflows.mjs` 接收文生图 API JSON、图片编辑子图 JSON 和一个新的输出目录，保留原文件并生成用于接入的 API JSON 与字段映射。脚本不保存工作区配置，也不提交生成任务；安装时应使用带 `expectedRevision` 的工作区模型配置接口，仅追加条目，保留既有工作流及默认绑定。
-
-文生图通过画幅与像素量选择输出尺寸。图片编辑以第一张图为底图，支持至多十张图片，提示词使用 `<image1>`、`<image2>` 标明各图用途；默认按第一张图尺寸执行，只有开启“自定义尺寸”后才使用自定义宽高。参考图缩放值为 0 时保持输入尺寸并按模型要求对齐，超大图片应主动选择缩放值。该编辑工作流没有蒙版重绘输入。
-
-接入版本保持源文件选定的 INT8 主模型、INT8 编码器、BF16 VAE 和采样参数；将关闭的提示词扩写分支内联为直接提示词输入。编辑模板扩展空白参考槽位，每次提交仅保留实际传入的图片及对应连线，未连接槽位不会使用模板示例图片。原始工作流不受裁剪影响。原生 ComfyUI 参数覆盖保留数字、布尔值及字符串的类型，避免把字符串 `"false"` 当作打开开关。
-
-字段与任务参数验证不等于实际生成验收；画面质量、耗时及人物一致性需要另行生成样片确认。
-
-本机图片和视频任务分别使用 `comfyui-local-image`、`comfyui-local-video` 接口类型，由任务准入和工作流执行器共同识别。配置需要 ComfyUI 地址及非空的 API 格式 `workflowJson`，不要求云端 API Key。普通编辑器工作流需先在 ComfyUI 中导出为 API 格式。
-
-ComfyUI 地址仍受上游地址校验约束。本机或局域网部署需通过 `CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS` 精确放行实际主机；配置保存成功不代表服务已启动或模型、节点已齐全。联调时应分别验证图片与视频任务成功、资源可读取，以及结果已绑定到画布节点。
-
-### FastH3 Omni 参考工作流
-
-`fixtures/workflows/fasth3-omni-r2v-8step.json` 是独立的 ComfyUI API 模板，使用 FastH3 Omni INT8 主模型、原始编码器和 VAE、8 步采样，保留原工作流的注意力设置，不叠加人物写实或 Turbo LoRA。导入「参考主体生视频」后检查字段映射，显式选中的 Omni 工作流不会因添加视频参考而自动切换到其他视频工作流。
-
-模板支持 9 张图片、3 段视频、3 段独立音频，总数最多 12，至少一张图片或一段视频。平台提交前在任务副本上移除未使用的空引用槽位；保存的模板和原工作流不变。提示词直接传给条件节点，使用 `<Picture 1>`、`<Video 1>`、`<Audio 1>` 按各类型输入顺序引用。
-
-视频通过 VideoHelperSuite 的 `VHS_LoadVideo` 按 24 FPS 读取，当前模板仅引用视频画面，声音通过独立音频槽输入，避免原生条件节点将视频声轨占用到 `<Audio n>` 编号。需要视频原声时，先提取为独立音频再引用。参考视频建议 2–15 秒；当前原生节点会截取超过目标输出时长的视频，不能将其视为完整长视频理解。默认 5 秒会按 H3 的 `17k+5` 帧约束对齐到 124 帧（约 5.17 秒）。
-
-模板中的空文件名由平台替换，不能在 ComfyUI 中不填写素材直接运行。导入、节点检查和测试通过只表示接线与参数合同成立，画面与声音效果仍需要单独生成验收。
-
 ## Docker 开发
+
+源码构建并运行本地工作区可分别执行：
+
+```bash
+./scripts/beeftv-docker.sh build
+./scripts/beeftv-docker.sh start
+```
+
+脚本使用 `docker-compose.local.yml`。`build` 只构建镜像，`start` 使用已有镜像启动并等待健康检查；另支持 `status`、`logs` 和 `stop`。不会自动读取机器私有覆盖文件或授予构建过程宿主机网络权限。
+
+后端镜像包含 Node.js、锁定依赖的 `agent-host`、FFmpeg、ffprobe 及用于中文字幕的 Noto CJK 字体。宿主通过与后端可执行文件相邻的 `agent-host/runtime/bin/node` 启动，使用 `/data` 保存工作区数据。浏览器信任及操作授权仍按现有 API 规则校验；包含宿主不代表自动获得写权限。
 
 需要容器化热更新时，在仓库根目录执行：
 

@@ -6,7 +6,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"infinite-canvas/backend/internal/beefapi"
+	"infinite-canvas/backend/internal/assets"
+	"infinite-canvas/backend/internal/beeftv"
+	"infinite-canvas/backend/internal/channelurl"
 	"net/http"
 	"strings"
 )
@@ -17,8 +19,13 @@ func RunAudioTask(ctx context.Context, input Input) (map[string]interface{}, err
 	}
 	if resolved, ok := input.Metadata["resolvedCharacterVersions"].([]interface{}); ok && len(resolved) > 0 {
 		voice := metadataString(input.Metadata, "resolvedCharacterVoiceKey")
-		if voice == "" || strings.TrimSpace(input.Config.AudioVoice) != voice {
-			return nil, RequestPreparationError{Cause: errors.New("角色配音缺少已解析的声音绑定")}
+		hasOmniReference := len(input.ReferenceImages) > 0 || len(input.ReferenceAudios) > 0 || strings.TrimSpace(input.Config.AudioInstructions) != ""
+		if (voice == "" && !hasOmniReference) || (voice != "" && strings.TrimSpace(input.Config.AudioVoice) != voice) {
+			return nil, RequestPreparationError{Cause: PreparationUserError{
+				Category: CategoryInvalidParams,
+				Reason:   "角色配音缺少已解析的声音绑定",
+				Action:   "请先为该角色配置音色或重新选择角色后重试",
+			}}
 		}
 	}
 	if client, unified, err := useManagedMediaEnvelope(ctx, input.Config, "audio"); err != nil {
@@ -34,14 +41,18 @@ func RunAudioTask(ctx context.Context, input Input) (map[string]interface{}, err
 	}
 	ctx = EnsureOfficialProtocolAdapter(ctx, input.Config.InterfaceType)
 	if _, ok := DeclarativeProtocolAdapterForContext(ctx, input.Config.InterfaceType); !ok {
-		return nil, RequestPreparationError{Cause: fmt.Errorf("音频协议插件未安装或已停用：%s", input.Config.InterfaceType)}
+		return nil, RequestPreparationError{Cause: PreparationUserError{
+			Category: CategoryInvalidParams,
+			Reason:   fmt.Sprintf("当前音频协议插件未安装或已停用（%s）", input.Config.InterfaceType),
+			Action:   "请在设置中启用对应协议插件或切换模型后重试",
+		}}
 	}
 	return RunDeclarativeProtocolTask(ctx, input)
 }
 
 // Frozen managed tasks retain their old speech wire; new admissions use media-v1.
 func runLegacyManagedAudio(ctx context.Context, input Input) (map[string]interface{}, error) {
-	body, format := beefapi.LegacySpeechPayload(beefapi.LegacySpeechOptions{Model: input.Config.Model, Prompt: input.Prompt, Voice: input.Config.AudioVoice, Format: input.Config.AudioFormat, Speed: input.Config.AudioSpeed, Instructions: input.Config.AudioInstructions})
+	body, format := beeftv.LegacySpeechPayload(beeftv.LegacySpeechOptions{Model: input.Config.Model, Prompt: input.Prompt, Voice: input.Config.AudioVoice, Format: input.Config.AudioFormat, Speed: input.Config.AudioSpeed, Instructions: input.Config.AudioInstructions})
 	data, mimeType, err := managedMediaClient(ctx, input.Config).LegacySpeech(ctx, body)
 	if err != nil {
 		return nil, err
@@ -59,12 +70,13 @@ func runLegacyManagedAudio(ctx context.Context, input Input) (map[string]interfa
 	return map[string]interface{}{"mode": "audio", "audio": map[string]interface{}{"dataUrl": DataURL(mimeType, data), "mimeType": mimeType, "format": format}}, nil
 }
 
-func isBeefAPIHostFromURL(raw string) bool {
-	if beefapi.IsEnterpriseBaseURL(raw) {
+func isBeefTVHostFromURL(raw string) bool {
+	trimmed := strings.TrimSuffix(strings.TrimRight(raw, "/"), "/v1")
+	if _, ok := channelurl.CanonicalBeefTVOrigin(trimmed); ok {
 		return true
 	}
-	origin, err := beefapi.CanonicalOrigin("")
-	return err == nil && strings.TrimSuffix(strings.TrimRight(raw, "/"), "/v1") == origin
+	origin, err := beeftv.CanonicalOrigin("")
+	return err == nil && trimmed == origin
 }
 
 func DecodeProviderDataURL(value string) (string, []byte, error) {
@@ -72,9 +84,18 @@ func DecodeProviderDataURL(value string) (string, []byte, error) {
 	if !ok || !strings.HasPrefix(header, "data:") || !strings.HasSuffix(strings.ToLower(header), ";base64") {
 		return "", nil, errors.New("data URL 格式无效")
 	}
+	if int64(len(encoded)) > int64(base64.StdEncoding.EncodedLen(int(assets.MaxInlineMediaBytes))) {
+		return "", nil, errors.New("内联媒体数据超过 256 MiB 上限")
+	}
 	mimeType := strings.TrimSuffix(strings.TrimPrefix(header, "data:"), ";base64")
 	data, err := base64.StdEncoding.DecodeString(encoded)
-	return mimeType, data, err
+	if err != nil {
+		return "", nil, err
+	}
+	if int64(len(data)) > assets.MaxInlineMediaBytes {
+		return "", nil, errors.New("内联媒体数据超过 256 MiB 上限")
+	}
+	return mimeType, data, nil
 }
 
 func ValidateGeneratedAudio(declared string, data []byte, format string) (string, error) {

@@ -43,6 +43,7 @@ func (s *Service) taskDependencies() localtask.Dependencies {
 		Logs:                   taskLogAdapter{s},
 		Activity:               taskActivityAdapter{s},
 		OwnedMedia:             taskOwnedMediaAdapter{s},
+		TimelineSources:        localtask.NewRepositoryTimelineSources(s.repo, s.CanvasService()),
 		Features:               taskFeaturesAdapter{s},
 		NewID:                  newID,
 	}
@@ -59,16 +60,13 @@ func toTaskCreateRequest(req CreateTaskRequest) localtask.CreateRequest {
 type taskCatalogAdapter struct{ s *Service }
 
 func (a taskCatalogAdapter) Select(userID string, req localtask.SelectRequest) (localtask.SelectResult, error) {
-	return localtask.SelectCatalogTask(userID, req, a.s.upscaleConfig, a.s.RequireWorkflowPluginForUser, func() (bool, error) {
+	return localtask.SelectCatalogTask(userID, req, a.s.upscaleConfig, func() (bool, error) {
 		return a.s.FeatureEnabled(FeatureFrontendModels)
 	}, a.s.taskSelectLookup())
 }
 
 func (a taskCatalogAdapter) PrepareRetry(task *model.Task, input map[string]any) error {
-	if err := a.s.prepareLogicalTaskRetry(task, input); err != nil {
-		return err
-	}
-	return a.s.validatePortraitTaskQuote(input)
+	return a.s.prepareLogicalTaskRetry(task, input)
 }
 
 func (a taskCatalogAdapter) RequireCustomChannels(input map[string]any) error {
@@ -76,7 +74,7 @@ func (a taskCatalogAdapter) RequireCustomChannels(input map[string]any) error {
 }
 
 func (a taskCatalogAdapter) ValidateCapability(input map[string]any) error {
-	return localtask.ValidateCatalogCapability(input, a.s.ValidateTaskCapability, a.s.validatePortraitTaskQuote)
+	return localtask.ValidateCatalogCapability(input, a.s.ValidateTaskCapability)
 }
 
 func (taskCatalogAdapter) HasExecutableVideoConfig(input map[string]any) bool {
@@ -86,7 +84,7 @@ func (taskCatalogAdapter) HasExecutableVideoConfig(input map[string]any) bool {
 type taskSecretsAdapter struct{ s *Service }
 
 func (a taskSecretsAdapter) ResolveManaged(input map[string]any) (map[string]any, error) {
-	return a.s.resolveManagedBeefAPISecrets(input)
+	return a.s.resolveManagedBeefTVSecrets(input)
 }
 func (a taskSecretsAdapter) Protect(input map[string]any) error { return a.s.protectTaskSecrets(input) }
 func (a taskSecretsAdapter) DecryptInputJSON(raw string) (string, error) {
@@ -96,7 +94,7 @@ func (a taskSecretsAdapter) DecryptInputJSON(raw string) (string, error) {
 type taskMediaAdapter struct{ s *Service }
 
 func (a taskMediaAdapter) ValidateTransport(userID string, input map[string]any) error {
-	return localtask.ValidateTaskMediaTransport(userID, input, isWorkflowProviderInterface, a.s.resolveProviderConfig, a.s.bindGenerationRuntime, a.s.protocolRegistry())
+	return localtask.ValidateTaskMediaTransport(userID, input, a.s.resolveProviderConfig, a.s.bindGenerationRuntime, a.s.protocolRegistry())
 }
 func (taskMediaAdapter) ContainsInlineData(input map[string]any) bool {
 	return containsInlineMediaDataURL(input)
@@ -153,17 +151,14 @@ func (a taskImagesAdapter) ValidateRetry(task *model.Task) error {
 
 type taskFailuresAdapter struct{}
 
-func (taskFailuresAdapter) BlocksRetry(message, stage string) bool {
-	return persistedFailureBlocksRetry(message, stage)
+func (taskFailuresAdapter) BlocksRetry(message, stage, errorCode string) bool {
+	return persistedFailureBlocksRetry(message, stage, errorCode)
 }
 func (taskFailuresAdapter) IsModeration(message string) bool {
 	return isContentModerationFailure(message)
 }
-func (taskFailuresAdapter) Category(message, stage string) generation.FailureCategory {
-	if stage == "submission_unknown" {
-		return generation.CategorySubmissionUncertain
-	}
-	return classifyTaskFailure(errors.New(message)).Category
+func (taskFailuresAdapter) Category(message, stage, errorCode string) generation.FailureCategory {
+	return generation.PersistedTaskCategory(message, stage, errorCode)
 }
 func (taskFailuresAdapter) UserMessage(message string) string {
 	return classifyTaskFailure(errors.New(message)).UserMessage()
@@ -217,20 +212,8 @@ func (a taskActivityAdapter) Record(userID, kind string, n int) {
 	a.s.recordActivity(userID, kind, n)
 }
 
-func isRetiredAgentOperation(operation string) bool {
-	return localtask.IsRetiredAgentOperation(operation)
-}
-func isRetiredAgentTaskInput(operation string, input map[string]any) bool {
-	return localtask.IsRetiredAgentTaskInput(operation, input)
-}
-func retiredAgentTask(task *model.Task) bool {
-	return localtask.RetiredAgentTask(task)
-}
 func clientOperationHash(req CreateTaskRequest) (string, error) {
 	return localtask.ClientOperationHash(toTaskCreateRequest(req))
-}
-func clientOperationID(input map[string]any) (string, error) {
-	return localtask.ClientOperationID(input)
 }
 func normalizeTaskInput(input map[string]any) (map[string]any, error) {
 	return localtask.NormalizeInput(input)

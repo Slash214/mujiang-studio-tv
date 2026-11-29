@@ -9,6 +9,8 @@ import (
 	"io"
 	"sort"
 	"time"
+
+	"infinite-canvas/backend/internal/supporttrace"
 )
 
 // AnalyzeBundle reads only exported evidence. It needs no application process,
@@ -49,6 +51,8 @@ func AnalyzeBundle(data []byte) ([]Finding, error) {
 			target = &c.AssistantEvidence
 		case "backend/resources.jsonl":
 			target = &c.Resources
+		case "desktop/boot.jsonl":
+			target = &c.BootEvents
 		default:
 			continue
 		}
@@ -80,6 +84,9 @@ func AnalyzeBundle(data []byte) ([]Finding, error) {
 			c.Collectors[name] = CollectorCoverage{Status: "failed", Scope: "bundle", Reason: "evidence_file_missing"}
 		}
 	}
+	if c.Collectors["bootLog"].Records > 0 && !seen["desktop/boot.jsonl"] {
+		c.Collectors["bootLog"] = CollectorCoverage{Status: "failed", Scope: "bundle", Reason: "evidence_file_missing"}
+	}
 	return analyze(c), nil
 }
 
@@ -108,6 +115,23 @@ func analyze(c *collection) []Finding {
 	findings := []Finding{}
 	add := func(status, stage, reason, explanation string, refs, missing []string) {
 		findings = append(findings, Finding{ID: fmt.Sprintf("finding-%03d", len(findings)+1), Status: status, Stage: stage, Reason: reason, Explanation: explanation, EvidenceRefs: refs, MissingEvidence: missing})
+	}
+	if len(c.BootEvents) > 0 {
+		latest := c.BootEvents[len(c.BootEvents)-1]
+		stage := "desktop_boot"
+		if latest.Phase != "" {
+			stage += "/" + latest.Phase
+		}
+		switch latest.State {
+		case "failed":
+			reason := latest.Reason
+			if reason == "" {
+				reason = "desktop_startup_failed"
+			}
+			add("confirmed", stage, reason, "桌面启动记录确认本地工作区在启动阶段失败，尚未进入正常服务。", []string{recordRef("desktop/boot.jsonl", latest.ID)}, nil)
+		case "starting":
+			add("inconclusive", stage, "desktop_boot_in_progress", "桌面启动记录显示当前实例仍在执行启动阶段，尚未写入就绪或失败终态。", []string{recordRef("desktop/boot.jsonl", latest.ID)}, []string{"terminal_boot_state"})
+		}
 	}
 	for _, task := range c.Tasks {
 		ref := recordRef("backend/tasks.jsonl", task.ID)
@@ -170,6 +194,26 @@ func analyze(c *collection) []Finding {
 		if event.Media != nil && event.Media.ErrorCode != nil && *event.Media.ErrorCode > 0 {
 			add("confirmed", "playback", "media_element_error", "播放器记录了媒体错误；不能据此断定上游生成失败。", []string{recordRef("client/events.jsonl", event.ID)}, nil)
 		}
+		if event.Code == "desktop_loopback_fallback" {
+			add("confirmed", "desktop_transport", "loopback_blocked_using_asset_proxy", "客户端记录确认本机回环端口直连失败，已自动切换为窗口内同源通道（实时流受限）。", []string{recordRef("client/events.jsonl", event.ID)}, nil)
+		}
+		if event.Code == "workspace_bootstrap_failed" {
+			reason := event.Reason
+			if reason == "" {
+				reason = "workspace_bootstrap_failed"
+			}
+			add("confirmed", "workspace_bootstrap", reason, "客户端记录确认工作区初始化失败，界面已阻止降级写入临时本地作用域。", []string{recordRef("client/events.jsonl", event.ID)}, nil)
+		}
+	}
+	if refs := detectLoopbackTimeoutBurst(c.ClientEvents, c.BackendEvents); len(refs) > 0 {
+		add(
+			"confirmed",
+			"desktop_transport",
+			"client_loopback_timeout_while_backend_alive",
+			"客户端在同一时间窗内连续出现本地接口请求超时，但本地后端同期仍在正常响应其他通道请求；常见于 WebView 本地回环连接被占满或通道阻塞。",
+			refs,
+			nil,
+		)
 	}
 	for _, event := range c.BackendEvents {
 		if event.Phase == "start" && event.SpanID != "" {
@@ -298,4 +342,62 @@ func eventAfter(after, before string) bool {
 	a, e1 := time.Parse(time.RFC3339Nano, after)
 	b, e2 := time.Parse(time.RFC3339Nano, before)
 	return e1 == nil && e2 == nil && !a.Before(b)
+}
+
+func detectLoopbackTimeoutBurst(clientEvents []clientEventRecord, backendEvents []supporttrace.Event) []string {
+	type timedClientTimeout struct {
+		id string
+		ts time.Time
+	}
+	timeouts := make([]timedClientTimeout, 0)
+	httpResponses := make([]time.Time, 0)
+	for _, event := range clientEvents {
+		if event.Category != "request" {
+			continue
+		}
+		ts, err := time.Parse(time.RFC3339Nano, event.Timestamp)
+		if err != nil {
+			continue
+		}
+		if event.HTTPStatus > 0 {
+			httpResponses = append(httpResponses, ts)
+			continue
+		}
+		if event.Code == "NETWORK_ERROR" && event.DurationMs >= 3500 {
+			timeouts = append(timeouts, timedClientTimeout{id: event.ID, ts: ts})
+		}
+	}
+	if len(timeouts) < 5 {
+		return nil
+	}
+	sort.Slice(timeouts, func(i, j int) bool { return timeouts[i].ts.Before(timeouts[j].ts) })
+	sort.Slice(httpResponses, func(i, j int) bool { return httpResponses[i].Before(httpResponses[j]) })
+
+	hasInterveningHTTPResponse := func(after, before time.Time) bool {
+		idx := sort.Search(len(httpResponses), func(i int) bool { return httpResponses[i].After(after) })
+		return idx < len(httpResponses) && httpResponses[idx].Before(before)
+	}
+
+	for start := 0; start < len(timeouts); {
+		end := start
+		for end+1 < len(timeouts) && timeouts[end+1].ts.Sub(timeouts[end].ts) <= 60*time.Second && !hasInterveningHTTPResponse(timeouts[end].ts, timeouts[end+1].ts) {
+			end++
+		}
+		count := end - start + 1
+		winStart := timeouts[start].ts
+		winEnd := timeouts[end].ts
+		if count >= 5 && winEnd.Sub(winStart) >= 10*time.Second && !hasInterveningHTTPResponse(winStart, winEnd) {
+			for _, be := range backendEvents {
+				if be.Name == "http.request" && be.Phase == "end" && be.Status == "ok" && !be.Timestamp.Before(winStart) && !be.Timestamp.After(winEnd) {
+					return []string{
+						recordRef("client/events.jsonl", timeouts[start].id),
+						recordRef("client/events.jsonl", timeouts[end].id),
+						recordRef("backend/events.jsonl", be.ID),
+					}
+				}
+			}
+		}
+		start = end + 1
+	}
+	return nil
 }

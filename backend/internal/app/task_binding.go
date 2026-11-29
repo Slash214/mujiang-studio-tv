@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"infinite-canvas/backend/internal/assistantturns"
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/operations"
 	localtask "infinite-canvas/backend/internal/task"
@@ -64,6 +65,16 @@ func (s *Service) recoverPendingCanvasBindings(limit int) error {
 	return localtask.RecoverPendingCanvasBindings(s.repo, s.workspaceOperations() != nil, &s.bindCursorMu, &s.bindAfterID, limit, s.recoverCanvasTaskBindings)
 }
 
+func (s *Service) recoverPendingCanvasFailures(limit int) error {
+	if s == nil || s.repo == nil {
+		return nil
+	}
+	return s.canvasFailures.Run(localtask.CanvasFailureDeps{Repo: s.repo, Record: s.canvasDomain().RecordTaskFailures, Outcome: func(task model.Task) (localtask.Outcome, error) {
+		projection, _, _, err := assistantturns.ProjectTaskInTx(s.repo.DB(), task.UserID, task)
+		return projection.Outcome, err
+	}}, limit)
+}
+
 func (s *Service) executeMessageTaskAttach(registry *operations.Registry, task model.Task, conversationID, messageID string, outputIndex int) error {
 	conversationID, messageID = strings.TrimSpace(conversationID), strings.TrimSpace(messageID)
 	if registry == nil || conversationID == "" || messageID == "" {
@@ -105,18 +116,10 @@ func (s *Service) canvasExists(userID string) func(string) (bool, error) {
 	return localtask.CanvasExistsInRepo(s.repo, userID)
 }
 
-func (s *Service) isOwnedBusinessProject(userID string) func(string) (bool, error) {
-	return localtask.IsOwnedBusinessProjectInRepo(s.repo, userID)
-}
-
 func canvasBindRefusal(err error) (string, map[string]any) {
 	var opErr *operations.Error
 	if err == nil || !errors.As(err, &opErr) {
 		return "", nil
 	}
 	return opErr.Reason, opErr.Details
-}
-
-func bindInfrastructureUnavailable(err error) bool {
-	return localtask.BindInfrastructureUnavailable(err)
 }

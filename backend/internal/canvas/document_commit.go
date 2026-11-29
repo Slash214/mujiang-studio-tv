@@ -41,15 +41,7 @@ func (s *Service) CommitUserCanvasDocument(userID, canvasID string, expectedRevi
 	if err != nil {
 		return UserDataSummary{}, nil, err
 	}
-	summary, err := s.UpsertUserCanvasProject(userID, merged)
-	if err != nil {
-		return UserDataSummary{}, nil, err
-	}
-	after, err := s.UserCanvasProject(userID, canvasID)
-	if err != nil {
-		return UserDataSummary{}, nil, err
-	}
-	return summary, after, nil
+	return s.upsertUserCanvasProjectAndPayload(userID, merged, nil, "automatic", true)
 }
 
 func mergeCanvasDocumentOverlay(current, overlay json.RawMessage, canvasID string, expectedRevision int64) (json.RawMessage, error) {

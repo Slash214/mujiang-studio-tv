@@ -1,17 +1,17 @@
-import { Button, Dropdown, Input, InputNumber, Modal, Segmented, Select, Table } from "antd";
+import { App, Button, Dropdown, Modal, Select } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
-import { CheckboxGroup } from "@/components/ui/base/checkbox";
 import type { MenuProps } from "antd";
-import type { ColumnsType } from "antd/es/table";
-import { ChevronDown, ChevronUp, Clapperboard, Copy, Expand, Film, Grid3X3, Image as ImageIcon, ListTree, Merge, MoreHorizontal, Plus, RefreshCw, Send, Square, Trash2, Video } from "lucide-react";
+import { Clapperboard, Expand, Film, Grid3X3, Image as ImageIcon, ListTree, Merge, MoreHorizontal, Plus, RefreshCw, Send, Square, Trash2, Upload, Video } from "lucide-react";
 
 import { CanvasResourceMentionTextarea } from "@/components/canvas/canvas-resource-mention-textarea";
 import { StoryboardAssetsCell } from "@/components/canvas/storyboard-assets-cell";
 import { ModelPicker } from "@/components/model-picker";
+import { hasConnectedStoryboardSourceText } from "@/lib/canvas/canvas-project-domain";
 import { buildGenerationConfig } from "@/lib/canvas/canvas-project-generation";
-import { resolveStoryboardVisibleColumns, storyboardContentColumn, STORYBOARD_CONTENT_COLUMNS, type StoryboardContentColumn } from "@/lib/canvas/canvas-storyboard-columns";
+import { extractScriptDocumentText, SCRIPT_DOCUMENT_ACCEPT } from "@/lib/canvas/script-document-import";
+import { storyboardContentColumn, STORYBOARD_CONTENT_COLUMNS, type StoryboardContentColumn } from "@/lib/canvas/canvas-storyboard-columns";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { pipelineStatusLabel, type CanvasStoryboardPipelineProgress, type StoryboardPipelineStage } from "@/lib/canvas/canvas-storyboard-progress";
 import { generationErrorMessage, isContentModerationError } from "@/lib/generation-error";
@@ -20,6 +20,7 @@ import { navigateToSettings } from "@/lib/settings-navigation";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
+import { useGenerationTaskTelemetry } from "@/stores/use-generation-task-telemetry";
 import { STORYBOARD_COMPOSER_MIN_HEIGHT, STORYBOARD_HEADER_HEIGHT, STORYBOARD_ROW_HEIGHT, storyboardTableHeight } from "@/lib/canvas/canvas-storyboard-layout";
 import type {
     CanvasGenerationBatch,
@@ -28,41 +29,18 @@ import type {
     CanvasNodeData,
     CanvasNodeStatus,
     CanvasWorkspaceMode,
-    StoryboardColumn,
     StoryboardRow,
     StoryboardShotCount,
     StoryboardShotDuration,
     StoryboardVideoInputMode,
 } from "@/types/canvas";
 import type { TaskStatus } from "@/services/api/task-center";
-import { workspaceCapabilities } from "@/services/workspace-mode";
+
+export { CanvasScriptEditor } from "./canvas-script-editor";
 
 const STORYBOARD_PROMPT_MIN_HEIGHT = 40;
 const STORYBOARD_PROMPT_MAX_HEIGHT = 116;
 const SCRIPT_GRID_TEMPLATE = "64px 76px minmax(300px, 1.55fr) minmax(220px, 1fr) 180px";
-const EMPTY_STORYBOARD_ROWS: StoryboardRow[] = [];
-
-const columnOptions: Array<{ label: string; value: StoryboardColumn }> = [
-    { label: "序号", value: "shotNumber" },
-    { label: "时长", value: "durationSeconds" },
-    { label: "画面描述", value: "plotDescription" },
-    { label: "台词/旁白", value: "dialogue" },
-    { label: "镜头意图", value: "narrativeIntent" },
-    { label: "观众视点", value: "viewerPOV" },
-    { label: "表演调度", value: "performanceBlocking" },
-    { label: "景别", value: "shotSize" },
-    { label: "情绪", value: "emotion" },
-    { label: "光影氛围", value: "lightingAndAtmosphere" },
-    { label: "音效", value: "audioEffects" },
-    { label: "镜头设计", value: "camera" },
-    { label: "运镜", value: "motion" },
-    { label: "时间节拍", value: "timeBeats" },
-    { label: "图片提示词", value: "imageGenerationPrompt" },
-    { label: "视频提示词", value: "videoMotionPrompt" },
-    { label: "关联资产", value: "assets" },
-    { label: "连续性出口", value: "continuityOut" },
-    { label: "负面要求", value: "negativePrompt" },
-];
 
 export function CanvasScriptNodeContent({
     node,
@@ -93,6 +71,8 @@ export function CanvasScriptNodeContent({
     onComposerHeightChange,
     onConnectStart,
     onScrollTopChange,
+    selectedCanvasNodeIds,
+    readOnly = false,
     workspaceMode = "professional",
 }: {
     node: CanvasNodeData;
@@ -123,6 +103,8 @@ export function CanvasScriptNodeContent({
     onComposerHeightChange: (height: number) => void;
     onConnectStart: (event: ReactPointerEvent, rowId: string, handleType: "source" | "target") => void;
     onScrollTopChange: (scrollTop: number) => void;
+    selectedCanvasNodeIds?: Iterable<string>;
+    readOnly?: boolean;
     workspaceMode?: CanvasWorkspaceMode;
 }) {
     const theme = canvasThemes[useActiveTheme()];
@@ -148,34 +130,55 @@ export function CanvasScriptNodeContent({
     const hasFailedBatchItems = Boolean(batch?.items.some((item) => item.status === "failed"));
     const hasWaitingBatchItems = Boolean(batch?.items.some((item) => item.status === "waiting" || item.status === "submitting"));
     const hasActiveBatchItems = Boolean(batch?.items.some((item) => item.status === "waiting" || item.status === "submitting" || item.status === "queued" || item.status === "running"));
-    const taskStatus = node.metadata?.taskStatus;
+    const liveTaskTelemetry = useGenerationTaskTelemetry((state) => (node.metadata?.taskId ? state.byTask[node.metadata.taskId] : undefined));
+    const taskStatus = liveTaskTelemetry?.status ?? node.metadata?.taskStatus;
     const displayStatus: TaskStatus = taskStatus === "queued" || taskStatus === "succeeded" || taskStatus === "failed" || taskStatus === "cancelled" ? taskStatus : "running";
     const displayTask = node.metadata?.taskId
         ? {
               provider: node.metadata.taskProvider,
               status: displayStatus,
-              stage: node.metadata.taskStage,
-              officialStatus: node.metadata.taskOfficialStatus,
+              stage: liveTaskTelemetry?.stage ?? node.metadata.taskStage,
+              officialStatus: liveTaskTelemetry?.officialStatus ?? node.metadata.taskOfficialStatus,
               errorCode: node.metadata.taskErrorCode,
           }
         : null;
+    const rawTaskProgress = liveTaskTelemetry?.progress ?? node.metadata?.taskProgress;
     const nodeErrorCode = node.metadata?.generationErrorCode || node.metadata?.taskErrorCode;
     const taskFeedback =
         node.metadata?.status === "loading"
             ? displayTask
-                ? `${generationTaskStageLabel(displayTask)}${generationTaskShowsProgress(displayTask) && typeof node.metadata.taskProgress === "number" ? ` · ${node.metadata.taskProgress}%` : ""}`
+                ? `${generationTaskStageLabel(displayTask)}${generationTaskShowsProgress(displayTask) && typeof rawTaskProgress === "number" ? ` · ${rawTaskProgress}%` : ""}`
                 : "正在创建任务"
             : node.metadata?.status === "error"
               ? generationErrorMessage(nodeErrorCode ? { code: nodeErrorCode, message: node.metadata.errorDetails } : node.metadata.errorDetails)
               : "";
     const [batchDetailsOpen, setBatchDetailsOpen] = useState(false);
     const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+    const { message } = App.useApp();
+    const scriptFileInputRef = useRef<HTMLInputElement>(null);
+    useEffect(() => {
+        if (typeof node.metadata?.composerContent === "string") setPrompt(node.metadata.composerContent);
+    }, [node.metadata?.composerContent]);
+    const openScriptFilePicker = () => scriptFileInputRef.current?.click();
+    const handleScriptFileChange = async (file?: File | null) => {
+        if (!file) return;
+        try {
+            const result = await extractScriptDocumentText(file);
+            setPrompt(result.content);
+            onPromptChange(result.content);
+            message?.success?.(`已导入剧本「${result.title}」`);
+        } catch (error) {
+            message?.error?.(error instanceof Error ? error.message : "导入剧本文件失败");
+        }
+    };
     const pipelineDisabled = !rows.length || node.metadata?.status === "loading" || hasActiveBatchItems;
     const missingImages = Math.max(0, pipeline.images.total - pipeline.images.created);
     const missingVideos = Math.max(0, pipeline.videos.total - pipeline.videos.created);
     const canMerge = pipeline.successfulVideoNodeIds.length >= 2 && pipeline.final.success === 0;
     const allRowIds = pipeline.rows.map((item) => item.row.id);
     const moreMenuItems: MenuProps["items"] = [
+        { key: "import-script-doc", icon: <Upload className="size-3.5" />, label: "导入剧本文件 (.docx/.txt/.md)", onClick: openScriptFilePicker },
+        { type: "divider" },
         { key: "generate-images", icon: <ImageIcon className="size-3.5" />, label: "生成未完成分镜图", disabled: pipelineDisabled || pipeline.images.incomplete === 0, onClick: () => onGenerateImages(allRowIds) },
         { key: "generate-videos", icon: <Video className="size-3.5" />, label: "生成未完成视频", disabled: pipelineDisabled || pipeline.videos.incomplete === 0, onClick: () => onGenerateVideos(allRowIds) },
         {
@@ -212,9 +215,13 @@ export function CanvasScriptNodeContent({
               ]
             : []),
     ];
+    const hasConnectedSourceText = useMemo(
+        () => hasConnectedStoryboardSourceText(mentionReferences, nodes),
+        [mentionReferences, nodes],
+    );
+    const canSubmitPrompt = Boolean(prompt.trim() || hasConnectedSourceText) && node.metadata?.status !== "loading";
     const submitPrompt = () => {
-        const value = prompt.trim();
-        if (value && node.metadata?.status !== "loading") onGenerateScript(value);
+        if (canSubmitPrompt) onGenerateScript(prompt.trim());
     };
     useLayoutEffect(() => {
         composerHeightChangeRef.current = onComposerHeightChange;
@@ -246,6 +253,20 @@ export function CanvasScriptNodeContent({
                 <span className="text-[var(--fs-caption)] font-semibold tabular-nums" style={{ color: theme.node.muted }}>
                     {rows.length} 镜 · {totalDuration}s
                 </span>
+                <input ref={scriptFileInputRef} type="file" accept={SCRIPT_DOCUMENT_ACCEPT} className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.currentTarget.value = ""; void handleScriptFileChange(file); }} />
+                <Tooltip title="导入剧本 (.docx/.txt/.md)">
+                    <button
+                        type="button"
+                        className="grid size-7 place-items-center rounded outline-none transition hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/10"
+                        style={{ "--tw-ring-color": theme.node.muted } as CSSProperties}
+                        onMouseDown={(event) => event.stopPropagation()}
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onClick={(event) => { event.stopPropagation(); openScriptFilePicker(); }}
+                        aria-label="导入剧本"
+                    >
+                        <Upload className="size-3.5" />
+                    </button>
+                </Tooltip>
                 <Tooltip title="全屏编辑">
                     <button
                         type="button"
@@ -269,11 +290,9 @@ export function CanvasScriptNodeContent({
                         style={{ "--tw-ring-color": theme.node.muted } as CSSProperties}
                         onMouseDown={(event) => event.stopPropagation()}
                         onPointerDown={(event) => event.stopPropagation()}
-                        onClick={(event) => {
-                            event.stopPropagation();
-                            setMoreMenuOpen(true);
-                        }}
+                        onClick={(event) => event.stopPropagation()}
                         aria-label="更多操作"
+                        aria-expanded={moreMenuOpen}
                     >
                         <MoreHorizontal className="size-3.5" />
                     </button>
@@ -351,7 +370,13 @@ export function CanvasScriptNodeContent({
                             <CompactInput value={row[contentColumn]} placeholder={contentColumn === "videoMotionPrompt" ? "描述视频运动、镜头和动作" : contentColumn === "imageGenerationPrompt" ? "描述首帧画面" : "描述这一镜发生的事"} onChange={(value) => onUpdateRow(row.id, { [contentColumn]: value })} borderColor={theme.node.stroke} />
                             <CompactInput value={row.dialogue} placeholder="台词或旁白" onChange={(value) => onUpdateRow(row.id, { dialogue: value })} borderColor={theme.node.stroke} />
                             <div className="flex h-full min-w-0 items-center px-3">
-                                <StoryboardAssetsCell bindings={row.assetBindings || []} nodes={nodes} />
+                                <StoryboardAssetsCell
+                                    bindings={row.assetBindings || []}
+                                    nodes={nodes}
+                                    selectedCanvasNodeIds={selectedCanvasNodeIds}
+                                    limit={2}
+                                    onChange={readOnly ? undefined : (assetBindings) => onUpdateRow(row.id, { assetBindings })}
+                                />
                             </div>
                         </div>
                     ))
@@ -369,6 +394,17 @@ export function CanvasScriptNodeContent({
                             <span className="text-sm font-bold">＋ 添加第一个镜头</span>
                             <span className="text-[var(--fs-label)] font-medium" style={{ color: theme.node.faint }}>
                                 可先连接「故事梗概 / 项目画风」节点，或在下方输入提示词一键生成分镜表
+                            </span>
+                            <span
+                                role="button"
+                                tabIndex={0}
+                                className="text-[var(--fs-label)] font-medium underline underline-offset-2 opacity-80 transition hover:opacity-100"
+                                style={{ color: theme.accent.primary }}
+                                onMouseDown={(event) => event.stopPropagation()}
+                                onClick={(event) => { event.stopPropagation(); openScriptFilePicker(); }}
+                                onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); openScriptFilePicker(); } }}
+                            >
+                                或点击导入 .docx / .txt 剧本文件
                             </span>
                         </span>
                     </button>
@@ -417,7 +453,7 @@ export function CanvasScriptNodeContent({
                 <div className="flex min-w-0 items-center justify-end gap-2" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
                     <Tooltip title="脚本生成需要文本理解与结构化输出能力，仅展示文本模型；视频/图片模型无法生成分镜表" placement="topLeft">
                         <div className="mr-auto min-w-36 max-w-56 flex-1">
-                            <ModelPicker
+                            <ModelPicker variant="canvas"
                                 className="!h-7 !w-full !min-w-0 !text-[var(--fs-tiny)] !font-normal [&_img]:!size-3 [&_.lucide]:!size-3"
                                 fullWidth
                                 config={generationConfig}
@@ -464,8 +500,9 @@ export function CanvasScriptNodeContent({
                     )}
                     <Button
                         shape="circle"
+                        aria-label="生成分镜"
                         icon={<Send className="size-4" />}
-                        disabled={!prompt.trim() || node.metadata?.status === "loading"}
+                        disabled={!canSubmitPrompt}
                         loading={node.metadata?.status === "loading"}
                         style={{ background: theme.toolbar.itemHover, borderColor: theme.node.stroke, color: theme.node.text }}
                         onMouseDown={(event) => event.stopPropagation()}
@@ -605,163 +642,6 @@ function batchItemTone(item?: CanvasGenerationBatchItem): CanvasNodeStatus | und
     return "loading";
 }
 
-export function CanvasScriptEditor({
-    node,
-    nodes,
-    open,
-    onClose,
-    onUpdateRows,
-    onVisibleColumnsChange,
-    onGenerateImages,
-    onGenerateVideos,
-    onVideoInputModeChange,
-}: {
-    node: CanvasNodeData | null;
-    nodes: CanvasNodeData[];
-    open: boolean;
-    onClose: () => void;
-    onUpdateRows: (rows: StoryboardRow[]) => void;
-    onVisibleColumnsChange: (columns: StoryboardColumn[]) => void;
-    onGenerateImages: (rowIds: string[]) => void;
-    onGenerateVideos: (rowIds: string[]) => void;
-    onVideoInputModeChange: (mode: StoryboardVideoInputMode) => void;
-}) {
-    const [query, setQuery] = useState("");
-    const [selectedIds, setSelectedIds] = useState<string[]>([]);
-    const rows = node?.metadata?.storyboard?.rows || EMPTY_STORYBOARD_ROWS;
-    const visibleColumns = resolveStoryboardVisibleColumns(node?.metadata?.storyboard?.visibleColumns, rows, node?.metadata?.storyboardVisibleColumnsCustomized);
-    const videoInputMode = node?.metadata?.storyboardVideoInputMode || "direct";
-    const nodeById = useMemo(() => new Map(nodes.map((item) => [item.id, item])), [nodes]);
-    const filteredRows = useMemo(() => {
-        const keyword = query.trim().toLowerCase();
-        return keyword
-            ? rows.filter((row) =>
-                  [row.plotDescription, row.dialogue, row.camera, row.motion, row.timeBeats, row.imageGenerationPrompt, row.videoMotionPrompt, row.negativePrompt, ...(row.assetBindings || []).map((binding) => nodeById.get(binding.nodeId)?.title || "")].some((value) =>
-                      String(value || "")
-                          .toLowerCase()
-                          .includes(keyword),
-                  ),
-              )
-            : rows;
-    }, [nodeById, query, rows]);
-    useEffect(() => {
-        setSelectedIds((current) => {
-            const next = current.filter((id) => rows.some((row) => row.id === id));
-            return next.length === current.length && next.every((id, index) => id === current[index]) ? current : next;
-        });
-    }, [rows]);
-    const updateRow = (rowId: string, patch: Partial<StoryboardRow>) => onUpdateRows(rows.map((row) => (row.id === rowId ? { ...row, ...patch } : row)));
-    const moveRow = (rowId: string, direction: -1 | 1) => {
-        const index = rows.findIndex((row) => row.id === rowId);
-        const nextIndex = index + direction;
-        if (index < 0 || nextIndex < 0 || nextIndex >= rows.length) return;
-        const next = [...rows];
-        [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
-        onUpdateRows(next.map((row, rowIndex) => ({ ...row, shotNumber: rowIndex + 1 })));
-    };
-    const duplicateRow = (row: StoryboardRow) => {
-        const index = rows.findIndex((item) => item.id === row.id);
-        const next = [...rows];
-        next.splice(index + 1, 0, { ...row, id: `shot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, imageNodeId: undefined, videoNodeId: undefined, status: "idle" });
-        onUpdateRows(next.map((item, rowIndex) => ({ ...item, shotNumber: rowIndex + 1 })));
-    };
-    const removeRow = (rowId: string) => onUpdateRows(rows.filter((row) => row.id !== rowId).map((row, index) => ({ ...row, shotNumber: index + 1 })));
-
-    const columns: ColumnsType<StoryboardRow> = columnOptions
-        .filter((option) => visibleColumns.includes(option.value))
-        .map((option) => ({
-            title: option.label,
-            dataIndex: option.value,
-            key: option.value,
-            width: option.value === "shotNumber" ? 72 : option.value === "durationSeconds" ? 100 : option.value === "assets" ? 220 : option.value === "plotDescription" || option.value === "dialogue" || option.value === "timeBeats" || option.value.endsWith("Prompt") ? 260 : 170,
-            fixed: option.value === "shotNumber" ? ("left" as const) : undefined,
-            render: (_: unknown, row: StoryboardRow) =>
-                option.value === "shotNumber" ? (
-                    <span className="font-semibold">{row.shotNumber}</span>
-                ) : option.value === "durationSeconds" ? (
-                    <InputNumber className="w-full" min={1} max={60} value={row.durationSeconds} suffix="s" onChange={(value) => updateRow(row.id, { durationSeconds: Number(value) || 1 })} />
-                ) : option.value === "assets" ? (
-                    <StoryboardAssetsCell bindings={row.assetBindings || []} nodes={nodes} />
-                ) : option.value === "shotSize" ? (
-                    <Select
-                        className="w-full"
-                        value={row.shotSize || undefined}
-                        placeholder="选择景别"
-                        options={["特写", "近景", "中景", "全景", "远景"].map((value) => ({ value, label: value }))}
-                        onChange={(shotSize) => updateRow(row.id, { shotSize })}
-                    />
-                ) : (
-                    <Input.TextArea
-                        autoSize={{ minRows: 1, maxRows: 4 }}
-                        value={String(row[option.value] || "")}
-                        placeholder={`填写${option.label}`}
-                        onChange={(event) => updateRow(row.id, { [option.value]: event.target.value } as Partial<StoryboardRow>)}
-                    />
-                ),
-        }));
-    columns.push({
-        title: "操作",
-        key: "actions",
-        dataIndex: "shotNumber",
-        width: 150,
-        fixed: "right" as const,
-        render: (_: unknown, row: StoryboardRow) => (
-            <div className="flex gap-1">
-                <SmallButton title="上移" onClick={() => moveRow(row.id, -1)}>
-                    <ChevronUp className="size-3.5" />
-                </SmallButton>
-                <SmallButton title="下移" onClick={() => moveRow(row.id, 1)}>
-                    <ChevronDown className="size-3.5" />
-                </SmallButton>
-                <SmallButton title="复制" onClick={() => duplicateRow(row)}>
-                    <Copy className="size-3.5" />
-                </SmallButton>
-                <SmallButton title="删除" onClick={() => removeRow(row.id)}>
-                    <Trash2 className="size-3.5" />
-                </SmallButton>
-            </div>
-        ),
-    });
-
-    return (
-        <Modal title={node?.title || "分镜脚本"} open={open} onCancel={onClose} footer={null} width="min(1480px, calc(100vw - 40px))" centered destroyOnHidden>
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-                <Input.Search className="w-72" allowClear placeholder="筛选画面、台词或提示词" value={query} onChange={(event) => setQuery(event.target.value)} />
-                    <CheckboxGroup className="script-column-picker" options={columnOptions} value={visibleColumns} onChange={(values) => onVisibleColumnsChange(values)} />
-                <span className="min-w-0 flex-1" />
-                <Button icon={<Plus className="size-4" />} onClick={() => onUpdateRows([...rows, editorRow(rows.length + 1)])}>
-                    新增镜头
-                </Button>
-                <Button icon={<ImageIcon className="size-4" />} disabled={!selectedIds.length} onClick={() => onGenerateImages(selectedIds)}>
-                    生成{videoInputMode === "keyframe" ? "首帧" : "分镜图"}
-                </Button>
-                <Segmented<StoryboardVideoInputMode>
-                    value={videoInputMode}
-                    options={[
-                        { value: "direct", label: "直接生成" },
-                        { value: "keyframe", label: "先做首帧" },
-                    ]}
-                    onChange={onVideoInputModeChange}
-                />
-                <Button type="primary" icon={<Film className="size-4" />} disabled={!selectedIds.length} onClick={() => onGenerateVideos(selectedIds)}>
-                    {videoInputMode === "keyframe" ? "确认首帧并生成" : "生成视频"}
-                </Button>
-            </div>
-            <Table<StoryboardRow>
-                rowKey="id"
-                size="small"
-                bordered
-                sticky
-                pagination={false}
-                scroll={{ x: Math.max(900, columns.length * 180), y: "calc(78vh - 170px)" }}
-                dataSource={filteredRows}
-                columns={columns}
-                rowSelection={{ selectedRowKeys: selectedIds, onChange: (keys) => setSelectedIds(keys.map(String)) }}
-            />
-        </Modal>
-    );
-}
-
 function CompactInput({ value, placeholder, borderColor, onChange }: { value: string; placeholder: string; borderColor: string; onChange: (value: string) => void }) {
     return (
         <textarea
@@ -801,53 +681,6 @@ function HeaderCell({ children, borderColor, align = "left" }: { children: React
             {children}
         </span>
     );
-}
-
-function SmallButton({ title, children, onClick, disabled }: { title: string; children: ReactNode; onClick: () => void; disabled?: boolean }) {
-    return (
-        <button
-            type="button"
-            disabled={disabled}
-            className="grid size-7 shrink-0 place-items-center rounded opacity-65 transition enabled:hover:bg-black/5 enabled:hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-25 dark:enabled:hover:bg-white/10"
-            title={title}
-            onMouseDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-                event.stopPropagation();
-                onClick();
-            }}
-        >
-            {children}
-        </button>
-    );
-}
-
-function editorRow(shotNumber: number): StoryboardRow {
-    return {
-        id: `shot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        shotNumber,
-        durationSeconds: 6,
-        plotDescription: "",
-        dialogue: "",
-        characters: [],
-        narrativeIntent: "",
-        viewerPOV: "",
-        performanceBlocking: "",
-        shotSize: "",
-        emotion: "",
-        lightingAndAtmosphere: "",
-        audioEffects: "",
-        camera: "",
-        motion: "",
-        timeBeats: "",
-        imageGenerationPrompt: "",
-        videoMotionPrompt: "",
-        mustHave: [],
-        optionalDetails: [],
-        continuityOut: "",
-        negativePrompt: "",
-        assetBindings: [],
-        status: "idle",
-    };
 }
 
 function RowHandle({

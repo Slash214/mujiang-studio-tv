@@ -2,9 +2,12 @@
 <html lang="zh-CN" class="dark font-sans" style="color-scheme: dark">
     <head>
         <meta charset="UTF-8" />
+        <base href="/" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <!-- MUJIANG: 品牌 (#T1) -->
         <meta name="description" content="幕匠 Studio TV，本地 AI 漫剧与短剧创作工作台" />
         <link rel="icon" href="/mujiang-favicon.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="/src/styles/globals.css" />
         <title>幕匠 Studio TV</title>
         <style>
             html,
@@ -19,6 +22,7 @@
                 overflow: hidden;
                 background: #090909;
             }
+            /* MUJIANG: 启动画面品牌 (#T1) */
             #root:empty::before {
                 content: "幕匠 Studio TV";
                 position: absolute;

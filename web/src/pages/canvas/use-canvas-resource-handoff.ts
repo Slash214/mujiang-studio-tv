@@ -3,14 +3,21 @@ import { useQuery } from "@tanstack/react-query";
 import { App, Button } from "antd";
 import type { SetURLSearchParams } from "react-router";
 
-import type { InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
-import { resolveProjectCanvasStyle } from "@/components/canvas/canvas-style-picker-modal";
+import type { InsertAssetPayload } from "@/lib/canvas/asset-insert-payload";
+import { resolveProjectCanvasStyle } from "@/lib/canvas/canvas-style-catalog";
 import { refreshCanvasCharacterReferenceNodes } from "@/lib/canvas/canvas-character-reference";
 import { canvasAssetHandoffIds, consumeCanvasAssetHandoff } from "@/lib/canvas/canvas-asset-handoff";
 import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { createStyleProfileSnapshot, resolveStyleProfile, serializeStyleProfile } from "@/lib/canvas/style-profile";
 import { getProject } from "@/services/api/projects";
-import { canRecoverTaskOutcome, canReloadCanvasNodeResource, readTaskOutcome, taskOutcomeCopy } from "@/lib/task-outcome";
+import {
+    canRecoverTaskOutcome,
+    canReloadCanvasNodeResource,
+    deliveryPendingTaskOutcome,
+    readTaskOutcome,
+    resultTargetUnavailableTaskOutcome,
+    taskOutcomeCopy,
+} from "@/lib/task-outcome";
 import { queryGenerationTask, recoverTask, waitForGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { loadAssetsForUse } from "@/services/local-workspace-sync";
 import { isLocalWorkspaceMode } from "@/services/workspace-mode";
@@ -302,7 +309,7 @@ export function useCanvasResourceHandoff({
             // 继续取回登记为画布上的进行中请求：切换画布、同一节点上发起新请求时随之取消。
             const controller = startGenerationRequest(targetNodeId, targetNodeId, targetNodeId);
             const isCurrent = () => lifetime.matches(owner, projectIdRef.current) && !controller.signal.aborted;
-            // 继续取回不会产生第二笔费用：先查询原任务；BeefAPI 没收到原请求时，这次点击会让后端用原编号补交一次（BeefAPI 按编号去重）。
+            // 继续取回不会产生第二笔费用：先查询原任务；BeefTV 没收到原请求时，这次点击会让后端用原编号补交一次（BeefTV 按编号去重）。
             // 等待期间节点显示取回进度；失败后仍保留「继续取回」。
             setNodes((current) =>
                 current.map((item) => (item.id === targetNodeId ? { ...item, metadata: { ...item.metadata, status: "loading", errorDetails: undefined, generationErrorCode: undefined, generationPreflightError: undefined, taskOutcome: undefined } } : item)),
@@ -374,8 +381,8 @@ export function useCanvasResourceHandoff({
                                       ...failure,
                                       taskOutcome:
                                           failure.generationErrorCode === "result_target_unavailable"
-                                              ? ({ phase: "failed", regenerate: "blocked", reason: "result_target_unavailable" } as const)
-                                              : ({ phase: "retrievable", regenerate: "blocked", reason: "delivery_pending" } as const),
+                                              ? resultTargetUnavailableTaskOutcome()
+                                              : deliveryPendingTaskOutcome(),
                                   },
                               }
                             : item,

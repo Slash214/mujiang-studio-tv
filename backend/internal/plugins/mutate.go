@@ -64,10 +64,7 @@ func (c *Runtime) stageInstallLocked(data []byte, fileName string) (stagedMutati
 		return stagedMutation{}, err
 	}
 	manifest := pkg.Manifest
-	if strings.HasPrefix(strings.TrimSpace(manifest.Runtime.Backend), "host:") {
-		return stagedMutation{}, errors.New("上传插件不能使用宿主内置执行器")
-	}
-	if _, err := protocol.LoadInstalledProviders(pkg.ManifestRaw, nil); err != nil {
+	if _, err := protocol.LoadInstalledProviders(pkg.ManifestRaw); err != nil {
 		return stagedMutation{}, err
 	}
 	c.mu.RLock()
@@ -197,7 +194,17 @@ func (c *Runtime) setEnabledLocked(id string, enabled bool) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	if err := c.commitAndPublish(&stage, persistExtras{}); err != nil {
+	extras := persistExtras{}
+	if c.store != nil {
+		now := time.Now().UTC()
+		extras.platform = &model.PluginPlatformState{
+			PluginID:  strings.TrimSpace(id),
+			Available: enabled,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+	}
+	if err := c.commitAndPublish(&stage, extras); err != nil {
 		c.abortUncommitted(&stage)
 		return View{}, err
 	}
@@ -227,6 +234,8 @@ func (c *Runtime) stageSetEnabledLocked(id string, enabled bool) (stagedMutation
 	for index := range stored {
 		if stored[index].ID == record.Metadata.ID {
 			stored[index].Raw = data
+			stored[index].LoadError = ""
+			stored[index].LoadErrorStage = ""
 			stored[index].UpdatedAt = time.Now().UTC()
 		}
 	}
@@ -245,6 +254,91 @@ func (c *Runtime) stageSetEnabledLocked(id string, enabled bool) (stagedMutation
 		nextRegistry: registry,
 		view:         view,
 	}, nil
+}
+
+func normalizeLoadErrorStage(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "import":
+		return "import"
+	case "activate":
+		return "activate"
+	default:
+		return ""
+	}
+}
+
+func (c *Runtime) SetLoadError(id string, errText string, stageOpt ...string) (View, error) {
+	stageVal := ""
+	if len(stageOpt) > 0 {
+		stageVal = stageOpt[0]
+	}
+	return c.SetLoadErrorAtRevision(id, errText, stageVal, "")
+}
+
+func (c *Runtime) SetLoadErrorAtRevision(id string, errText string, stageRaw string, revision string) (View, error) {
+	if c == nil {
+		return View{}, fmt.Errorf("插件运行时未初始化")
+	}
+	c.beginMutation()
+	defer c.endMutation()
+	c.mu.RLock()
+	record, ok := c.plugins[strings.TrimSpace(id)]
+	c.mu.RUnlock()
+	if !ok {
+		return View{}, fmt.Errorf("插件 %q 不存在", id)
+	}
+	reportedRev := strings.TrimSpace(revision)
+	trimmedErr := strings.TrimSpace(errText)
+	if isHotUpdatedBuiltinRecord(c.dataDir, record.Metadata.ID, record) {
+		if reportedRev == "" || !strings.EqualFold(record.PackageSHA256, reportedRev) {
+			return viewFromRecord(record), nil
+		}
+		if trimmedErr != "" {
+			if _, hasShipped := BundledSampleDir(record.Metadata.ID); hasShipped {
+				return c.rollbackHotUpdatedBuiltinLocked(record.Metadata.ID, record)
+			}
+			// 无随包副本的动态合作伙伴插件仅记录客户端加载错误状态（StatusInvalid），
+			// 不清空已校验包目录也不关闭 Metadata.Enabled，使声明式后端 HTTP 协议持续为已存渠道服务。
+		}
+	}
+	if reportedRev != "" && strings.TrimSpace(record.PackageSHA256) != "" && !strings.EqualFold(record.PackageSHA256, reportedRev) {
+		return viewFromRecord(record), nil
+	}
+	stored, err := c.currentRecords()
+	if err != nil {
+		return View{}, err
+	}
+	stageVal := ""
+	if trimmedErr != "" {
+		stageVal = normalizeLoadErrorStage(stageRaw)
+	}
+	for index := range stored {
+		if stored[index].ID == record.Metadata.ID {
+			stored[index].LoadError = trimmedErr
+			stored[index].LoadErrorStage = stageVal
+			stored[index].UpdatedAt = time.Now().UTC()
+		}
+	}
+	plugins, registry, err := c.build(stored)
+	if err != nil {
+		return View{}, err
+	}
+	view, err := viewFromPlugins(plugins, record.Metadata.ID)
+	if err != nil {
+		return View{}, err
+	}
+	stage := stagedMutation{
+		previousLive: c.captureLive(),
+		nextDisk:     stored,
+		nextPlugins:  plugins,
+		nextRegistry: registry,
+		view:         view,
+	}
+	if err := c.commitAndPublish(&stage, persistExtras{}); err != nil {
+		c.abortUncommitted(&stage)
+		return View{}, err
+	}
+	return stage.view, nil
 }
 
 func (c *Runtime) Uninstall(id string) error {
@@ -307,6 +401,7 @@ func (c *Runtime) stageUninstallLocked(id string) (stagedMutation, error) {
 
 func (c *Runtime) commitUninstall(stage stagedMutation) {
 	c.discardBlobIfUnreferenced(stage.oldBlob)
+	c.cleanupUninstalledPackageDir(stage.previousLive.plugins, stage.nextPlugins)
 }
 
 func viewFromPlugins(plugins map[string]Record, id string) (View, error) {

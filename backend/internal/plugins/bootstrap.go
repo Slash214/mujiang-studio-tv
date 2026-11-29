@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -57,6 +58,9 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 		return nil, fmt.Errorf("读取官方插件目录失败：%w", err)
 	}
 	builtInIDs := make(map[string]struct{}, len(entries)+2)
+	// IDs the shipped packages resolve, aliases included. A removed package
+	// whose IDs all resolve here has been merged into a shipped one.
+	shippedResolvable := make(map[string]string, len(entries)*2)
 	// One inventory read serves every decision below: which shipped plugin may
 	// not be overwritten yet, and which removed plugin must be kept.
 	snapshot := c.snapshotReferences()
@@ -73,11 +77,11 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 		if err != nil {
 			return nil, fmt.Errorf("校验官方插件包 %s：%w", entry.Name(), err)
 		}
-		if strings.HasPrefix(strings.TrimSpace(pkg.Manifest.Runtime.Backend), "host:") {
-			return nil, fmt.Errorf("官方插件 %q 不能依赖 host 执行器", pkg.Manifest.Metadata.ID)
-		}
-		if _, err := protocol.LoadInstalledProviders(pkg.ManifestRaw, nil); err != nil {
+		if _, err := protocol.LoadInstalledProviders(pkg.ManifestRaw); err != nil {
 			return nil, fmt.Errorf("加载官方插件 %q：%w", pkg.Manifest.Metadata.ID, err)
+		}
+		for resolvable := range resolvableProviderIDs(pkg.ManifestRaw) {
+			shippedResolvable[resolvable] = pkg.Manifest.Metadata.ID
 		}
 		id := pkg.Manifest.Metadata.ID
 		if _, duplicate := builtInIDs[id]; duplicate {
@@ -103,6 +107,7 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 			ID: id, Raw: manifestData, Source: OriginOfficial, FileName: entry.Name(),
 			PackagePath: packageName, PackageSHA256: hash, InstalledAt: now, UpdatedAt: now,
 		}
+		next.LoadError, next.LoadErrorStage = retainedLoadError(record, next)
 		if !record.InstalledAt.IsZero() {
 			next.InstalledAt = record.InstalledAt
 		}
@@ -120,37 +125,85 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 		}
 		byID[id] = next
 	}
-	bundledManifests := BundledWorkflowManifests()
-	for _, bundled := range bundledManifests {
-		builtInIDs[bundled.Metadata.ID] = struct{}{}
-		data, err := json.Marshal(bundled)
-		if err != nil {
-			return nil, fmt.Errorf("encode built-in plugin %s: %w", bundled.Metadata.ID, err)
+	for _, builtinName := range BundledBuiltinPluginNames {
+		pkgRoot, ok := BundledSampleDir(builtinName)
+		if !ok {
+			continue
 		}
-		record := byID[bundled.Metadata.ID]
-		if len(record.Raw) > 0 {
-			var installed protocol.Manifest
-			if err := json.Unmarshal(record.Raw, &installed); err != nil {
-				return nil, fmt.Errorf("decode built-in plugin %s: %w", bundled.Metadata.ID, err)
+		pkg, err := protocol.ParsePluginPackageDir(pkgRoot)
+		if err != nil {
+			return nil, fmt.Errorf("校验官方插件目录 %s：%w", builtinName, err)
+		}
+		if _, err := protocol.LoadInstalledProviders(pkg.ManifestRaw); err != nil {
+			return nil, fmt.Errorf("加载官方插件 %q：%w", pkg.Manifest.Metadata.ID, err)
+		}
+		id := pkg.Manifest.Metadata.ID
+		if _, duplicate := builtInIDs[id]; duplicate {
+			return nil, fmt.Errorf("官方插件 ID %q 重复", id)
+		}
+		builtInIDs[id] = struct{}{}
+		record := byID[id]
+		pkg, adoptedHot, recordStillValid := c.preferHotUpdatedBuiltinOnBoot(id, record, pkg)
+		for resolvable := range resolvableProviderIDs(pkg.ManifestRaw) {
+			shippedResolvable[resolvable] = id
+		}
+		manifest := pkg.Manifest
+		if len(record.Raw) > 0 && IsBuiltInSource(record.Source) {
+			var previous protocol.Manifest
+			if err := json.Unmarshal(record.Raw, &previous); err == nil {
+				manifest.Metadata.Enabled = previous.Metadata.Enabled
 			}
-			bundled.Metadata.Enabled = installed.Metadata.Enabled
-			data, err = json.Marshal(bundled)
-			if err != nil {
-				return nil, fmt.Errorf("encode built-in plugin %s: %w", bundled.Metadata.ID, err)
-			}
+		}
+		manifestData, err := json.Marshal(manifest)
+		if err != nil {
+			return nil, fmt.Errorf("编码官方插件包 %q：%w", id, err)
 		}
 		now := time.Now().UTC()
 		next := RegistryRecord{
-			ID: bundled.Metadata.ID, Raw: data, Source: OriginOfficial,
-			InstalledAt: now, UpdatedAt: now,
+			ID:            id,
+			Raw:           manifestData,
+			Source:        OriginOfficial,
+			PackageDir:    pkg.RootDir,
+			PackageSpec:   pkg.PackageName,
+			PackageSHA256: pkg.SHA256,
+			SkillDirs:     pkg.SkillDirs,
+			InstalledAt:   now,
+			UpdatedAt:     now,
 		}
-		if !record.InstalledAt.IsZero() {
+		if !adoptedHot && IsBuiltInSource(record.Source) {
+			next.LoadError, next.LoadErrorStage = retainedLoadError(record, next)
+		}
+		if IsBuiltInSource(record.Source) && !record.InstalledAt.IsZero() {
 			next.InstalledAt = record.InstalledAt
 		}
-		if !registryRecordContentChanged(record, next) {
+		if IsBuiltInSource(record.Source) && !registryRecordContentChanged(record, next) {
 			next.UpdatedAt = record.UpdatedAt
 		}
-		byID[bundled.Metadata.ID] = next
+		if recordStillValid {
+			if note := deferralFor(record, next, snapshot); note != nil {
+				retained[id] = note
+				c.cleanupBuiltinBlobsOnBoot(id, record.PackageSHA256, !sameCleanDir(record.PackageDir, pkg.RootDir))
+				continue
+			}
+		}
+		c.cleanupBuiltinBlobsOnBoot(id, pkg.SHA256, adoptedHot)
+		byID[id] = next
+	}
+	for id, record := range byID {
+		if _, shipped := builtInIDs[id]; shipped || !IsBuiltInSource(record.Source) || !validCuratedBuiltinID(id) {
+			continue
+		}
+		reconciled, valid := c.reconcileDynamicBuiltinOnBoot(record)
+		if !valid {
+			continue
+		}
+		builtInIDs[id] = struct{}{}
+		for resolvable := range resolvableProviderIDs(reconciled.Raw) {
+			if _, exists := shippedResolvable[resolvable]; !exists {
+				shippedResolvable[resolvable] = id
+			}
+		}
+		byID[id] = reconciled
 	}
 	missing := make([]RegistryRecord, 0, len(byID))
 	for _, record := range byID {
@@ -158,6 +211,15 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 			continue
 		}
 		if _, shipped := builtInIDs[record.ID]; !shipped {
+			if targets, merged := mergedIntoShipped(record, shippedResolvable); merged {
+				// Every ID it served now resolves to a shipped package through an
+				// alias, so keeping the old copy would shadow the merged one. Saved
+				// configuration that ran with an enabled copy must keep running.
+				if recordEnabled(record) {
+					enableMergeTargets(byID, targets)
+				}
+				continue
+			}
 			missing = append(missing, record)
 		}
 	}
@@ -178,11 +240,146 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 				if _, keep := retained[record.ID]; !keep {
 					continue
 				}
+				record = reconcileStoredRecordOnStartup(record)
 			}
+		} else {
+			record = reconcileStoredRecordOnStartup(record)
 		}
 		result = append(result, record)
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
 	c.retained = retained
 	return result, nil
+}
+
+// mergedIntoShipped reports whether every provider ID a removed record served
+// is resolvable by a package this release ships, and which packages those are.
+func mergedIntoShipped(record RegistryRecord, shipped map[string]string) ([]string, bool) {
+	var manifest protocol.Manifest
+	if err := json.Unmarshal(record.Raw, &manifest); err != nil || len(manifest.Contributes.Providers) == 0 {
+		return nil, false
+	}
+	targets := make([]string, 0, 1)
+	for _, provider := range manifest.Contributes.Providers {
+		target, ok := shipped[strings.TrimSpace(provider.ID)]
+		if !ok {
+			return nil, false
+		}
+		targets = append(targets, target)
+	}
+	return targets, true
+}
+
+func recordEnabled(record RegistryRecord) bool {
+	var manifest protocol.Manifest
+	return json.Unmarshal(record.Raw, &manifest) == nil && manifest.Metadata.Enabled
+}
+
+func enableMergeTargets(byID map[string]RegistryRecord, targets []string) {
+	for _, id := range targets {
+		record, ok := byID[id]
+		if !ok || recordEnabled(record) {
+			continue
+		}
+		var manifest protocol.Manifest
+		if json.Unmarshal(record.Raw, &manifest) != nil {
+			continue
+		}
+		manifest.Metadata.Enabled = true
+		if raw, err := json.Marshal(manifest); err == nil {
+			record.Raw = raw
+			byID[id] = record
+		}
+	}
+}
+
+func reconcileStoredRecordOnStartup(record RegistryRecord) RegistryRecord {
+	now := time.Now().UTC()
+	if record.Source == OriginPackage && strings.TrimSpace(record.PackageDir) != "" {
+		if pkg, err := protocol.ParsePluginPackageDir(record.PackageDir); err == nil && pkg.Manifest.Metadata.ID == record.ID {
+			manifest := pkg.Manifest
+			if len(record.Raw) > 0 {
+				var previous protocol.Manifest
+				if json.Unmarshal(record.Raw, &previous) == nil {
+					manifest.Metadata.Enabled = previous.Metadata.Enabled
+				}
+			}
+			if manifestData, err := json.Marshal(manifest); err == nil {
+				updated := record
+				updated.Raw = manifestData
+				updated.PackageSHA256 = pkg.SHA256
+				updated.SkillDirs = pkg.SkillDirs
+				updated.LoadError, updated.LoadErrorStage = retainedLoadError(record, updated)
+				if registryRecordContentChanged(record, updated) {
+					updated.UpdatedAt = now
+				}
+				return updated
+			}
+		}
+	}
+	if strings.TrimSpace(record.LoadError) != "" && isTransientPluginLoadError(record.LoadError, record.LoadErrorStage) {
+		record.LoadError = ""
+		record.LoadErrorStage = ""
+		record.UpdatedAt = now
+	}
+	return record
+}
+
+func retainedLoadError(prev, next RegistryRecord) (string, string) {
+	trimmed := strings.TrimSpace(prev.LoadError)
+	if trimmed == "" || isTransientPluginLoadError(trimmed, prev.LoadErrorStage) {
+		return "", ""
+	}
+	prevSHA := strings.TrimSpace(prev.PackageSHA256)
+	nextSHA := strings.TrimSpace(next.PackageSHA256)
+	if prevSHA == "" || nextSHA == "" || prevSHA != nextSHA {
+		return "", ""
+	}
+	if !compactJSONEqual(prev.Raw, next.Raw) {
+		return "", ""
+	}
+	return trimmed, normalizeLoadErrorStage(prev.LoadErrorStage)
+}
+
+func compactJSONEqual(left, right []byte) bool {
+	var compactLeft, compactRight bytes.Buffer
+	if json.Compact(&compactLeft, left) != nil || json.Compact(&compactRight, right) != nil {
+		return bytes.Equal(left, right)
+	}
+	return bytes.Equal(compactLeft.Bytes(), compactRight.Bytes())
+}
+
+func isTransientPluginLoadError(errText string, stage string) bool {
+	normalizedStage := normalizeLoadErrorStage(stage)
+	if normalizedStage == "activate" {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSpace(errText))
+	if lower == "" {
+		return false
+	}
+	for _, syntaxMarker := range []string{"syntaxerror", "referenceerror", "unexpected token"} {
+		if strings.Contains(lower, syntaxMarker) {
+			return false
+		}
+	}
+	if normalizedStage == "import" {
+		return true
+	}
+	for _, marker := range []string{
+		"failed to fetch dynamically imported module",
+		"error loading dynamically imported module",
+		"importing a module script failed",
+		"failed to fetch",
+		"load failed",
+		"networkerror",
+		"net::err_",
+		"econnrefused",
+		"connection refused",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }

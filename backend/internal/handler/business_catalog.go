@@ -7,12 +7,14 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"infinite-canvas/backend/internal/operations"
 )
 
 // BusinessCatalog describes only mounted business handlers. It never grants
 // desktop trust or accepts a model-supplied URL or header map.
 type BusinessTool struct {
 	ID                string         `json:"id"`
+	Category          string         `json:"category,omitempty"`
 	Summary           string         `json:"summary"`
 	Method            string         `json:"method"`
 	Path              string         `json:"path"`
@@ -36,6 +38,12 @@ func externalBusiness(c *gin.Context) (externalBusinessPrincipal, bool) {
 }
 
 func businessRouteAllowed(method, p string) bool {
+	if method == http.MethodHead {
+		return false
+	}
+	if p == "/resources/:id/media-ticket" || p == "/resources/:id/asset" || strings.HasPrefix(p, "/resources/:id/asset/") {
+		return false
+	}
 	// Public market reads are ordinary discovery. Publishing grants, private
 	// drafts and the two confirmation actions remain on the desktop UI path.
 	if p == "/skills/market" || strings.HasPrefix(p, "/skills/market/") {
@@ -43,18 +51,25 @@ func businessRouteAllowed(method, p string) bool {
 			return false
 		}
 		switch p {
-		case "/skills/market/search", "/skills/market/catalog", "/skills/market/releases/:skillId/:releaseId", "/skills/market/versions/:skillId":
+		case "/skills/market/search", "/skills/market/public", "/skills/market/catalog", "/skills/market/releases/:skillId/:releaseId", "/skills/market/versions/:skillId":
 			return true
 		default:
 			return false
 		}
 	}
-	for _, prefix := range []string{"/assets", "/asset-folders", "/resources", "/canvas-projects", "/canvas-folders", "/projects", "/project-folders", "/voice-profiles", "/style-profiles", "/tasks", "/timeline", "/depth-captures", "/creation-runs", "/creation-conversations", "/skills", "/plugins", "/runninghub", "/settings/prompt-templates"} {
+	for _, prefix := range []string{"/assets", "/asset-folders", "/resources", "/canvas-projects", "/canvas-folders", "/canvas-workflows", "/canvas-workflow-runs", "/canvas-workflow-operations", "/projects", "/project-folders", "/voice-profiles", "/style-profiles", "/tasks", "/timeline", "/depth-captures", "/creation-runs", "/creation-conversations", "/skills", "/plugins", "/settings/prompt-templates"} {
 		if p == prefix || strings.HasPrefix(p, prefix+"/") {
 			return true
 		}
 	}
+	if method == http.MethodGet && (p == "/media-upscale/capabilities" || p == "/video-subtitle-erase/capabilities") {
+		return true
+	}
 	return p == "/workspace/model-config" || p == "/workspace/bootstrap" || p == "/ai/models"
+}
+
+func businessToolCategory(p string) string {
+	return operations.CategoryForBusinessPath(p)
 }
 
 func NewBusinessCatalog(routes gin.RoutesInfo) *BusinessCatalog {
@@ -80,19 +95,26 @@ func NewBusinessCatalog(routes gin.RoutesInfo) *BusinessCatalog {
 			properties["file"] = map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}, "mimeType": map[string]any{"type": "string"}, "data": map[string]any{"type": "string", "description": "Base64 file bytes"}}, "required": []string{"name", "data"}, "additionalProperties": false}
 		}
 		id := "business_" + strings.ToLower(route.Method) + "_" + strings.NewReplacer("/", "_", ":", "", "-", "_").Replace(strings.TrimPrefix(p, "/"))
-		c.Tools = append(c.Tools, BusinessTool{ID: id, Summary: route.Method + " " + p, Method: route.Method, Path: p, ReadOnly: readOnly, Params: map[string]any{"type": "object", "properties": properties, "additionalProperties": false}})
+		c.Tools = append(c.Tools, BusinessTool{ID: id, Category: businessToolCategory(p), Summary: route.Method + " " + p, Method: route.Method, Path: p, ReadOnly: readOnly, Params: map[string]any{"type": "object", "properties": properties, "additionalProperties": false}})
 	}
 	sort.Slice(c.Tools, func(i, j int) bool { return c.Tools[i].ID < c.Tools[j].ID })
 	enrichBusinessSchemas(c)
 	for i := range c.Tools {
 		t := &c.Tools[i]
-		if t.Method == "POST" && (t.Path == "/tasks" || t.Path == "/tasks/:id/retry" || t.Path == "/creation-runs/:id/execute") {
+		if t.Method == "POST" && (t.Path == "/tasks" || t.Path == "/tasks/:id/retry" || t.Path == "/creation-runs/:id/execute" ||
+			t.Path == "/canvas-workflows/:id/runs" || t.Path == "/canvas-workflow-runs/:id/retry" || t.Path == "/canvas-workflow-runs/:id/select-image") {
 			t.SubmitsGeneration = true
 			t.Cost = "selected-channel"
 			t.Summary += "；提交生成，按所选渠道计费，由外部调用方审批"
 		}
 	}
 	return c
+}
+
+// IsPaidExternalSubmission reports whether a Business Catalog route triggers a paid
+// generation or cloud transcription outside canvas.generation.submit pricing.
+func (t BusinessTool) IsPaidExternalSubmission() bool {
+	return t.SubmitsGeneration || (t.Method == http.MethodPost && t.Path == "/timeline/transcriptions")
 }
 
 func (c *BusinessCatalog) Match(method, p string) (BusinessTool, bool) {
@@ -120,6 +142,34 @@ func (c *BusinessCatalog) Match(method, p string) (BusinessTool, bool) {
 		}
 	}
 	return BusinessTool{}, false
+}
+
+// AssistantBlockPolicy is the single audited classification of catalog routes
+// that the built-in assistant cannot invoke directly through business.call
+// (paid submission/approval routes, canvas mutations that bypass turn
+// snapshots/undo, and infinite SSE event streams).
+func (t BusinessTool) AssistantBlockPolicy() (kind, reason, msg string, blocked bool) {
+	if t.SubmitsGeneration {
+		return "permission", "generation_approval_required",
+			"内置助手不能通过 business.call 直接提交计费生成任务；请使用 canvas.generation.propose 让用户确认", true
+	}
+	if t.Method == http.MethodPost && t.Path == "/timeline/transcriptions" {
+		return "permission", "generation_approval_required",
+			"时间线转写可能调用计费云端模型，内置助手不能直接通过 business.call 提交", true
+	}
+	if t.Method == http.MethodPost && (t.Path == "/creation-runs/:id/submissions/approve" || t.Path == "/creation-runs/:id/proposal-approve") {
+		return "permission", "generation_approval_required",
+			"付费方案审批必须由用户在界面确认，内置助手不能通过 business.call 代审批", true
+	}
+	if t.Method != http.MethodGet && (t.Path == "/canvas-projects" || strings.HasPrefix(t.Path, "/canvas-projects/") || t.Path == "/creation-runs/:id/canvas" || t.Path == "/creation-runs/:id/canvas-commit") {
+		return "permission", "use_canvas_operation",
+			"新建、修改或删除画布请使用专用的 canvas.create / canvas.* 工具，以保留回合快照、版本校验与撤销记录", true
+	}
+	if t.Method == http.MethodGet && (t.Path == "/canvas-projects/:id/events" || t.Path == "/tasks/:id/text-events") {
+		return "invalid", "streaming_route_unsupported",
+			"事件流接口不支持通过一次性 business.call 调用", true
+	}
+	return "", "", "", false
 }
 
 func RegisterBusinessDiscovery(api *gin.RouterGroup, catalog *BusinessCatalog, owners ownerCredentialDirs) {

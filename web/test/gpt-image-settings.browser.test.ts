@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
+import { compileAppStyles } from "./helpers/app-styles";
 import { chromium } from "playwright";
-import postcss from "postcss";
-import tailwind from "@tailwindcss/postcss";
 
 test("GPT Image 39档在设置面板均能点击并原值提交，明暗主题与窄屏可用", async () => {
     const build = await Bun.build({ entrypoints: [import.meta.dir + "/fixtures/gpt-image-settings-harness.tsx"], target: "browser", define: {
@@ -12,11 +11,7 @@ test("GPT Image 39档在设置面板均能点击并原值提交，明暗主题�
     } }] });
     if (!build.success) throw new Error(build.logs.join("\n"));
     const js = await build.outputs.find((output) => output.path.endsWith(".js"))!.text();
-    const cssPath = import.meta.dir + "/../src/styles/globals.css";
-    const css = (await postcss([tailwind({ base: import.meta.dir + "/.." })]).process(readFileSync(cssPath, "utf8"), { from: cssPath })).css
-        + readFileSync(import.meta.dir + "/../src/styles/beeftv-local-overrides.css", "utf8")
-        + readFileSync(import.meta.dir + "/../src/styles/workspace-product.css", "utf8")
-        + (await Promise.all(build.outputs.filter((output) => output.path.endsWith(".css")).map((output) => output.text()))).join("\n");
+    const css = await compileAppStyles(await Promise.all(build.outputs.filter((output) => output.path.endsWith(".css")).map((output) => output.text())));
     const requests: Record<string, unknown>[] = [];
     const server = Bun.serve({ port: 0, async fetch(request) {
         const url = new URL(request.url);
@@ -39,6 +34,7 @@ test("GPT Image 39档在设置面板均能点击并原值提交，明暗主题�
             await page.route("https://**", (route) => route.abort());
             await page.goto(`${server.url}?theme=${theme}`);
             expect(await page.locator(".image-size-tiers").evaluate((element) => getComputedStyle(element).display)).toBe("grid");
+            expect(await page.locator(".image-settings-panel :is(details, .image-size-output)").count()).toBe(0);
             expect(await page.getByTestId("creation-labels").textContent()).toBe("超高、最高");
             expect(await page.getByRole("button", { name: "自动", exact: true }).count()).toBe(0);
             expect(await page.getByRole("button", { name: "低", exact: true }).getAttribute("aria-pressed")).toBe("true");
@@ -50,7 +46,7 @@ test("GPT Image 39档在设置面板均能点击并原值提交，明暗主题�
                 await page.screenshot({ path: `${process.env.GPT_IMAGE_SETTINGS_SCREENSHOTS}/image2-default-${theme}-${width}.png`, fullPage: true });
             }
             for (const model of ["gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"]) {
-                await page.getByRole("combobox", { name: "模型" }).selectOption(`beefapi::${model}`);
+                await page.getByRole("combobox", { name: "模型" }).selectOption(`beeftv::${model}`);
                 const qualities = model === "gpt-image-2" ? ["low", "medium", "high"] : ["low", "medium", "high", "xhigh", "max"];
                 expect(await page.getByRole("button", { name: "最高", exact: true }).count()).toBe(model === "gpt-image-2" ? 0 : 1);
                 for (const quality of qualities) {
@@ -71,14 +67,42 @@ test("GPT Image 39档在设置面板均能点击并原值提交，明暗主题�
                     }
                 }
             }
+            await page.getByRole("combobox", { name: "模型" }).selectOption("beeftv::dola-seedream-5-0-pro-260628");
+            const button = (name: string) => page.getByRole("button", { name, exact: true });
+            await button("1.5K").click();
+            expect(await page.getByText("自定义尺寸", { exact: true }).count()).toBe(0);
+            await button("16:9").click();
+            expect(await button("1.5K").getAttribute("aria-pressed")).toBe("true");
+            const selected = JSON.parse((await page.getByTestId("selection").textContent())!);
+            const [w, h] = selected.size.split("x").map(Number);
+            expect(w / h).toBeCloseTo(16 / 9);
+            expect(await button("16:9").evaluate(el => [getComputedStyle(el).fontSize, getComputedStyle(el).fontWeight])).toEqual(["12px", "500"]);
+            await page.getByRole("switch", { name: "透明背景" }).click();
+            expect(await button("JPEG").isDisabled()).toBe(true);
+            const layers = page.getByRole("switch", { name: "图层拆分" });
+            await layers.click();
+            expect(await button("跟随原图").getAttribute("aria-pressed")).toBe("true");
+            expect(await button("16:9").count()).toBe(0);
+            await layers.click();
+            expect(await button("2K").getAttribute("aria-pressed")).toBe("true");
+            await button("自适应").click();
+            await button("快速").click();
+            await button("校验请求").click();
+            await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent === "已校验");
+            expect((requests.at(-1)! as { input: { config: Record<string, unknown> } }).input.config)
+                .toMatchObject({ size: "2K", seedreamMode: "image", seedreamOptimize: "fast" });
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
             expect(errors).toEqual([]);
             if (process.env.GPT_IMAGE_SETTINGS_SCREENSHOTS) {
                 mkdirSync(process.env.GPT_IMAGE_SETTINGS_SCREENSHOTS, { recursive: true });
                 await page.screenshot({ path: `${process.env.GPT_IMAGE_SETTINGS_SCREENSHOTS}/${theme}-${width}.png`, fullPage: true });
             }
+            await page.getByRole("combobox", { name: "模型" }).selectOption("beeftv::doubao-seedream-5-0-260128");
+            await page.getByText("生成张数", { exact: true }).waitFor();
+            await page.getByRole("spinbutton", { name: "关联组图上限", exact: true }).fill("4");
+            await page.getByText("生成组数", { exact: true }).waitFor();
             await page.close();
         }
-        expect(requests.length).toBe(80);
+        expect(requests.length).toBe(82);
     } finally { await browser.close(); server.stop(true); }
 }, 90000);

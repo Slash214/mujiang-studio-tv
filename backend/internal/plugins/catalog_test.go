@@ -33,6 +33,9 @@ func TestProviderCatalogOverlaysOfficialRegistry(t *testing.T) {
 	if autoDL == nil || len(autoDL.Workflows) == 0 || autoDL.Enabled != true {
 		t.Fatalf("AutoDL catalog = %#v", autoDL)
 	}
+	if strings.TrimSpace(autoDL.Description) == "" {
+		t.Fatalf("AutoDL catalog should project plugin description, got %#v", autoDL)
+	}
 }
 
 func TestProviderCatalogHidesDisabledPlugins(t *testing.T) {
@@ -91,11 +94,11 @@ func TestForUserHidesSystemPluginsWhenFeatureDisabled(t *testing.T) {
 	svc := New(RuntimeForTest(map[string]Record{
 		"bundled":  {Source: "bundled", Metadata: protocol.Metadata{ID: "bundled", Name: "系统协议", Version: "1"}},
 		"uploaded": {Source: OriginUploaded, Metadata: protocol.Metadata{ID: "uploaded", Name: "自定义协议", Version: "1"}},
-		"app":      {Source: "bundled", Metadata: protocol.Metadata{ID: WorkflowRunningHub, Name: "官方应用", Version: "1"}},
+		"app":      {Source: "bundled", Metadata: protocol.Metadata{ID: PortraitClearance, Name: "官方应用", Version: "1"}},
 	}), nil)
 	user := &model.User{ID: "user-1", Role: model.UserRoleUser}
 	visible := svc.ForUser(user, false)
-	if len(visible) != 1 || visible[0].Manifest.ID != WorkflowRunningHub {
+	if len(visible) != 1 || visible[0].Manifest.ID != PortraitClearance {
 		t.Fatalf("ForUser(user, hidden) = %#v", visible)
 	}
 	admin := svc.ForUser(&model.User{ID: "admin-1", Role: model.UserRoleAdmin}, false)
@@ -149,6 +152,22 @@ func TestProviderCatalogProjectsAuthType(t *testing.T) {
 	}
 }
 
+func TestProviderCatalogProjectsDescription(t *testing.T) {
+	runtime, err := NewRuntime(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(runtime, nil)
+	raw := []byte(`{"apiVersion":"beeftv.plugin/v1","id":"catalog-desc-video","version":"1.0.0","name":"catalog-desc-video","author":"Test","description":"支持自定义异步视频工作流。","documentation":"# catalog-desc-video","contributes":{"providers":[{"id":"catalog-desc-video","label":"Custom Video","capabilities":["video"],"scopes":["user.custom-channel"],"auth":{"type":"bearer","field":"apiKey"},"create":{"method":"POST","path":"/v1/tasks","fields":{"prompt":"request.prompt"}},"response":{"statusPaths":["status"]}}]}}`)
+	if _, err := svc.Install(testPluginPackage(t, raw), "catalog-desc-video.beeftv-plugin"); err != nil {
+		t.Fatal(err)
+	}
+	item := findProvider(svc.ProviderCatalog(string(protocol.SurfaceUserCustomChannel), string(protocol.CapabilityVideo), false), "catalog-desc-video")
+	if item == nil || item.Description != "支持自定义异步视频工作流。" {
+		t.Fatalf("description catalog = %#v", item)
+	}
+}
+
 func findProvider(items []ProviderCatalogItem, id string) *ProviderCatalogItem {
 	for index := range items {
 		if items[index].ID == id {
@@ -156,4 +175,57 @@ func findProvider(items []ProviderCatalogItem, id string) *ProviderCatalogItem {
 		}
 	}
 	return nil
+}
+
+func TestOnlyShippedArchiveInterfacesAreMarkedBuiltIn(t *testing.T) {
+	archive := ManagementFromView(View{Manifest: ManifestView{ID: "kling-video"}, Source: OriginOfficial})
+	if !archive.BuiltInInterface {
+		t.Fatalf("a shipped declarative archive is a built-in interface: %#v", archive)
+	}
+	uploaded := ManagementFromView(View{Manifest: ManifestView{ID: "my-interface"}, Source: OriginUploaded})
+	if uploaded.BuiltInInterface {
+		t.Fatal("an interface the user uploaded is their plugin, not a built-in one")
+	}
+	bundledApp := ManagementFromView(View{Manifest: ManifestView{ID: "beeftv-plugin-ll2", Client: "./client/index.js",
+		Configuration: protocol.ManifestConfiguration{Fields: []protocol.ManifestField{{Name: "apiKey"}}},
+		Contributes:   protocol.ManifestContributions{Providers: []protocol.ManifestProvider{{ID: "ll2-video"}}}},
+		Source: OriginOfficial, PackageDir: "/app/plugin-packages/beeftv-plugin-ll2"})
+	if bundledApp.BuiltInInterface {
+		t.Fatal("a bundled app plugin with its own settings stays in the plugin center")
+	}
+}
+
+func TestLookupWorkflowMatchesProviderCatalogContract(t *testing.T) {
+	runtime, err := NewRuntime(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(runtime, nil)
+	raw := []byte(`{"apiVersion":"beeftv.plugin/v1","id":"wf-contract-plugin","version":"1.0.0","name":"wf-contract-plugin","author":"Test","documentation":"# wf","contributes":{"providers":[{"id":"wf-provider","legacyAliases":["wf-provider-legacy"],"label":"WF Provider","capabilities":["video"],"scopes":["user.custom-channel","canvas"],"create":{"method":"POST","path":"/tasks","fields":{"prompt":"request.prompt"}},"response":{"statusPaths":["status"]}}],"workflows":[{"id":"exact_wf","label":"Exact","providerId":"wf-provider","capability":"video"},{"id":"orphan_wf","label":"Orphan","providerId":"","capability":"video"},{"id":"untyped_wf","label":"Untyped","providerId":"wf-provider","capability":""}]}}`)
+	if _, err := svc.Install(testPluginPackage(t, raw), "wf-contract-plugin.beeftv-plugin"); err != nil {
+		t.Fatal(err)
+	}
+
+	if wf, ok := svc.LookupWorkflow("wf-provider", protocol.CapabilityVideo, "my-chan::exact_wf"); !ok || wf.ID != "exact_wf" {
+		t.Fatalf("expected exact workflow match, got (%#v, %v)", wf, ok)
+	}
+	if wf, ok := svc.LookupWorkflow("wf-provider-legacy", protocol.CapabilityVideo, "exact_wf"); !ok || wf.ID != "exact_wf" {
+		t.Fatalf("expected legacy alias workflow match, got (%#v, %v)", wf, ok)
+	}
+	if _, ok := svc.LookupWorkflow("wf-provider", protocol.CapabilityVideo, "EXACT_WF"); ok {
+		t.Fatal("LookupWorkflow matched uppercase model ID that frontend catalog cannot select")
+	}
+	if _, ok := svc.LookupWorkflow("wf-provider", protocol.CapabilityVideo, "orphan_wf"); ok {
+		t.Fatal("LookupWorkflow matched empty-providerId workflow that ProviderCatalog never exposes")
+	}
+	if _, ok := svc.LookupWorkflow("wf-provider", protocol.CapabilityVideo, "untyped_wf"); ok {
+		t.Fatal("LookupWorkflow matched empty-capability workflow")
+	}
+	if _, ok := svc.LookupWorkflow("wf-provider", "", "exact_wf"); ok {
+		t.Fatal("LookupWorkflow matched empty requested capability")
+	}
+	item := findProvider(svc.ProviderCatalog(string(protocol.SurfaceCanvas), string(protocol.CapabilityVideo), false), "wf-provider")
+	if item == nil || len(item.Workflows) != 1 || item.Workflows[0].ID != "exact_wf" {
+		t.Fatalf("ProviderCatalog workflows = %#v, want only exact_wf", item)
+	}
 }
