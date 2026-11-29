@@ -11,6 +11,7 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 | `backend/internal/workspace/provider_config.go` | 工作区模型配置读写 | 保存启用的 ComfyUI 工作流时，在同一修订内补入幕匠视频渠道。离线迁移复用 `workspace/mujiang_comfyui.go` 的转换，并通过只读接口取得脱敏的已存字段及对应修订号。 |
 | `backend/cmd/server/main.go` | 33、69 | 本机开发会话（13000/18080）读取启动配置，并向代理交接临时凭据。 |
 | `web/index.html` | 7、25 | 幕匠标题、描述、图标和启动画面；同时保留上游的 `<base>` 与 `globals.css` 链接。 |
+| `web/src/components/canvas/canvas-node-prompt-panel-controls.tsx` | 视频节点设置入口 | 幕匠工作流使用插件提供的时长档位与横竖画幅。 |
 | `web/src/application.tsx` | 6 | 引入幕匠品牌样式。 |
 | `web/vite.config.ts` | 22、105、117 | 本机开发会话、默认代理 18080、禁止读 `.local`。 |
 | `web/src/components/layout/workspace-sidebar-nav.tsx` | 91 | 品牌图不可用时显示“幕”。 |

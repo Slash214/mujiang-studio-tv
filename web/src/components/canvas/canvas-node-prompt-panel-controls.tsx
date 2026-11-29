@@ -29,6 +29,8 @@ import { CanvasH3Controls, CanvasH3UnsupportedFrames } from "./canvas-h3-control
 import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
 import { resolveCanvasNodeGenerationPreview } from "./canvas-node-generation";
 import { ReferenceToolsPopover } from "./canvas-node-reference-shelf";
+// MUJIANG: 插件节点按工作流预设编辑时长和画幅。
+import { mujiangNodeVideoSettings } from "@/mujiang/comfyui/node-video-settings";
 import { CanvasVideoSettingsPopover } from "./canvas-video-settings-popover";
 
 export type CanvasNodeGenerationPanelPreview = {
@@ -286,7 +288,7 @@ export function CanvasNodePromptFooterControls({
             onOpenChange={expanded ? undefined : onImageSettingsOpenChange}
         />
     ) : mode === "video" ? (
-        <CanvasVideoSettingsPopover
+        mujiangNodeVideoSettings(node, config, onConfigChange) ?? <CanvasVideoSettingsPopover
             config={config}
             taskConstraints={videoSettingsConstraints(config, {
                 imageCount: requirements.input?.imageCount,

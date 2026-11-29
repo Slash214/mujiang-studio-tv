@@ -10,7 +10,7 @@ import {
     workflowIdFromPluginModel,
     type ComfyUISettings,
 } from "./contract";
-import { H3_DURATION_SECONDS, H3_OUTPUT_SIZES, ceilH3Duration, h3ResolutionLabel } from "./video-options";
+import { durationForSeconds, useVideoPresets } from "./video-options";
 
 type VideoWorkflow = ComfyUISettings["workflows"][number];
 
@@ -38,7 +38,8 @@ export function ComfyUIVideoDefaults(props: {
     const workflows = settings.workflows.filter(isVideoWorkflow);
     const fromVideoModel = workflowIdFromPluginModel(config.videoModel);
     const selectedWorkflowId = workflows.find((workflow) => workflow.workflowId === fromVideoModel)?.workflowId;
-    const durationValue = H3_DURATION_SECONDS.includes(config.videoSeconds) ? config.videoSeconds : ceilH3Duration(Number(config.videoSeconds) || 6);
+    const { data: presets, error } = useVideoPresets();
+    const durationValue = presets && durationForSeconds(presets, config.videoSeconds);
     const resolutionValue = /1080/i.test(config.vquality || "") ? "1080p" : "720p";
 
     return (
@@ -70,8 +71,9 @@ export function ComfyUIVideoDefaults(props: {
                 <Select
                     aria-label="时长"
                     className="w-full"
-                    value={durationValue}
-                    options={H3_DURATION_SECONDS.map((seconds) => ({ value: seconds, label: `${seconds} 秒` }))}
+                    value={durationValue && String(durationValue.seconds)}
+                    disabled={!presets}
+                    options={presets?.durations.map(({ seconds }) => ({ value: String(seconds), label: `${seconds.toFixed(2)} 秒` }))}
                     onChange={(value) => useConfigStore.getState().updateConfig("videoSeconds", value)}
                 />
             </label>
@@ -81,13 +83,13 @@ export function ComfyUIVideoDefaults(props: {
                     aria-label="分辨率"
                     className="w-full"
                     value={resolutionValue}
-                    options={H3_OUTPUT_SIZES.map((resolution) => ({ value: resolution.id, label: h3ResolutionLabel(resolution.id) }))}
+                    options={presets?.resolutions.map((resolution) => ({ value: resolution.id, label: `${resolution.width}×${resolution.height}` }))}
                     onChange={(value) => {
                         useConfigStore.getState().updateConfig("vquality", value);
                     }}
                 />
             </label>
-            <p className="text-xs leading-5 text-foreground/55">时长按插件 presets.json 向上归入合法档（5.17–15.08 秒）。分辨率是成片标准尺寸，横屏 1280×720 / 1920×1080。</p>
+            {error && <p role="alert">{error.message}</p>}
         </section>
     );
 }
