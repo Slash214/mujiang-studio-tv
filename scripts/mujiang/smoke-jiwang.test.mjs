@@ -10,6 +10,7 @@ import {
   DEFAULT_CONFIG_PATH,
   buildPlan,
   comfyuiReadOnlyGet,
+  formatPlanText,
   loadConfig,
   parseShotSpec,
   runCli,
@@ -21,7 +22,8 @@ function makeFakeCanvasGetJson(canvasId = "mjQi7rhK3UanCofqJSj3y") {
     canvasId,
     canvas: {
       id: canvasId,
-      title: "既往 · 第1集",
+      title: "某个项目名（非画布名）",
+      canvasTitle: "既往 · 第1集",
       revision: 42,
       nodes: [
         {
@@ -185,11 +187,31 @@ describe("smoke-jiwang.mjs", () => {
     assert.throws(() => parseShotSpec("abc"), /无法解析分镜选择/);
   });
 
-  test("plan reads canvas.get JSON, resolves shots/nodes/first-frame/workflow, and defaults to dry-run", async () => {
-    const config = loadConfig(DEFAULT_CONFIG_PATH);
-    assert.equal(config.canvasId, "mjQi7rhK3UanCofqJSj3y");
+  test("plan reads canvas.get JSON, resolves shots/nodes/first-frame/workflow, profiles, and defaults to dry-run", async () => {
+    const routeBConfig = loadConfig(DEFAULT_CONFIG_PATH);
+    assert.equal(routeBConfig.canvasId, "mjQi7rhK3UanCofqJSj3y");
+    assert.equal(routeBConfig.profile, "route-b");
     assert.deepEqual(
-      { width: config.resolutions["720"].width, height: config.resolutions["720"].height },
+      { width: routeBConfig.resolutions["720"].width, height: routeBConfig.resolutions["720"].height },
+      { width: 1280, height: 720 },
+    );
+    assert.deepEqual(
+      { width: routeBConfig.resolutions["720p-portrait"].width, height: routeBConfig.resolutions["720p-portrait"].height },
+      { width: 720, height: 1280 },
+    );
+    assert.deepEqual(
+      { width: routeBConfig.resolutions["1080p"].width, height: routeBConfig.resolutions["1080p"].height },
+      { width: 1920, height: 1080 },
+    );
+    assert.deepEqual(
+      { width: routeBConfig.resolutions["1080p-portrait"].width, height: routeBConfig.resolutions["1080p-portrait"].height },
+      { width: 1080, height: 1920 },
+    );
+
+    const legacyConfig = loadConfig(DEFAULT_CONFIG_PATH, "legacy");
+    assert.equal(legacyConfig.profile, "legacy");
+    assert.deepEqual(
+      { width: legacyConfig.resolutions["720"].width, height: legacyConfig.resolutions["720"].height },
       { width: 1952, height: 1088 },
     );
 
@@ -202,6 +224,8 @@ describe("smoke-jiwang.mjs", () => {
         "plan",
         "--canvas-json",
         canvasJsonPath,
+        "--profile",
+        "legacy",
         "--shots",
         "01-02",
         "--seconds",
@@ -209,7 +233,7 @@ describe("smoke-jiwang.mjs", () => {
         "--quality",
         "720",
         "--dry-run",
-        "--write",
+        "--out",
         wouldNotWrite,
         "--json",
       ],
@@ -221,6 +245,8 @@ describe("smoke-jiwang.mjs", () => {
 
     const plan = JSON.parse(outLines.join("\n"));
     assert.equal(plan.canvasId, "mjQi7rhK3UanCofqJSj3y");
+    assert.equal(plan.canvasTitle, "既往 · 第1集");
+    assert.equal(plan.profile, "legacy");
     assert.equal(plan.shots.length, 2);
     assert.equal(plan.shots[0].shot, "01");
     assert.equal(plan.shots[0].videoNodeId, "vid-1");
@@ -228,11 +254,80 @@ describe("smoke-jiwang.mjs", () => {
     assert.equal(plan.shots[0].firstFrame.title, "镜01首帧_倒火");
     assert.equal(plan.shots[0].workflow.display, "comfyui:IV2-图生视频");
     assert.equal(plan.shots[0].current.seconds, 3);
+    assert.equal(plan.shots[0].current.frames, null);
     assert.equal(plan.shots[0].current.quality, "720p");
     assert.equal(plan.shots[0].expected.seconds, 5.17);
     assert.equal(plan.shots[0].expected.resolution, "1952x1088");
     assert.equal(plan.shots[1].shot, "02");
     assert.equal(plan.shots[1].videoNodeId, "vid-2");
+  });
+
+  test("plan recognizes route-b mujiang-comfyui:: model, converts frames at 24fps, and uses canvas name instead of doc.title", () => {
+    const config = loadConfig(DEFAULT_CONFIG_PATH); // default profile: route-b
+    const routeBCanvas = makeFakeCanvasGetJson();
+    delete routeBCanvas.canvas.canvasTitle; // only doc.title ("某个项目名（非画布名）") remains -> must fall back to config.canvasName ("既往")
+    routeBCanvas.canvas.nodes = routeBCanvas.canvas.nodes.map((node) => {
+      if (node.id === "vid-1") {
+        return {
+          ...node,
+          metadata: {
+            model: "mujiang-comfyui::IV2-图生视频",
+            vquality: "720p",
+            size: "16:9",
+            videoStartFrameNodeId: "img-1",
+            providerOptions: {
+              "mujiang-comfyui": {
+                frames: 124,
+              },
+            },
+          },
+        };
+      }
+      if (node.id === "vid-2") {
+        return {
+          ...node,
+          metadata: {
+            model: "mujiang-comfyui::fasth3-omni-r2v-8step",
+            seconds: "3",
+            vquality: "1080p",
+            videoStartFrameNodeId: "img-2",
+            providerOptions: {
+              "mujiang-comfyui": {
+                frames: 158,
+              },
+            },
+          },
+        };
+      }
+      return node;
+    });
+
+    const plan = buildPlan({ canvasData: routeBCanvas, config, shots: "01-02" });
+    assert.equal(plan.canvasTitle, "既往", "plan title should use canvasName fallback instead of project doc.title");
+    assert.equal(plan.profile, "route-b");
+    assert.equal(plan.defaults.resolution, "1280x720");
+
+    // Shot 01: route-b without legacy seconds
+    assert.equal(plan.shots[0].workflow.provider, "comfyui");
+    assert.equal(plan.shots[0].workflow.workflowId, "IV2-图生视频");
+    assert.equal(plan.shots[0].workflow.display, "comfyui:IV2-图生视频");
+    assert.equal(plan.shots[0].current.frames, 124);
+    assert.equal(plan.shots[0].current.framesSeconds, 5.17);
+    assert.equal(plan.shots[0].current.seconds, 5.17);
+    assert.equal(plan.shots[0].expected.resolution, "1280x720");
+
+    // Shot 02: route-b with both frames and legacy seconds preserved
+    assert.equal(plan.shots[1].workflow.provider, "comfyui");
+    assert.equal(plan.shots[1].workflow.workflowId, "fasth3-omni-r2v-8step");
+    assert.equal(plan.shots[1].current.frames, 158);
+    assert.equal(plan.shots[1].current.framesSeconds, 6.58);
+    assert.equal(plan.shots[1].current.seconds, 3);
+
+    const rendered = formatPlanText(plan);
+    assert.match(rendered, /《既往》冒烟计划/);
+    assert.match(rendered, /Profile: route-b/);
+    assert.match(rendered, /5\.17s \(124f\)/);
+    assert.match(rendered, /6\.58s \(158f\)/);
   });
 
   test("plan supports MCP tool text-content envelope and rejects wrong canvas ID", () => {

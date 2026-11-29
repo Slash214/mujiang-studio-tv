@@ -23,6 +23,8 @@ export const DEFAULT_REPORT_ROOT = path.join(REPO_ROOT, ".local", "smoke");
 const ALLOWED_COMFYUI_GET_PREFIXES = ["/queue", "/history", "/object_info"];
 const VIDEO_EXTENSIONS = new Set([".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v", ".gif"]);
 const VALID_AUDIO_POLICIES = new Set(["required", "forbidden", "any"]);
+const ROUTE_B_MODEL_PREFIX = "mujiang-comfyui::";
+const DEFAULT_VIDEO_FPS = 24;
 
 function stripBom(text) {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
@@ -34,11 +36,35 @@ export function readJsonFile(filePath) {
   return JSON.parse(stripBom(raw));
 }
 
-export function loadConfig(configPath = DEFAULT_CONFIG_PATH) {
+export function loadConfig(configPath = DEFAULT_CONFIG_PATH, profileName = "") {
   const data = readJsonFile(configPath);
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw new Error(`配置文件必须是 JSON 对象: ${configPath}`);
   }
+  const profiles = data.profiles && typeof data.profiles === "object" && !Array.isArray(data.profiles)
+    ? data.profiles
+    : null;
+  const defaultProfile = String(data.defaultProfile || (profiles?.["route-b"] ? "route-b" : "")).trim();
+  const requestedProfile = String(profileName || "").trim();
+
+  let activeProfile = requestedProfile || defaultProfile || "default";
+  let resolutions = data.resolutions && typeof data.resolutions === "object" ? data.resolutions : {};
+  let profileDescription = "";
+
+  if (profiles) {
+    const profileEntry = profiles[activeProfile];
+    if (!profileEntry || typeof profileEntry !== "object") {
+      const available = Object.keys(profiles).join(", ") || "(空)";
+      throw new Error(`未找到分辨率 profile "${activeProfile}"（可用项：${available}）`);
+    }
+    resolutions = profileEntry.resolutions && typeof profileEntry.resolutions === "object"
+      ? profileEntry.resolutions
+      : {};
+    profileDescription = String(profileEntry.description || "");
+  } else if (requestedProfile) {
+    throw new Error(`当前配置文件未定义 profiles，无法切换 --profile "${requestedProfile}"`);
+  }
+
   return {
     canvasId: String(data.canvasId || "mjQi7rhK3UanCofqJSj3y"),
     canvasName: String(data.canvasName || "既往"),
@@ -50,7 +76,10 @@ export function loadConfig(configPath = DEFAULT_CONFIG_PATH) {
     defaultQuality: String(data.defaultQuality || "720"),
     audio: normalizeAudioPolicy(data.audio || "required"),
     comfyuiBaseUrl: String(data.comfyuiBaseUrl || "http://127.0.0.1:8188").replace(/\/+$/, ""),
-    resolutions: data.resolutions && typeof data.resolutions === "object" ? data.resolutions : {},
+    profile: activeProfile,
+    profileDescription,
+    profiles: profiles || {},
+    resolutions,
     configPath: path.resolve(configPath),
   };
 }
@@ -130,7 +159,7 @@ export function parseResolutionString(raw) {
   return { width, height };
 }
 
-export function resolveExpectedResolution({ quality, resolution, config }) {
+export function resolveExpectedResolution({ quality, resolution, aspect, config }) {
   if (resolution) {
     const parsed = typeof resolution === "string" ? parseResolutionString(resolution) : resolution;
     return {
@@ -141,13 +170,18 @@ export function resolveExpectedResolution({ quality, resolution, config }) {
   }
   const targetQuality = String(quality || config.defaultQuality || "720").trim();
   const table = config.resolutions || {};
+  const bareQuality = targetQuality.replace(/[pP]$/, "");
+  const isPortrait = String(aspect || "").trim() === "9:16" || /portrait|vertical|竖/i.test(String(aspect || ""));
   const candidates = [
+    ...(isPortrait
+      ? [`${bareQuality}p:9:16`, `${bareQuality}:9:16`, `${bareQuality}p-portrait`, `${bareQuality}-portrait`]
+      : []),
     targetQuality,
     targetQuality.toLowerCase(),
     targetQuality.toUpperCase(),
-    targetQuality.replace(/[pP]$/, ""),
-    `${targetQuality.replace(/[pP]$/, "")}p`,
-    `${targetQuality.replace(/[pP]$/, "")}P`,
+    bareQuality,
+    `${bareQuality}p`,
+    `${bareQuality}P`,
   ];
   for (const key of candidates) {
     const entry = table[key];
@@ -162,7 +196,9 @@ export function resolveExpectedResolution({ quality, resolution, config }) {
     }
   }
   const available = Object.keys(table).join(", ") || "(空)";
-  throw new Error(`在分辨率对照表中找不到画质 "${targetQuality}"（可用项：${available}）`);
+  throw new Error(
+    `在 profile "${config.profile || "default"}" 的分辨率对照表中找不到画质 "${targetQuality}"（可用项：${available}）`,
+  );
 }
 
 function tryParseEmbeddedJson(value) {
@@ -241,7 +277,8 @@ export function extractCanvasDocument(rawJson, expectedCanvasId) {
 
   return {
     canvasId: canvasId || expectedCanvasId || "",
-    title: String(doc.title || doc.name || ""),
+    canvasName: String(doc.canvasTitle || doc.canvasName || doc.name || "").trim(),
+    projectTitle: String(doc.title || "").trim(),
     revision: doc.revision ?? null,
     nodes: doc.nodes,
     connections: Array.isArray(doc.connections)
@@ -268,6 +305,16 @@ function describeNodeWorkflowOrModel(node) {
   const rhId = String(meta.runningHubWorkflowId || "").trim();
   const model = String(meta.model || "").trim();
 
+  // 路线 B：插件工作流模型以 mujiang-comfyui::<workflowId> 写入 metadata.model
+  if (model.startsWith(ROUTE_B_MODEL_PREFIX)) {
+    const routeBWorkflowId = model.slice(ROUTE_B_MODEL_PREFIX.length).trim();
+    return {
+      provider: "comfyui",
+      workflowId: routeBWorkflowId || null,
+      model,
+      display: routeBWorkflowId ? `comfyui:${routeBWorkflowId}` : "comfyui:(未选工作流)",
+    };
+  }
   if (provider === "comfyui" || (!provider && comfyId && !model)) {
     return {
       provider: "comfyui",
@@ -432,10 +479,18 @@ export function buildPlan({
       connections: canvas.connections,
     });
     const workflow = describeNodeWorkflowOrModel(videoNode);
+    const framesRaw = videoMeta.providerOptions?.["mujiang-comfyui"]?.frames ?? null;
+    const currentFrames = framesRaw !== null && framesRaw !== "" && Number.isFinite(Number(framesRaw)) && Number(framesRaw) > 0
+      ? Number(framesRaw)
+      : null;
+    const currentFramesSeconds = currentFrames !== null
+      ? Number((currentFrames / DEFAULT_VIDEO_FPS).toFixed(2))
+      : null;
     const currentSecondsRaw = videoMeta.seconds ?? videoMeta.videoSeconds ?? null;
-    const currentSeconds = currentSecondsRaw !== null && currentSecondsRaw !== "" && Number.isFinite(Number(currentSecondsRaw))
+    const legacySeconds = currentSecondsRaw !== null && currentSecondsRaw !== "" && Number.isFinite(Number(currentSecondsRaw))
       ? Number(currentSecondsRaw)
       : (currentSecondsRaw ? String(currentSecondsRaw) : null);
+    const currentSeconds = legacySeconds !== null ? legacySeconds : currentFramesSeconds;
     const currentQuality = String(videoMeta.vquality || videoMeta.quality || "").trim() || null;
     const currentSize = String(videoMeta.size || "").trim() || null;
     const rowSeconds = Number.isFinite(Number(row.durationSeconds)) ? Number(row.durationSeconds) : null;
@@ -457,6 +512,8 @@ export function buildPlan({
       workflow,
       current: {
         seconds: currentSeconds,
+        frames: currentFrames,
+        framesSeconds: currentFramesSeconds,
         rowDurationSeconds: rowSeconds,
         quality: currentQuality,
         size: currentSize,
@@ -485,8 +542,9 @@ export function buildPlan({
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
     canvasId: canvas.canvasId,
-    canvasTitle: canvas.title || config.canvasName,
+    canvasTitle: canvas.canvasName || config.canvasName || canvas.projectTitle,
     canvasRevision: canvas.revision,
+    profile: config.profile || "default",
     selection: shots ?? config.defaultShots,
     missingRequestedShots,
     defaults: {
@@ -506,7 +564,9 @@ export function buildPlan({
 export function formatPlanText(plan) {
   const lines = [];
   lines.push(`《${plan.canvasTitle || "既往"}》冒烟计划（dry-run，只读不写）`);
-  lines.push(`画布 ID: ${plan.canvasId}${plan.canvasRevision != null ? ` (revision ${plan.canvasRevision})` : ""}`);
+  lines.push(
+    `画布 ID: ${plan.canvasId}${plan.canvasRevision != null ? ` (revision ${plan.canvasRevision})` : ""} | Profile: ${plan.profile || "default"}`,
+  );
   lines.push(
     `期望标准: 时长 ${plan.defaults.seconds}s (±${plan.defaults.toleranceSeconds}s) | 画质 ${plan.defaults.quality} → ${plan.defaults.resolution} | 音轨 ${plan.defaults.audio}`,
   );
@@ -521,11 +581,13 @@ export function formatPlanText(plan) {
     const frameLabel = item.firstFrame.nodeId
       ? `${item.firstFrame.nodeId}${item.firstFrame.title ? ` (${item.firstFrame.title})` : ""}`
       : "(无首帧)";
-    const currentDur = item.current.seconds != null
-      ? `${item.current.seconds}s`
-      : item.current.rowDurationSeconds != null
-        ? `行 ${item.current.rowDurationSeconds}s`
-        : "-";
+    const currentDur = item.current.frames != null
+      ? `${item.current.framesSeconds}s (${item.current.frames}f)`
+      : item.current.seconds != null
+        ? `${item.current.seconds}s`
+        : item.current.rowDurationSeconds != null
+          ? `行 ${item.current.rowDurationSeconds}s`
+          : "-";
     const currentQual = item.current.quality || "-";
     const expectedText = `${item.expected.seconds}s / ${item.expected.resolution}`;
     const note = item.warnings.length > 0 ? item.warnings.join("；") : "就绪";
@@ -752,6 +814,7 @@ export function verifyResults({
   results,
   plan = null,
   config,
+  profileExplicit = false,
   seconds,
   quality,
   resolution,
@@ -775,8 +838,8 @@ export function verifyResults({
     throw new Error(`期望时长无效: ${seconds}`);
   }
   const cliResolution = resolution ? parseResolutionString(resolution) : null;
-  const cliQualityResolution = !cliResolution && quality
-    ? resolveExpectedResolution({ quality, config })
+  const cliQualityResolution = !cliResolution && (quality || profileExplicit)
+    ? resolveExpectedResolution({ quality: quality || config.defaultQuality, config })
     : null;
   const defaultResolution = resolveExpectedResolution({
     quality: config.defaultQuality,
@@ -962,6 +1025,7 @@ export function verifyResults({
     generatedAt: now.toISOString(),
     canvasId: plan?.canvasId || config.canvasId,
     canvasTitle: plan?.canvasTitle || config.canvasName,
+    profile: config.profile || plan?.profile || "default",
     overallStatus: allPassed ? "通过" : "不通过",
     passed: allPassed,
     summary: {
@@ -998,7 +1062,7 @@ export function formatVerifyMarkdown(report) {
   lines.push(`# 《${report.canvasTitle || "既往"}》冒烟验收报告`);
   lines.push("");
   lines.push(`- 验收结论：**${report.overallStatus}**（通过 ${report.summary.passed} / 总计 ${report.summary.total}，不通过 ${report.summary.failed}）`);
-  lines.push(`- 画布 ID：\`${report.canvasId}\``);
+  lines.push(`- 画布 ID：\`${report.canvasId}\` | Profile：\`${report.profile || "default"}\``);
   lines.push(`- 生成时间：${report.generatedAt}`);
   lines.push("");
   lines.push("## 逐镜验收结果");
@@ -1082,16 +1146,17 @@ function usageText() {
     "子命令：",
     "  plan     读取 MCP canvas.get 导出的画布 JSON，生成《既往》分镜冒烟计划（默认 dry-run 只打印不写入）",
     "           --canvas-json <file> [--shots 01-05] [--seconds 5.17] [--quality 720]",
-    "           [--resolution 1952x1088] [--audio required|forbidden|any] [--config <file>]",
-    "           [--canvas-id <id>] [--dry-run] [--write <file>] [--json]",
+    "           [--profile route-b|legacy] [--resolution 1280x720] [--audio required|forbidden|any]",
+    "           [--config <file>] [--canvas-id <id>] [--dry-run] [--write|--out <file>] [--json]",
     "",
     "  gate     只读检查 ComfyUI /queue，running 与 pending 均为空时退出码 0，否则非 0",
     "           [--comfyui-url http://127.0.0.1:8188] [--config <file>] [--timeout 5000] [--json]",
     "",
     "  verify   对 results JSON 中每个成片运行 ffprobe 并逐镜比对，写出 Markdown + JSON 报告",
     "           --results <json> [--plan <plan.json>] [--canvas-json <file>] [--shots 01-05]",
-    "           [--seconds 5.17] [--quality 720] [--resolution 1952x1088] [--tolerance 0.1]",
-    "           [--audio required|forbidden|any] [--config <file>] [--report-dir <dir>] [--json]",
+    "           [--profile route-b|legacy] [--seconds 5.17] [--quality 720] [--resolution 1280x720]",
+    "           [--tolerance 0.1] [--audio required|forbidden|any] [--config <file>]",
+    "           [--report-dir <dir>] [--ffprobe <bin>] [--json]",
     "",
     "  history  只读查询 ComfyUI /history/<prompt_id>，提取输出文件路径（方便填入 results）",
     "           --prompt-id <id> [--comfyui-url http://127.0.0.1:8188] [--output-dir <dir>]",
@@ -1111,7 +1176,7 @@ export async function runCli(argv, io = {}) {
     return 0;
   }
 
-  const config = loadConfig(options.config || DEFAULT_CONFIG_PATH);
+  const config = loadConfig(options.config || DEFAULT_CONFIG_PATH, options.profile);
 
   if (command === "plan") {
     if (!options["canvas-json"]) {
@@ -1259,6 +1324,7 @@ export async function runCli(argv, io = {}) {
       results,
       plan,
       config,
+      profileExplicit: Boolean(options.profile),
       seconds: options.seconds,
       quality: options.quality,
       resolution: options.resolution,
