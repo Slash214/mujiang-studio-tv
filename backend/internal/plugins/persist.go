@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"infinite-canvas/backend/internal/mujiang/comfyui" // MUJIANG: local workflow settings
 	"infinite-canvas/backend/internal/protocol"
 )
 
@@ -197,7 +198,7 @@ func (c *Runtime) discardBlobIfUnreferenced(name string) {
 // that skipped it would silently turn a retired protocol back into a selectable
 // one after an unrelated plugin change.
 func (c *Runtime) build(stored []RegistryRecord) (map[string]Record, *protocol.Registry, error) {
-	plugins, registry, err := materializeRecords(stored)
+	plugins, registry, err := c.materializeRecords(stored) // MUJIANG: bind this workspace only
 	if err != nil {
 		return nil, nil, err
 	}
@@ -205,7 +206,7 @@ func (c *Runtime) build(stored []RegistryRecord) (map[string]Record, *protocol.R
 	return plugins, registry, nil
 }
 
-func materializeRecords(stored []RegistryRecord) (map[string]Record, *protocol.Registry, error) {
+func (c *Runtime) materializeRecords(stored []RegistryRecord) (map[string]Record, *protocol.Registry, error) {
 	plugins := make(map[string]Record, len(stored))
 	for _, storedRecord := range stored {
 		data := storedRecord.Raw
@@ -262,6 +263,15 @@ func materializeRecords(stored []RegistryRecord) (map[string]Record, *protocol.R
 		}
 		adapters, loadErr := protocol.LoadInstalledProviders(record.Raw)
 		adapters = protocol.BindModuleProviders(adapters, record.PackageDir, record.PackageSHA256)
+		// MUJIANG: Only the bundled local provider receives saved workflow definitions.
+		if record.Source == OriginOfficial && id == comfyui.PackageID {
+			for i, adapter := range adapters {
+				if module, ok := adapter.(protocol.ModuleProvider); ok {
+					module.WorkspaceOptions = comfyui.Options(c.dataDir)
+					adapters[i] = module
+				}
+			}
+		}
 		if loadErr != nil {
 			record.Metadata.Enabled = false
 			record.Metadata.UnavailableReason = loadErr.Error()

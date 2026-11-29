@@ -1,5 +1,16 @@
 # 幕匠改动登记
 
+## 本机 ComfyUI 协议插件（路线 B）
+
+| 上游文件 | 改动 |
+| --- | --- |
+| `backend/internal/plugins/bootstrap.go` | 源码工作台启动时发现同级 `plugins/mujiang-comfyui` 并登记模块。 |
+| `backend/internal/plugins/persist.go` | 只为随源码加载的幕匠提供方绑定当前工作区的工作流读取函数。 |
+| `backend/internal/protocol/module.go` | 允许模块持有按调用读取工作区选项的函数。 |
+| `backend/internal/generation/module_provider.go` | 目录请求传工作流摘要，提交传所选定义，查询沿用任务号。 |
+
+幕匠新增代码在 `plugins/mujiang-comfyui/`、`backend/internal/mujiang/comfyui/`、`backend/internal/plugins/mujiang_comfyui_test.go` 和 `scripts/mujiang/migrate-comfyui-nodes.py`。
+
 本次登记本地 ComfyUI 与幕匠品牌的 25 个文件。来源按上游 `v2.1.2` 核对，其中 14 个文件在上游已有，2 个由幕匠此前加入，9 个在本次新增。
 
 | 文件 | 来源 | 本次改动 |

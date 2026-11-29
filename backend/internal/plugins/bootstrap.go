@@ -125,8 +125,18 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 		}
 		byID[id] = next
 	}
-	for _, builtinName := range BundledBuiltinPluginNames {
+	// MUJIANG: A source checkout ships the local provider beside plugin-packages.
+	localName := "mujiang-comfyui"
+	localDir := filepath.Join(filepath.Dir(officialDir), "plugins", localName)
+	names := BundledBuiltinPluginNames
+	if _, err := os.Stat(filepath.Join(localDir, "package.json")); err == nil {
+		names = append(append([]string(nil), names...), localName)
+	}
+	for _, builtinName := range names {
 		pkgRoot, ok := BundledSampleDir(builtinName)
+		if builtinName == localName {
+			pkgRoot, ok = localDir, true
+		}
 		if !ok {
 			continue
 		}

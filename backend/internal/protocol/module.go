@@ -23,6 +23,8 @@ type ModuleProvider struct {
 	// Revision 是安装包内容的指纹：同版本从文件夹重新安装后也会变，插件宿主据此换进程加载新代码。
 	Revision string
 	Auth     ManifestAuth
+	// MUJIANG: The workspace binds a narrow configuration reader for the local provider.
+	WorkspaceOptions func(method, model string) (any, error)
 }
 
 var errModuleProvider = errors.New("JS 生成接口由插件宿主执行，不构造 HTTP 请求")
