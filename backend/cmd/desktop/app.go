@@ -139,7 +139,7 @@ func (a *DesktopApp) OpenBeefTVGitHub() error {
 	if err != nil {
 		return err
 	}
-	wailsruntime.BrowserOpenURL(ctx, "https://github.com/glanderness/BeefTV")
+	wailsruntime.BrowserOpenURL(ctx, "https://github.com/Slash214/mujiang-studio-tv")
 	return nil
 }
 

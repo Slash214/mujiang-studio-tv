@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"infinite-canvas/backend/internal/generation"
 	"infinite-canvas/backend/internal/provider/workflow"
 )
 
@@ -65,6 +66,11 @@ func (s *Service) runComfyUILocalWorkflow(ctx context.Context, input canvasGener
 		}
 	}
 	workflowFields = workflow.FieldsForMode(workflowFields, input.Mode)
+	var prepareErr error
+	workflowFields, prepareErr = prepareComfyUIOmniReferences(graph, workflowFields, input)
+	if prepareErr != nil {
+		return nil, prepareErr
+	}
 	// MiniMax H3 Director 把参考图/视频写进 timeline_data，不依赖 LoadImage 字段槽位；
 	// 若仍按 RunningHub 槽位校验，图生视频会误报「配置了 0 个参考图片槽位」。
 	if err := validateComfyUILocalMediaInputs(workflowFields, graph, input); err != nil {
@@ -131,7 +137,7 @@ func (s *Service) pollComfyUILocalWorkflow(ctx context.Context, config providerC
 		}
 		entry, ok := history[promptID].(map[string]any)
 		if !ok || entry == nil {
-			_ = s.updateWorkflowProviderState(ctx, promptID, "queued", ptr(time.Now().Add(1500*time.Millisecond)))
+			_ = workflow.UpdateTaskStage(ctx, s.workflowReceiptConfig(), promptID, "queued", ptr(time.Now().Add(1500*time.Millisecond)))
 			if err := sleepContext(ctx, 1500*time.Millisecond); err != nil {
 				return nil, err
 			}
@@ -146,25 +152,27 @@ func (s *Service) pollComfyUILocalWorkflow(ctx context.Context, config providerC
 		}
 		urls := comfyUILocalOutputURLs(root, entry)
 		if len(urls) == 0 {
-			_ = s.updateWorkflowProviderState(ctx, promptID, "running", ptr(time.Now().Add(1500*time.Millisecond)))
+			_ = workflow.UpdateTaskStage(ctx, s.workflowReceiptConfig(), promptID, "running", ptr(time.Now().Add(1500*time.Millisecond)))
 			if err := sleepContext(ctx, 1500*time.Millisecond); err != nil {
 				return nil, err
 			}
 			continue
 		}
-		_ = s.updateWorkflowProviderState(ctx, promptID, "succeeded", nil)
+		_ = workflow.UpdateTaskStage(ctx, s.workflowReceiptConfig(), promptID, "succeeded", nil)
 		if mode == "video" {
-			return s.downloadWorkflowVideoOutputs(ctx, urls, promptID, defaultVideoPollPolicy())
+			policy := defaultVideoPollPolicy()
+			mapped := toWorkflowPollPolicy(policy)
+			return s.workflowClient(&policy).DownloadOutputs(ctx, urls, promptID, &mapped)
 		}
-		return s.downloadWorkflowOutputs(ctx, urls)
+		return s.workflowClient(nil).DownloadOutputs(ctx, urls, "", nil)
 	}
 	return nil, fmt.Errorf("ComfyUI 任务超时（%s）", promptID)
 }
 
 func (s *Service) uploadComfyUILocalMedia(ctx context.Context, root string, config providerConfig, media providerMedia) (string, error) {
 	raw, mimeType, err := mediaBytes(media)
-	if err != nil && isPublicMediaURL(strings.TrimSpace(media.URL)) {
-		raw, mimeType, err = getExternalBinary(withProviderRequestKind(ctx, "upload"), strings.TrimSpace(media.URL))
+	if err != nil && generation.IsPublicMediaURL(strings.TrimSpace(media.URL)) {
+		raw, mimeType, err = generation.GetExternalBinary(withProviderRequestKind(ctx, "upload"), strings.TrimSpace(media.URL))
 	}
 	if err != nil {
 		return "", err
@@ -174,7 +182,7 @@ func (s *Service) uploadComfyUILocalMedia(ctx context.Context, root string, conf
 	}
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
-	filename := providerMediaFilename(media, mimeType)
+	filename := generation.MediaFilename(media, mimeType)
 	part, err := writer.CreateFormFile("image", filename)
 	if err != nil {
 		return "", err

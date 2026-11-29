@@ -95,6 +95,7 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
     const shouldPreferSlotDefault = Boolean(
         slot
         && slotDefaultId
+        && !Object.values(nodeComfyUIWorkflow?.workflowJson || {}).some((node) => (node as { class_type?: string })?.class_type === "MiniMaxH3ReferenceToVideo")
         && (!nodeComfyUIWorkflowId || (nodeComfyUISlot && nodeComfyUISlot !== slot)),
     );
     const pickedComfyUI = workflowProvider === "comfyui"

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { cn } from "@/lib/utils";
+import { useAppearanceStore } from "@/stores/use-appearance-store";
 
 type FullScreenLoaderProps = {
     label?: string;
@@ -9,6 +10,7 @@ type FullScreenLoaderProps = {
 };
 
 export function FullScreenLoader({ label = "正在恢复工作区", detail = "同步账号、模型和项目数据", className }: FullScreenLoaderProps) {
+    const brandName = useAppearanceStore((state) => state.appearance.brandName);
     return (
         <div
             data-full-screen-loader
@@ -17,7 +19,11 @@ export function FullScreenLoader({ label = "正在恢复工作区", detail = "�
             aria-label={`${label}，${detail}`}
             className={cn("full-screen-loader", className)}
         >
-            <span className="beeftv-loading-logo" aria-hidden="true" />
+            <div className="mujiang-loading-brand">
+                <span className="mujiang-loading-logo" aria-hidden="true" />
+                <strong>{brandName}</strong>
+                <span className="mujiang-loading-tagline">让故事，从这里开场</span>
+            </div>
         </div>
     );
 }
@@ -33,7 +39,7 @@ export function WorkspaceRouteLoader({ label = "正在打开页面" }: { label?:
     return (
         <section data-workspace-route-loader className={cn("workspace-route-loader", visible && "is-visible")} role="status" aria-live="polite" aria-label={label}>
             <div className="workspace-route-loader-content">
-                <span className="beeftv-loading-logo is-compact" aria-hidden="true" />
+                <span className="mujiang-loading-logo is-compact" aria-hidden="true" />
                 <span>{label}</span>
             </div>
         </section>

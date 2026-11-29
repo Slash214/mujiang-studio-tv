@@ -73,6 +73,7 @@ export function ensureComfyUIWorkflowFieldBindings(comfyUI: ComfyUILocalConfig):
         }
 
         const hasH3Director = fields.some((field) => /minimaxh3director/i.test(String(field.classType || "")));
+        const hasOmniReference = Object.values(workflow.workflowJson || {}).some((node) => (node as { class_type?: string })?.class_type === "MiniMaxH3ReferenceToVideo");
         // H3 Director 通过 timeline_data 吃参考图，不依赖 LoadImage；有 Director 时不要为槽位强绑 LoadImage。
         if (!hasH3Director && (slot === "image_edit" || slot === "image_ref" || slot.startsWith("video_"))) {
             const loadImages = fields.filter((field) => /LoadImage/i.test(String(field.classType || "")) && norm(field.fieldName) === "image");
@@ -88,7 +89,7 @@ export function ensureComfyUIWorkflowFieldBindings(comfyUI: ComfyUILocalConfig):
             });
         }
 
-        if (slot === "video_v2v" || slot === "video_rv2v") {
+        if (slot === "video_v2v" || slot === "video_rv2v" || hasOmniReference) {
             const loadVideos = fields.filter((field) => /LoadVideo|VHS_LoadVideo/i.test(String(field.classType || "")) && /video|file|path/i.test(String(field.fieldName || "")));
             loadVideos.forEach((field, index) => {
                 mark(field, {
@@ -101,6 +102,14 @@ export function ensureComfyUIWorkflowFieldBindings(comfyUI: ComfyUILocalConfig):
             });
         }
 
+        if (hasOmniReference) {
+            fields.filter((field) => field.classType === "LoadAudio" && field.fieldName === "audio").forEach((field, index) => {
+                mark(field, { source: "referenceAudio", sourceAutomatic: true, enabled: true, role: "media", sourceIndex: index, required: false });
+            });
+            for (const field of fields) {
+                if (["referenceImage", "referenceVideo"].includes(field.source || "")) mark(field, { required: false });
+            }
+        }
         for (const field of fields) {
             if (norm(field.fieldName) === "seed" || norm(field.fieldName) === "noiseseed") {
                 mark(field, { enabled: true, randomEnabled: true });
