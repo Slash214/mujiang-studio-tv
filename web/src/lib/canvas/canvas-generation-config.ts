@@ -1,4 +1,4 @@
-import { storyboardGenerationModel } from "@/mujiang/storyboard/video-defaults";
+import { storyboardGenerationModel } from "@/mujiang/storyboard/video-defaults"; // MUJIANG: 分镜视频模型解析
 import { configuredModelMatchesCapability, defaultConfig, normalizeModelOptionValue, type AiConfig } from "@/stores/use-config-store";
 import { resolveAudioSpeechSettings } from "@/lib/audio-generation";
 import { normalizeVideoDuration, normalizeVideoResolution } from "@/lib/video-generation-options";

@@ -23,9 +23,10 @@ import { buildNodeMentionReferences } from "@/lib/canvas/canvas-resource-referen
 import { buildStoryboardAssetCatalog } from "@/lib/canvas/canvas-storyboard-assets";
 import { resolveStoryboardGenerationContext } from "@/lib/canvas/canvas-storyboard-context";
 import { storyboardCostTargets } from "@/lib/canvas/canvas-storyboard-cost";
+// MUJIANG:BEGIN
 import { reconcileStoryboardTargetConnections, storyboardComposerContent, storyboardRowReferenceNodeIds } from "@/lib/canvas/canvas-storyboard-materializer";
-// MUJIANG: 分镜行的首帧、模型和时长在建节点与批量提交时共用。
 import { storyboardVideoNodePatch, storyboardVideoSettings, syncStoryboardRows } from "@/mujiang/storyboard/video-defaults";
+// MUJIANG:END
 import { generationErrorMessage } from "@/lib/generation-error";
 import { navigateToSettings } from "@/lib/settings-navigation";
 import { estimateGenerationCost, type CostEstimateTarget } from "@/services/api/cost-estimate";
@@ -87,6 +88,7 @@ export function useCanvasStoryboard({
         return () => controller.abort();
     }, [projectId]);
 
+    // MUJIANG:BEGIN
     const confirmGenerationSubmission = useCallback(async (count: number, model: string | string[], taskLabel: string, costTargets: CostEstimateTarget[] = []) => {
         if (!count) return false;
         const cost = costTargets.length
@@ -104,6 +106,7 @@ export function useCanvasStoryboard({
             });
         });
     }, [effectiveConfig, localMode, modal]);
+    // MUJIANG:END
 
     const updateScriptRows = useCallback((nodeId: string, updater: (rows: StoryboardRow[]) => StoryboardRow[]) => {
         const currentNodes = nodesRef.current;
@@ -112,6 +115,7 @@ export function useCanvasStoryboard({
         if (!scriptNode) return;
         const previousRows = scriptNode.metadata?.storyboard?.rows || [];
         const nextRows = updater(previousRows);
+        // MUJIANG:BEGIN
         const synced = syncStoryboardRows(scriptNode, previousRows, nextRows, currentNodes, currentConnections);
         if (synced.connections !== currentConnections) {
             connectionsRef.current = synced.connections;
@@ -121,6 +125,7 @@ export function useCanvasStoryboard({
             nodesRef.current = synced.nodes;
             setNodes(synced.nodes);
         }
+        // MUJIANG:END
     }, [connectionsRef, nodesRef, setConnections, setNodes]);
 
     const replaceScriptRows = useCallback((nodeId: string, rows: StoryboardRow[]) => {
@@ -395,6 +400,7 @@ export function useCanvasStoryboard({
         if (enqueueGenerationBatch(nodeId, "storyboard_image", targets.map((target) => ({ rowId: target.row.id, nodeId: target.node.id })))) message.success("分镜图已加入生成队列");
     }, [connectionsRef, effectiveConfig, enqueueGenerationBatch, ensureScriptImageNodes, confirmGenerationSubmission, isAiConfigReady, message, nodesRef]);
 
+    // MUJIANG:BEGIN
     const createScriptVideoNodes = useCallback((nodeId: string, silent = false, rowIds?: string[]) => {
         const scriptNode = nodesRef.current.find((node) => node.id === nodeId && node.type === CanvasNodeType.Script);
         const allRows = scriptNode?.metadata?.storyboard?.rows || [];
@@ -447,8 +453,10 @@ export function useCanvasStoryboard({
         if (!silent) message.success(createdCount ? `已创建 ${createdCount} 个视频节点` : "已同步现有视频节点的提示词");
         return Array.from(videoNodeByRowId, ([rowId, nodeId]) => ({ rowId, nodeId }));
     }, [connectionsRef, effectiveConfig, message, nodesRef, setConnections, setNodes]);
+    // MUJIANG:END
 
 
+    // MUJIANG:BEGIN
     const generateScriptVideos = useCallback(async (nodeId: string, rowIds?: string[]) => {
         const nodes = nodesRef.current;
         const script = nodes.find((node) => node.id === nodeId && node.type === CanvasNodeType.Script);
@@ -484,6 +492,7 @@ export function useCanvasStoryboard({
         pageUi.getState().setSelectedNodeIds(new Set(batch.map(({ nodeId }) => nodeId)));
         if (enqueueGenerationBatch(nodeId, "storyboard_video", batch)) message.success("镜头视频已加入生成队列");
     }, [connectionsRef, confirmGenerationSubmission, createScriptVideoNodes, effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, nodesRef, pageUi]);
+    // MUJIANG:END
 
     const createScriptActionBoards = useCallback(async (nodeId: string) => {
         const scriptNode = nodesRef.current.find((node) => node.id === nodeId && node.type === CanvasNodeType.Script);
@@ -534,7 +543,9 @@ export function useCanvasStoryboard({
 
     return {
         addScriptRow,
+        // MUJIANG:BEGIN
         createAndGenerateScriptVideos: generateScriptVideos,
+        // MUJIANG:END
         createScriptActionBoards,
         createScriptImageNodes,
         createScriptVideoNodes,
