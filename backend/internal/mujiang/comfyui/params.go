@@ -46,28 +46,25 @@ func H3FrameCount(seconds float64) int {
 func ApplyVideoParams(graph map[string]any, params VideoParams) error {
 	hasSize := params.Width > 0 && params.Height > 0
 	width, height := float64(params.Width), float64(params.Height)
-	megapixels := width * height / 1e6
+	megapixels := width * height / (1024 * 1024)
+	directorWidth := max(1, math.RoundToEven(width/32)) * 32
+	directorHeight := max(1, math.RoundToEven(height/32)) * 32
 	frames := float64(H3FrameCount(params.Seconds))
 	timelines := make(map[string]string)
-	var hasRefine bool
 	var fps float64
 	// 先检查所有时间线，多段被拒绝时整张图仍保持原样。
 	for id, node := range graph {
 		class, inputs := workflowInputs(node)
 		switch class {
 		case "MiniMaxH3Director":
-			if params.Seconds > 0 {
-				raw, err := singleSegmentTimeline(inputs, frames)
+			if params.Seconds > 0 || hasSize {
+				raw, err := directorTimeline(inputs, params.Seconds > 0, frames, hasSize, directorWidth, directorHeight)
 				if err != nil {
 					return err
 				}
 				if raw != "" {
 					timelines[id] = raw
 				}
-			}
-		case "MiniMaxH3DirectorRefine":
-			if _, ok := inputs["megapixels"].(float64); ok {
-				hasRefine = true
 			}
 		case "CreateVideo":
 			rate, _ := inputs["fps"].(float64)
@@ -86,16 +83,14 @@ func ApplyVideoParams(graph map[string]any, params VideoParams) error {
 		case "MiniMaxH3Director":
 			if raw, ok := timelines[id]; ok {
 				inputs["timeline_data"] = raw
-				setLiteral(inputs, "total_frames", frames)
+				if params.Seconds > 0 {
+					setLiteral(inputs, "total_frames", frames)
+					setLiteral(inputs, "frame_rate", 24)
+				}
 			}
 			if hasSize {
-				w, h := width, height
-				if hasRefine {
-					w = max(1, math.Round(w/32)) * 32
-					h = max(1, math.Round(h/32)) * 32
-				}
-				setLiteral(inputs, "width", w)
-				setLiteral(inputs, "height", h)
+				setLiteral(inputs, "width", directorWidth)
+				setLiteral(inputs, "height", directorHeight)
 			}
 		case "MiniMaxH3DirectorRefine":
 			if hasSize {
@@ -160,7 +155,7 @@ func setLiteral(inputs map[string]any, key string, value float64) {
 	}
 }
 
-func singleSegmentTimeline(inputs map[string]any, frames float64) (string, error) {
+func directorTimeline(inputs map[string]any, hasDuration bool, frames float64, hasSize bool, width, height float64) (string, error) {
 	task, _ := inputs["task_type"].(string)
 	key, _, _ := strings.Cut(task, "—")
 	raw, _ := inputs["timeline_data"].(string)
@@ -170,21 +165,53 @@ func singleSegmentTimeline(inputs map[string]any, frames float64) (string, error
 	}
 	workspaces, _ := timeline["batchWorkspaces"].(map[string]any)
 	active, _ := workspaces[strings.TrimSpace(key)].(map[string]any)
-	segments, _ := active["segments"].([]any)
-	if len(segments) > 1 {
-		return "", errors.New("多段请在导演台里编辑")
+	valid := false
+	for _, scope := range []map[string]any{timeline, active} {
+		segments, _ := scope["segments"].([]any)
+		if hasDuration && len(segments) > 1 {
+			return "", errors.New("多段请在导演台里编辑")
+		}
+		if len(segments) == 0 {
+			continue
+		}
+		segment, ok := segments[0].(map[string]any)
+		if !ok {
+			continue
+		}
+		valid = true
+		if hasDuration {
+			segment["durationSec"] = frames / 24
+			segment["frameCount"] = frames
+			segment["length"] = frames
+			segment["_videoFrameCount"] = frames
+			segment["frameRate"] = 24
+		}
 	}
-	if len(segments) == 0 {
+	if !valid {
 		return "", nil
 	}
-	segment, ok := segments[0].(map[string]any)
-	if !ok {
-		return "", nil
+	for _, scope := range []map[string]any{timeline, active} {
+		if scope == nil {
+			continue
+		}
+		if hasDuration {
+			scope["durationSec"] = frames / 24
+			scope["totalFrames"] = frames
+			scope["frameRate"] = 24
+			if gen, ok := scope["gen"].(map[string]any); ok {
+				gen["defaultFrameCount"] = frames
+			}
+		}
+		if hasSize {
+			scope["width"], scope["height"] = width, height
+			output, _ := scope["output"].(map[string]any)
+			if output == nil {
+				output = make(map[string]any)
+				scope["output"] = output
+			}
+			output["mode"], output["width"], output["height"] = "fixed", width, height
+		}
 	}
-	segment["durationSec"] = frames / 24
-	segment["frameCount"] = frames
-	segment["length"] = frames
-	segment["_videoFrameCount"] = frames
 	data, err := json.Marshal(timeline)
 	return string(data), err
 }
