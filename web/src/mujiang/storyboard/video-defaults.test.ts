@@ -11,7 +11,18 @@ function workflow(id: string, usageSlot: string) {
 }
 
 // 《既往》试用时的配置：默认视频模型为空，通用默认模型是文本模型，本机 ComfyUI 有 T2V 和 IV2 两个视频工作流。
-function jiwangConfig(): AiConfig {
+type LegacyComfyConfig = AiConfig & {
+    comfyUI: {
+        enabled: boolean;
+        baseUrl: string;
+        capability: string;
+        workflowId: string;
+        workflows: ReturnType<typeof workflow>[];
+        defaultWorkflows: Record<string, string>;
+    };
+};
+
+function jiwangConfig(): LegacyComfyConfig {
     return {
         ...defaultConfig,
         model: "local-gpt::gpt-6-luna",
@@ -25,12 +36,12 @@ function jiwangConfig(): AiConfig {
             workflows: [workflow("t2v", "video_t2v"), workflow("iv2", "video_i2v")],
             defaultWorkflows: { video_t2v: "t2v", video_i2v: "iv2" },
         },
-    } as AiConfig;
+    } as LegacyComfyConfig;
 }
 
 describe("M7 分镜表批量生成视频的模型", () => {
     test.skip("节点已选 ComfyUI 工作流时用节点自己的工作流", () => {
-        const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { workflowProvider: "comfyui", comfyUIWorkflowId: "iv2" } as CanvasNodeMetadata);
+        const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { workflowProvider: "comfyui", comfyUIWorkflowId: "iv2" } as unknown as CanvasNodeMetadata);
         assert.equal(resolveStoryboardVideoModel(jiwangConfig(), node), "comfyui::iv2");
     });
 
