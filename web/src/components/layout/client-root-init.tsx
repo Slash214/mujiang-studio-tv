@@ -15,7 +15,6 @@ import { getCanvasHydrationHealth, subscribeCanvasHydrationHealth } from "@/serv
 import { runStartupEnvironmentCheck } from "@/services/diagnostics/environment-startup";
 import { getDesktopAppBinding, getDesktopBootSnapshot, subscribeDesktopBootSnapshot } from "@/services/desktop-runtime";
 import { appHref } from "@/lib/app-routing";
-import { COMFYUI_LOCAL_PLUGIN_ID } from "@/lib/plugins/builtin/workflows";
 
 export function ClientRootInit({ children }: { children: ReactNode }) {
     const config = useConfigStore((state) => state.config);
@@ -99,52 +98,6 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
     }, []);
 
     useEffect(() => {
-<<<<<<< HEAD
-        // 本地工作区跳过插件中心状态拉取；本机 ComfyUI 由后端 NewLocal 默认放行，前端同步标为可用。
-        if (!localMode) return;
-        setRuntimeStatuses({ [COMFYUI_LOCAL_PLUGIN_ID]: "enabled" });
-    }, [localMode, setRuntimeStatuses]);
-
-    useEffect(() => {
-        if (!userId || localMode || !pluginStoreHydrated) return;
-        let cancelled = false;
-        void appQueryClient.fetchQuery({ queryKey: ["plugin-runtime", userId], queryFn: fetchPluginRuntimeState, staleTime: 30_000 })
-            .then(async (runtime) => {
-                if (cancelled || useUserStore.getState().user?.id !== userId) return;
-                const statuses = { ...runtime.statuses };
-                const states = { ...runtime.states };
-                const legacyEnabledIds = usePluginStore
-                    .getState()
-                    .installations.filter((installation) => installation.enabled && states[installation.manifest.id]?.canToggle && !states[installation.manifest.id]?.userConfigured)
-                    .map((installation) => installation.manifest.id);
-                if (legacyEnabledIds.length) {
-                    try {
-                        const migrated = await Promise.all(legacyEnabledIds.map((pluginId) => setUserPluginEnabled(pluginId, true)));
-                        for (const state of migrated) states[state.pluginId] = state;
-                        for (const pluginId of legacyEnabledIds) statuses[pluginId] = states[pluginId]?.effectiveEnabled ? "enabled" : "disabled";
-                    } catch (error) {
-                        console.warn("迁移用户插件启用状态失败，已保留服务端状态", error);
-                    }
-                }
-                if (!cancelled && useUserStore.getState().user?.id === userId) {
-                    setRuntimeStatuses(statuses);
-                    setPluginStates(states);
-                }
-            })
-            .catch(() => {
-                if (!cancelled) {
-                    setRuntimeStatuses({});
-                    setPluginStates({});
-                }
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [localMode, pluginStoreHydrated, setPluginStates, setRuntimeStatuses, userId]);
-
-    useEffect(() => {
-=======
->>>>>>> upstream/main
         initializeClientDiagnostics();
     }, []);
 

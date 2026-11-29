@@ -5,7 +5,6 @@ import { defaultImageCapabilityConfig, hasUserModelCapability, modelCapabilityCo
 import { normalizeVideoBoolean } from "@/lib/video-generation-options";
 import { imageSizePresets } from "@/lib/image-size-presets";
 import { channelModelProfile, filterModelsByCapability, modelOptionName, normalizeModelOptionValue, resolveModelChannel, selectableModelsByCapability, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
-import { isComfyUIModelOption } from "@/lib/canvas/comfyui-model-option";
 
 export type ModelInputSummary = {
     textCount: number;
@@ -68,10 +67,6 @@ export function hasDeclaredModelCapability(config: AiConfig, model: string, capa
     return Boolean(version?.trim()) || channel.scope === "system" || hasUserModelCapability(profile);
 }
 
-<<<<<<< HEAD
-export function modelCompatibilityError(config: AiConfig, model: string, requirements?: ModelRequirements) {
-    if (isComfyUIModelOption(model)) return "";
-=======
 function declaredAudioMediaCapability(config: AiConfig, model: string): MediaCapability | undefined {
     if (!config?.channels?.length) return undefined;
     const channel = resolveModelChannel(config, model);
@@ -106,7 +101,6 @@ export interface ModelCompatibilityIssue {
 }
 
 export function modelCompatibilityIssue(config: AiConfig, model: string, requirements?: ModelRequirements): ModelCompatibilityIssue | null {
->>>>>>> upstream/main
     const capability = requirements?.capability;
     if (!capability) return null;
     const input = requirements?.input;
@@ -211,7 +205,6 @@ export function compatibleModelInGroup(config: AiConfig, models: string[], requi
 }
 
 export function resolveCompatibleModel(config: AiConfig, selected: string, requirements?: ModelRequirements) {
-    if (isComfyUIModelOption(selected)) return selected;
     if (!requirements?.capability) return selected;
     const options = selectableModelsByCapability(config, requirements.capability);
     if (!options.length) return selected;

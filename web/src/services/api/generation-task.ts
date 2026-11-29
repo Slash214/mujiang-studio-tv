@@ -6,11 +6,6 @@ import { ownedResourceStorageKey, resourceIdFromStorageKey, resourceStorageKey, 
 import { createGenerationTask, findGenerationTaskByOperation, waitForGenerationTask, type GenerationTask, type GenerationTaskOutput, type CreateTaskInput } from "@/services/api/task-center";
 import { submitGenerationCommand } from "./generation-submission";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
-<<<<<<< HEAD
-import { resolveGenerationWorkflowExecution, type GenerationWorkflowExecution } from "@/lib/generation-workflow-execution";
-import { prepareComfyUIReferenceSlots } from "@/lib/comfyui-reference-slots";
-=======
->>>>>>> upstream/main
 import { isArkPlanBaseUrl } from "@/lib/seedance-video";
 import { seedreamFamily } from "@/lib/seedream-image";
 import { composeMidjourneyPrompt, isMidjourneyImageModel } from "@/lib/midjourney-image";
@@ -371,15 +366,8 @@ function backendGenerationTaskInput(options: BackendGenerationTaskOptions, prepa
         model: config.model,
         input: {
             mode,
-<<<<<<< HEAD
-            prompt,
-            ...(workflow ? { execution: workflowPublicExecution(workflow) } : {}),
-            config: backendProviderConfig(config, mode, prepared.referenceImages.length),
-            capabilityOptions: logicalModelId ? logicalCapabilityOptions(config, mode) : undefined,
-=======
             prompt: effectivePrompt,
             config: backendProviderConfig(config),
->>>>>>> upstream/main
             textHistory: options.textHistory,
             ...(mode === "text" ? { textOptions: { stream: options.streamText !== false, thinking: options.enableThinking === true } } : {}),
             referenceImages: prepared.referenceImages,
@@ -480,19 +468,9 @@ function backendMediaReference<T extends ReferenceVideo | ReferenceAudio>(media:
     } as T;
 }
 
-<<<<<<< HEAD
-export function backendProviderConfig(config: AiConfig, mode: BackendGenerationMode = "image", referenceImageCount?: number) {
-    const requestConfig = resolveModelRequestConfig(config, config.model);
-    const workflow = resolveGenerationWorkflowExecution(config, mode);
-    if (workflow) {
-        const payload = workflowProviderConfig(config, requestConfig, workflow);
-        return referenceImageCount === undefined ? payload : prepareComfyUIReferenceSlots(payload, referenceImageCount);
-    }
-=======
 export function backendProviderConfig(config: AiConfig) {
     const requestConfig = resolveModelRequestConfig(config, config.model);
     const seedream = Boolean(seedreamFamily(requestConfig.model || config.model));
->>>>>>> upstream/main
     const generationOptions = {
         size: config.size,
         quality: omittedImageQuality(config.quality, requestConfig),
@@ -540,78 +518,6 @@ export function backendProviderConfig(config: AiConfig) {
     };
 }
 
-<<<<<<< HEAD
-function workflowProviderConfig(config: AiConfig, requestConfig: ReturnType<typeof resolveModelRequestConfig>, workflow: GenerationWorkflowExecution) {
-    const runningHubActive = workflow.provider === "runninghub";
-    const comfyUIActive = workflow.provider === "comfyui";
-    return {
-        channelId: "",
-        apiFormat: requestConfig.apiFormat,
-        interfaceType: workflow.interfaceType,
-        baseUrl: comfyUIActive ? config.comfyUI.baseUrl : config.runningHub.baseUrl,
-        apiKey: runningHubActive ? config.runningHub.apiKey : "",
-        // 工作流是独立 Provider，不能继承普通模型渠道的密钥和自定义头。
-        secretKey: "",
-        headers: [],
-        model: workflow.providerModel,
-        size: config.size,
-        quality: config.quality,
-        transparentBackground: config.transparentBackground,
-        count: config.count,
-        videoSeconds: config.videoSeconds,
-        vquality: config.vquality,
-        videoGenerateAudio: config.videoGenerateAudio,
-        videoWatermark: config.videoWatermark,
-        videoArkPrivateAssetUpload: config.videoArkPrivateAssetUpload,
-        audioVoice: config.audioVoice,
-        audioFormat: config.audioFormat,
-        audioSpeed: config.audioSpeed,
-        audioPitch: config.audioPitch,
-        audioVolume: config.audioVolume,
-        audioInstructions: config.audioInstructions,
-        workflowId: workflow.workflowId,
-        webappId: workflow.webappId,
-        workflowJson: workflow.workflowJson,
-        workflowFields: workflow.workflowFields,
-        runningHubUseWallet: false,
-        runningHubWalletApiKey: "",
-        runningHubUploadApiKey: runningHubActive ? config.runningHub.uploadApiKey || "" : "",
-        capabilityConfig: modelCapabilityConfigFor(config, requestConfig.model),
-        videoCapabilitiesVersion: resolveModelChannel(config, config.model).modelProfiles?.find((item) => item.model === requestConfig.model)?.videoCapabilitiesVersion,
-        systemPrompt: config.systemPrompt,
-    };
-}
-
-function workflowPublicExecution(workflow: GenerationWorkflowExecution) {
-    return {
-        provider: workflow.provider,
-        kind: workflow.kind,
-        interfaceType: workflow.interfaceType,
-        name: workflow.name,
-        ...(workflow.workflowId ? { workflowId: workflow.workflowId } : {}),
-        ...(workflow.webappId ? { webappId: workflow.webappId } : {}),
-    };
-}
-
-function logicalCapabilityOptions(config: AiConfig, mode: BackendGenerationMode) {
-    const channel = resolveModelChannel(config, config.model);
-    const spec = channel.modelProfiles?.find((item) => item.model === modelOptionName(config.model))?.logicalCapabilitySpec;
-    const candidates: Record<string, unknown> =
-        mode === "image"
-            ? { size: config.size, quality: omittedImageQuality(config.quality, resolveModelRequestConfig(config, config.model)), transparentBackground: config.transparentBackground === "true", count: Number(config.count) }
-            : mode === "video"
-              ? { size: config.size, videoSeconds: Number(config.videoSeconds), vquality: config.videoDraft === "true" ? "480p" : config.vquality, videoGenerateAudio: config.videoGenerateAudio === "true", videoWatermark: config.videoWatermark === "true" }
-              : mode === "audio"
-                ? { audioVoice: config.audioVoice, audioFormat: config.audioFormat, audioSpeed: Number(config.audioSpeed), audioPitch: Number(config.audioPitch), audioVolume: Number(config.audioVolume) }
-                : {};
-    const filtered = Object.fromEntries(Object.entries(candidates).filter(([key]) => Boolean(spec?.options?.[key])));
-    // 只把前台模型声明过的参数送进能力匹配。未声明的 quality 不能因为画布选了 4K 档位
-    // 而被硬塞进去，否则会报“不支持参数 生成质量”；插件仍从 config.quality 读取档位。
-    return filtered;
-}
-
-=======
->>>>>>> upstream/main
 function omittedImageQuality(value: string | undefined, request: { model: string; interfaceType?: string }) {
     const normalized = String(value || "")
         .trim()
