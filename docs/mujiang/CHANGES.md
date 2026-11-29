@@ -17,6 +17,7 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 | `web/src/components/ui/aceternity/full-screen-loader.tsx` | 15、44 | 加载画面使用幕匠品牌名、标语和紧凑标识。 |
 | `web/src/lib/model-protocols.ts` | 166 | `wan` 生图模型不要被判成视频。 |
 | `web/src/services/workspace-resource-storage.ts` | 14 | M13：幕匠共享工作区使用后端资源库、素材库和文件夹接口。 |
+| `web/test/helpers/localforage-bun-preload.ts` | 5–6 | M13：Bun 测试默认使用上游存储策略，幕匠专项用例显式切换。此配置仅由测试运行器加载。 |
 | `web/src/pages/canvas/use-canvas-upload.ts` | 242、278、311–316、345 | M13：根据工作区保存策略区分本地缓存、等待后端保存和后端已保存。 |
 | `web/src/pages/canvas/canvas-upload-asset-payload.ts` | 23 | M13：向画布插入图片、视频或音频前，核对资源引用并处理需要补传的原件。 |
 | `web/src/pages/canvas/use-canvas-upload-dnd.ts` | 188–192、203、211 | M13：在线地址与素材选择器共用原件读取逻辑。获取失败时保留现有节点，提示重新选择源文件。 |

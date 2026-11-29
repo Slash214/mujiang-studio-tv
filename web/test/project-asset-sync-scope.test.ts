@@ -416,9 +416,6 @@ describe("ensureCanvasNodeAsset scope and canonical writes", () => {
     });
 
     test("browser-local image keys remain a confirmed product persist without PUT", async () => {
-        // MUJIANG: (M13) Exercise the upstream build's local-only storage contract.
-        const sharedBuild = process.env.VITE_MUJIANG_SHARED_WORKSPACE;
-        process.env.VITE_MUJIANG_SHARED_WORKSPACE = "false";
         const restore = switchScope("owner-a");
         browserLocal();
         const urls: string[] = [];
@@ -442,8 +439,6 @@ describe("ensureCanvasNodeAsset scope and canonical writes", () => {
             });
         } finally {
             restore();
-            if (sharedBuild === undefined) delete process.env.VITE_MUJIANG_SHARED_WORKSPACE;
-            else process.env.VITE_MUJIANG_SHARED_WORKSPACE = sharedBuild;
         }
     });
 });

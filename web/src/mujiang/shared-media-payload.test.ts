@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, describe, test } from "node:test";
+import { afterEach, beforeEach, describe, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
@@ -16,6 +16,7 @@ import { isMujiangSharedWorkspace, sharedUploadReceipt } from "./shared-workspac
 import { startSharedUploadFeedback } from "./upload-feedback";
 
 const savedOverride = process.env.VITE_MUJIANG_SHARED_WORKSPACE;
+beforeEach(() => { process.env.VITE_MUJIANG_SHARED_WORKSPACE = "true"; });
 const originals = { fetch: globalThis.fetch, get: http.get, post: http.post, put: http.put };
 afterEach(() => {
     globalThis.fetch = originals.fetch;
@@ -53,14 +54,12 @@ describe("shared workspace boundary and upload receipts", () => {
 
 describe("asset picker insertion", () => {
     test("existing resource image keeps its key alongside a transient preview", async () => {
-        process.env.VITE_MUJIANG_SHARED_WORKSPACE = "true";
         http.get = (async () => ({ resource: { id: "scene", status: "ready", kind: "image" } })) as typeof http.get;
         const node = await buildCanvasAssetPayloadNode({ kind: "image", title: "scene", dataUrl: "blob:expired", url: "blob:expired", storageKey: "resource:scene", width: 60, height: 40 }, { x: 0, y: 0 });
         assert.equal(node.metadata?.storageKey, "resource:scene");
         assert.equal(node.metadata?.content, resourceFileUrl("scene"));
     });
     test("missing, deleted and wrong-kind resources stop insertion before node creation", async () => {
-        process.env.VITE_MUJIANG_SHARED_WORKSPACE = "true";
         const insert = () => buildCanvasAssetPayloadNode({ kind: "video", title: "clip", storageKey: "resource:clip", url: "" }, { x: 0, y: 0 });
         http.get = async () => { throw new Error("404"); };
         await assert.rejects(insert(), /重新选择源文件/);
@@ -128,7 +127,6 @@ describe("asset picker insertion", () => {
         }
     });
     test("failed asset write retries the same asset/resource pair without another upload", async () => {
-        process.env.VITE_MUJIANG_SHARED_WORKSPACE = "true";
         const asset: AudioAsset = { id: "retry-audio", kind: "audio", title: "audio", coverUrl: "", tags: [], createdAt: "", updatedAt: "", data: { url: "/source.wav", mimeType: "audio/wav", bytes: 4 } };
         const previous = useAssetStore.getState().assets;
         useAssetStore.setState({ assets: [asset] });
@@ -161,7 +159,6 @@ describe("asset picker insertion", () => {
 });
 
 test("online URL dialog preserves node count, replacement contents and generation on unreadable HTTPS", async () => {
-    process.env.VITE_MUJIANG_SHARED_WORKSPACE = "true";
     globalThis.fetch = async () => { throw new TypeError("CORS"); };
     const original = createCanvasNode(CanvasNodeType.Image, { x: 10, y: 10 }, { content: "keep", storageKey: "resource:existing" });
     for (const target of [null, { nodeId: original.id }]) {
