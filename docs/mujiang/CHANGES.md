@@ -79,9 +79,13 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 
 | 上游文件 | 改动 |
 | --- | --- |
+| `backend/internal/plugins/runtime.go` | 第 6 行引入启动日志；第 122–125 行通过已安装插件的能力目录按修订号升级渠道配置。 |
+| `backend/internal/workspace/provider_config.go` | 第 180 行保存配置时调用幕匠渠道登记函数。 |
 | `backend/internal/plugins/bootstrap.go` | 源码工作台启动时发现同级 `plugins/mujiang-comfyui` 并登记模块。 |
 | `backend/internal/plugins/persist.go` | 只为随源码加载的幕匠提供方绑定当前工作区的工作流读取函数。 |
 | `backend/internal/protocol/module.go` | 允许模块持有按调用读取工作区选项的函数。 |
 | `backend/internal/generation/module_provider.go` | 目录请求传工作流摘要，提交传所选定义，查询沿用任务号。 |
 
 幕匠新增代码在 `plugins/mujiang-comfyui/`、`backend/internal/mujiang/comfyui/`、`backend/internal/plugins/mujiang_comfyui_test.go` 和 `scripts/mujiang/migrate-comfyui-nodes.py`。
+
+渠道登记在 `backend/internal/workspace/mujiang_comfyui.go`，测试在同目录的 `mujiang_comfyui_test.go`。能力升级在 `backend/internal/plugins/mujiang_channel.go`。三档时长的任务提交与插件工作流验证在 `backend/internal/bootstrap/mujiang_video_test.go`。

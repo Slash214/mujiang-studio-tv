@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"reflect"
 
 	"infinite-canvas/backend/internal/workspace"
 )
@@ -60,11 +61,17 @@ func (c *Runtime) upgradeMujiangChannel() error {
 				profile, _ := entry.(map[string]any)
 				model, _ := profile["model"].(string)
 				slot := slots[model]
-				if _, present := profile["capabilityConfig"]; present || slot == "" || profile["protocol"] != id || profile["capability"] != "video" {
+				if slot == "" || profile["protocol"] != id || profile["capability"] != "video" {
 					continue
 				}
 				operation := map[string]string{"video_t2v": "text_to_video", "video_i2v": "image_to_video", "video_r2v": "reference_to_video"}[slot]
 				if operation == "" {
+					continue
+				}
+				if capability, exists := profile["capabilityConfig"]; exists {
+					if upgradeMujiangDuration(capability, catalog.Video["duration"]) {
+						changed = true
+					}
 					continue
 				}
 				video := maps.Clone(catalog.Video)
@@ -88,4 +95,19 @@ func (c *Runtime) upgradeMujiangChannel() error {
 		}
 	}
 	return workspace.ErrProviderConfigRevisionConflict
+}
+
+// Only replace the exact duration objects emitted by the two previous catalogs.
+// Preserve other settings (including reference limits) and custom duration objects.
+func upgradeMujiangDuration(capability, duration any) bool {
+	config, _ := capability.(map[string]any)
+	video, _ := config["video"].(map[string]any)
+	old := video["duration"]
+	generic := map[string]any{"selection": "range", "min": 1.0, "max": 15.0, "step": 1.0, "default": 6.0}
+	fractional := map[string]any{"selection": "range", "continuous": true, "min": 124.0 / 24, "max": 362.0 / 24, "step": 1.0 / 24, "default": 8.0}
+	if !reflect.DeepEqual(old, generic) && !reflect.DeepEqual(old, fractional) {
+		return false
+	}
+	video["duration"] = duration
+	return true
 }

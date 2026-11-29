@@ -102,3 +102,19 @@ func provisionMujiangComfyUIChannel(incoming, previous map[string]any) {
 	}
 	incoming["channels"] = append(channels, next)
 }
+
+// ReadRedactedStoredModelConfig returns the saved fields and their CAS revision
+// for offline migration. A backup-only snapshot needs repair before migration.
+func (s *ProviderConfig) ReadRedactedStoredModelConfig() (map[string]any, int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	document, health, _, err := s.readDocumentWithBackup()
+	if err != nil {
+		return nil, 0, err
+	}
+	if health == ConfigHealthRecovered {
+		return nil, 0, wrapCorruptConfigError("请先恢复模型配置主文件再迁移", nil)
+	}
+	redactSecrets(document.Config)
+	return document.Config, document.Revision, nil
+}

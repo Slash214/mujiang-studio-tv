@@ -1,7 +1,7 @@
 {
   "fps": 24,
   "videoCapability": {
-    "duration": { "selection": "range", "continuous": true, "min": 5.166666666666667, "max": 15.083333333333334, "step": 0.041666666666666664, "default": 8 },
+    "duration": { "selection": "range", "continuous": true, "fractionalMin": 5.166666666666667, "min": 6, "max": 16, "step": 1, "default": 8 },
     "ratios": ["16:9", "9:16"],
     "defaultRatio": "16:9",
     "resolutions": ["720p", "1080p"],
