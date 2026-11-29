@@ -39,7 +39,7 @@ func TestMujiangLocalModuleReadsOnlyWorkspaceWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	const modelID = "IV2-图生视频"
-	err = store.SaveLocalModelConfig([]byte(`{"comfyUI":{"workflows":[{"workflowId":"IV2-图生视频","usageSlot":"video_i2v","capability":"video","workflowJson":{"7":{"class_type":"SaveVideo"}}},{"workflowId":"Qwen","capability":"image"}]}}`))
+	err = store.SaveLocalModelConfig([]byte(`{"comfyUI":{"workflows":[{"workflowId":"IV2-图生视频","capability":"image"},{"workflowId":"IV2-图生视频","usageSlot":"video_i2v","capability":"video","workflowJson":{"7":{"class_type":"SaveVideo"}}},{"workflowId":"Qwen","capability":"image"}]}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestMujiangLocalModuleReadsOnlyWorkspaceWorkflow(t *testing.T) {
 		if err := json.Unmarshal(raw, &rows); err != nil {
 			t.Fatal(err)
 		}
-		if method == "models" && (len(rows) != 2 || rows[0]["workflowJson"] != nil) {
+		if method == "models" && (len(rows) != 1 || rows[0]["workflowJson"] != nil) {
 			t.Fatalf("catalog: %s", raw)
 		}
 		if method == "submit" && (len(rows) != 1 || rows[0]["workflowJson"] == nil) {

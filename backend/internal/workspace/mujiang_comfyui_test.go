@@ -149,3 +149,35 @@ func TestMujiangEditorExportAudio(t *testing.T) {
 		t.Fatal("unselected audio branch should not enable audio")
 	}
 }
+
+func TestMujiangAudioUsesFirstEligibleVideoWorkflow(t *testing.T) {
+	const linked = `{"save":{"class_type":"SaveVideo","inputs":{"video":["v",0]}},"v":{"class_type":"CreateVideo","inputs":{"audio":["a",0]}},"a":{"class_type":"Audio"}}`
+	const silent = `{"save":{"class_type":"SaveVideo","inputs":{"video":["v",0]}},"v":{"class_type":"CreateVideo","inputs":{}}}`
+	for _, tc := range []struct {
+		name, graph string
+		audible     bool
+	}{
+		{"string with linked audio", linked, true},
+		{"string with direct silent output", silent, false},
+		{"no SaveVideo", `{"v":{"class_type":"CreateVideo","inputs":{}}}`, true},
+		{"indirect SaveVideo", `{"save":{"class_type":"SaveVideo","inputs":{"video":["unknown",0]}}}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const id = "IV2-图生视频"
+			wf := func(cap, graph string) any {
+				return map[string]any{"workflowId": id, "capability": cap, "workflowJson": graph}
+			}
+			config := map[string]any{"comfyUI": map[string]any{"enabled": true, "baseUrl": "http://fixture.invalid", "workflows": []any{wf("image", silent), wf("video", tc.graph), wf("video", linked), wf("image", silent)}}}
+			ch := MujiangComfyUIChannel(config)
+			config["channels"] = []any{ch}
+			profile := ch["modelProfiles"].([]any)[0].(map[string]any)
+			video := map[string]any{"generateAudio": map[string]any{"supported": true, "default": true}}
+			profile["capabilityConfig"] = map[string]any{"video": video}
+			restrictMujiangAudioToWorkflow(config)
+			want := map[string]any{"supported": tc.audible, "default": tc.audible}
+			if !reflect.DeepEqual(video["generateAudio"], want) {
+				t.Fatalf("got %v; want %v", video["generateAudio"], want)
+			}
+		})
+	}
+}
