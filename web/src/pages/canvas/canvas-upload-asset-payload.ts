@@ -5,6 +5,8 @@ import { mediaResultMetadata } from "@/lib/canvas/canvas-node-semantics";
 import { fitNodeSize, VIDEO_NODE_MAX_SIZE } from "@/lib/canvas/canvas-node-size";
 import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { readImageMeta } from "@/lib/image-utils";
+import { ensureSharedMediaPayload } from "@/mujiang/shared-media-payload";
+import { isMujiangSharedWorkspace } from "@/mujiang/shared-workspace";
 import { http } from "@/services/api/request";
 import { resourceIdFromStorageKey } from "@/services/api/resources";
 import { uploadImage } from "@/services/image-storage";
@@ -18,6 +20,7 @@ export const BATCH_UPLOAD_ROW_GAP = 300;
 const NODE_STATUS_SUCCESS = "success" as const;
 
 export async function buildCanvasAssetPayloadNode(payload: InsertAssetPayload, center: Position): Promise<CanvasNodeData> {
+    if (isMujiangSharedWorkspace()) payload = await ensureSharedMediaPayload(payload); // MUJIANG: 媒体节点必须使用后端资源引用。
     if (payload.kind === "character") {
         const width = 320;
         const height = 260;

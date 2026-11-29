@@ -1,6 +1,7 @@
 import { isDesktopShellOrigin } from "@/lib/desktop-shell";
 import { isLocalRuntimeMode, isNativeDesktopRuntime } from "@/lib/runtime-mode";
 import { isEmbeddedRuntime } from "@/lib/embedded-runtime";
+import { isMujiangSharedWorkspace } from "@/mujiang/shared-workspace";
 import { resourceIdFromStorageKey } from "@/services/api/resources";
 
 /**
@@ -10,6 +11,7 @@ import { resourceIdFromStorageKey } from "@/services/api/resources";
  * Hosted mode always attempts the remote resource API first.
  */
 export function usesBrowserLocalResourceStore() {
+    if (isMujiangSharedWorkspace()) return false; // MUJIANG: 共享工作区使用后端资源服务。
     return isLocalRuntimeMode() && !isNativeDesktopRuntime() && !isEmbeddedRuntime();
 }
 
