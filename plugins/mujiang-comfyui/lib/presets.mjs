@@ -14,7 +14,9 @@ function durationPreset(request) {
   if (!raw) return null;
   const seconds = Number(raw);
   if (!Number.isFinite(seconds) || seconds <= 0) throw new Error("视频秒数必须是正数");
-  return presets.durations.find(entry => entry.seconds >= seconds) ?? presets.durations.at(-1);
+  const last = presets.durations.at(-1);
+  if (seconds > last.seconds) throw new Error(`视频时长超过最大档位（${last.frames} 帧）`);
+  return presets.durations.find(entry => entry.seconds >= seconds);
 }
 
 export function resolutionPreset(request) {
