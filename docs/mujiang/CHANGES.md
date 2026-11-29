@@ -1,31 +1,76 @@
 # 幕匠改动登记
 
-本次登记本地 ComfyUI 与幕匠品牌的 25 个文件。来源按上游 `v2.1.2` 核对，其中 14 个文件在上游已有，2 个由幕匠此前加入，9 个在本次新增。
+T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文件已从上游改动表去掉，包括两份 README、`docs/content/docs/backend/local-development.mdx`，以及路线 B 下不再分叉的 ComfyUI / 工作流文件。行号以 PR #12 的清单为准。
 
-| 文件 | 来源 | 本次改动 |
+## 上游文件改动
+
+| 文件 | 位置 | 改动 |
 | --- | --- | --- |
-| `backend/cmd/desktop/app.go` | 上游文件 | 桌面端的 GitHub 入口改为打开幕匠仓库。 |
-| `backend/internal/app/comfyui_local.go` | 本地已有 | 本地执行前处理 Omni 参考素材，轮询、下载和媒体上传复用工作流与生成模块。 |
-| `backend/internal/app/protocol_plugins.go` | 上游文件 | 在本地模式下构造本地工作区专用的插件服务。 |
-| `backend/internal/app/workflow_provider.go` | 上游文件 | 补入工作流提供方已有字符串处理所需的 strings 导入。 |
-| `backend/internal/generation/helpers.go` | 上游文件 | 导出 MediaFilename，供本地 ComfyUI 上传与通用媒体上传共用。 |
-| `backend/internal/plugins/management.go` | 上游文件 | 在本地工作区把原生 ComfyUI 标为可用、已启用且可配置。 |
-| `docs/content/docs/backend/local-development.mdx` | 上游文件 | 说明本地 ComfyUI 的默认启用方式，以及 FastH3 Omni 模板的参考素材和帧数限制。 |
-| `web/index.html` | 上游文件 | 为页面设置幕匠标题、描述、网站图标和启动画面。 |
-| `web/src/components/layout/workspace-sidebar-nav.tsx` | 上游文件 | 侧栏品牌图片不可用时显示“幕”字。 |
-| `web/src/components/layout/workspace-sidebar-social-links.tsx` | 上游文件 | 侧栏社交区保留指向幕匠 GitHub 仓库的入口。 |
-| `web/src/components/ui/aceternity/full-screen-loader.tsx` | 上游文件 | 全屏加载时显示品牌名称、标识和标语，路由加载时使用紧凑标识。 |
-| `web/src/lib/canvas/canvas-generation-config.ts` | 上游文件 | 切换参考素材类型时保留节点已经选定的 Omni 工作流。 |
-| `web/src/lib/canvas/comfyui-field-bindings.ts` | 本地已有 | 识别 Omni 节点，按顺序绑定视频和音频参考，并将参考槽位设为可选。 |
-| `web/src/lib/model-capabilities.ts` | 上游文件 | 从选定的 Omni 工作流识别参考图、视频和音频的数量、大小及时长限制。 |
-| `web/src/stores/use-appearance-store.ts` | 上游文件 | 设置幕匠默认品牌名称、明暗主题标识、页面元信息和网站图标。 |
-| `web/src/styles/globals.css` | 上游文件 | 设置幕匠标识的遮罩、加载动画尺寸和品牌文字样式。 |
-| `backend/internal/app/comfyui_omni.go` | 本地新增 | 校验 Omni 参考素材的数量与连线，并在任务图中移除未使用的参考节点。 |
-| `backend/internal/app/comfyui_omni_test.go` | 本地新增 | 测试部分槽位输入、数量限制、模板与提示词保留，以及异常引用的拒绝行为。 |
-| `backend/internal/plugins/local_workspace_test.go` | 本地新增 | 验证本地工作区的原生 ComfyUI 启用状态。 |
-| `docs/mujiang/开发规范.md` | 本地新增 | 记录幕匠的上游同步、改动登记、数据保护和验证约定。 |
-| `docs/mujiang/问题日志.md` | 本地新增 | 登记《既往》迁移、分镜、视频生成与审片时观察到的问题。 |
-| `fixtures/workflows/fasth3-omni-r2v-8step.json` | 本地新增 | 提供可导入 ComfyUI 的 FastH3 Omni 八步多模态参考生视频模板。 |
-| `web/public/mujiang-favicon.svg` | 本地新增 | 提供浏览器标签页使用的幕匠图标。 |
-| `web/public/mujiang-logo.svg` | 本地新增 | 提供侧栏和加载画面使用的幕匠品牌标识。 |
-| `web/test/comfyui-omni.test.ts` | 本地新增 | 验证 Omni 多模态参考槽的顺序、可选性及工作流配置归一化结果。 |
+| `.github/workflows/publish-images.yml` | 25 | fork 不发布镜像。 |
+| `backend/cmd/desktop/app.go` | 176 | 桌面端打开幕匠仓库。 |
+| `backend/cmd/server/main.go` | 33、69 | 本机开发会话（13000/18080）读取启动配置，并向代理交接临时凭据。 |
+| `web/index.html` | 7、25 | 幕匠标题、描述、图标和启动画面；同时保留上游的 `<base>` 与 `globals.css` 链接。 |
+| `web/src/application.tsx` | 6 | 引入幕匠品牌样式。 |
+| `web/vite.config.ts` | 22、105、117 | 本机开发会话、默认代理 18080、禁止读 `.local`。 |
+| `web/src/components/layout/workspace-sidebar-nav.tsx` | 91 | 品牌图不可用时显示“幕”。 |
+| `web/src/components/layout/workspace-sidebar-social-links.tsx` | 110 | GitHub 入口指向幕匠仓库，地址在 `web/src/mujiang/brand.ts`。 |
+| `web/src/components/ui/aceternity/full-screen-loader.tsx` | 15、44 | 加载画面使用幕匠品牌名、标语和紧凑标识。 |
+| `web/src/lib/model-protocols.ts` | 166 | `wan` 生图模型不要被判成视频。 |
+| `web/src/stores/use-appearance-store.ts` | 10、130、164 | 默认品牌名、未配置时的图标、工作室标识。常量取自 `web/src/mujiang/brand.ts`。 |
+| `web/src/mujiang/styles/brand.css` | 1 | 幕匠加载画面标识、遮罩和品牌文字。入口是 `application.tsx:6`。 |
+| `web/package.json` | 无法注释 | `dev`、`dev:slim`、`start` 使用 13000 端口。 |
+| `scripts/start-local.ps1` | 无标注 | 保留本机 13000/18080/8188 启动脚本。预案要求的文件顶部标注还没有写。 |
+
+## 幕匠新增
+
+| 文件 | 说明 |
+| --- | --- |
+| `backend/cmd/server/dev_desktop.go`、`dev_desktop_test.go` | 本机开发会话的配置读取和交接。调用点在 `main.go`。 |
+| `web/dev-desktop-proxy.mjs`、`web/test/dev-desktop-proxy.test.ts` | Vite 开发代理读取本机开发会话。 |
+| `web/src/mujiang/brand.ts` | 幕匠品牌名、图标、GitHub 地址和标语。 |
+| `web/src/mujiang/styles/brand.css` | 见上游文件改动表。 |
+| `web/src/mujiang/storyboard/video-defaults.ts`、`video-defaults.test.ts` | PR #10 的分镜默认值。路线 B 下 `defaultComfyUIVideoOption` 先返回空串，测试保持 skip。 |
+| `backend/internal/mujiang/comfyui/` | PR #10 的目录、参数和帧数取整草稿，供插件 PR 接着用。 |
+| `scripts/prepare-qwen-image-workflows.mjs` | 准备 Qwen 生图工作流。 |
+| `fixtures/workflows/fasth3-omni-r2v-8step.json` | FastH3 Omni 八步参考生视频模板。 |
+| `web/public/mujiang-favicon.svg`、`web/public/mujiang-logo.svg` | 幕匠图标和品牌标识。 |
+| `docs/mujiang/开发规范.md`、`问题日志.md`、`ComfyUI工作流.md`、`T1-冲突预案.md`、`设计-M6-M9.md` | 幕匠自己的规范、问题和设计。 |
+
+## 已移交插件 PR #11
+
+路线 B 删除了旧内置工作流子系统，以及依赖它的本机 ComfyUI 链路。原件在 `.local/t1-removed-comfyui/`，不入库。
+
+后端：
+
+- `backend/internal/app/comfyui_director.go`
+- `backend/internal/app/comfyui_director_test.go`
+- `backend/internal/app/comfyui_local.go`
+- `backend/internal/app/comfyui_local_test.go`
+- `backend/internal/app/comfyui_omni.go`
+- `backend/internal/app/comfyui_omni_test.go`
+- `backend/internal/app/qwen_import_acceptance_test.go`
+- `backend/internal/app/workflow_plugins.go`
+- `backend/internal/app/workflow_provider.go`
+- `backend/internal/plugins/local_workspace_test.go`
+- `backend/internal/plugins/workflow.go`
+- `backend/internal/provider/workflow/canvas_api.go`
+- `backend/internal/provider/workflow/comfyui_config_test.go`
+- `backend/internal/provider/workflow/types.go`
+
+前端：
+
+- `web/src/lib/canvas/canvas-workflow.ts`
+- `web/src/lib/generation-workflow-execution.ts`
+- `web/src/lib/plugins/builtin/workflows.ts`
+- `web/src/lib/canvas/comfyui-field-bindings.ts`
+- `web/src/lib/canvas/comfyui-model-option.ts`
+- `web/src/lib/canvas/workflow-usage-slot.ts`
+- `web/src/lib/comfyui-reference-slots.ts`
+- `web/src/pages/settings/comfyui-settings-pane.tsx`
+- `web/src/pages/settings/local-generation-defaults-pane.tsx`
+- `web/test/comfyui-omni.test.ts`
+- `web/test/comfyui-reference-slots.test.ts`
+- `web/test/comfyui-upstream-integration.test.tsx`
+- `web/test/workflow-usage-slot.test.ts`
+
+设置页的本机生成分区、用途槽位 store、字段绑定和参考槽由插件 PR 在 `web/src/mujiang/` 重做。
