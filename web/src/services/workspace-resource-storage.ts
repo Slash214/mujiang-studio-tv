@@ -1,7 +1,7 @@
 import { isDesktopShellOrigin } from "@/lib/desktop-shell";
 import { isLocalRuntimeMode, isNativeDesktopRuntime } from "@/lib/runtime-mode";
 import { isEmbeddedRuntime } from "@/lib/embedded-runtime";
-import { isMujiangSharedWorkspace } from "@/mujiang/shared-workspace";
+import { isMujiangSharedWorkspace } from "@/mujiang/shared-workspace"; // MUJIANG: (M13)
 import { resourceIdFromStorageKey } from "@/services/api/resources";
 
 /**

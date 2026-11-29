@@ -5,8 +5,8 @@ import { mediaResultMetadata } from "@/lib/canvas/canvas-node-semantics";
 import { fitNodeSize, VIDEO_NODE_MAX_SIZE } from "@/lib/canvas/canvas-node-size";
 import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { readImageMeta } from "@/lib/image-utils";
-import { ensureSharedMediaPayload } from "@/mujiang/shared-media-payload";
-import { isMujiangSharedWorkspace } from "@/mujiang/shared-workspace";
+import { ensureSharedMediaPayload } from "@/mujiang/shared-media-payload"; // MUJIANG: (M13)
+import { isMujiangSharedWorkspace } from "@/mujiang/shared-workspace"; // MUJIANG: (M13)
 import { http } from "@/services/api/request";
 import { resourceIdFromStorageKey } from "@/services/api/resources";
 import { uploadImage } from "@/services/image-storage";

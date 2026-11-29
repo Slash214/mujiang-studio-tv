@@ -10,8 +10,8 @@ import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { connectDirectorReferenceNodes } from "@/lib/canvas/director/director-reference-assets";
 import { extractScriptDocumentText, isScriptDocumentFile, resolveScriptOrUploadNodeType } from "@/lib/canvas/script-document-import";
 import { createClientId } from "@/lib/client-id";
-import { sharedOnlineMediaReference } from "@/mujiang/shared-media-payload";
-import { isMujiangSharedWorkspace } from "@/mujiang/shared-workspace";
+import { sharedOnlineMediaReference } from "@/mujiang/shared-media-payload"; // MUJIANG: (M13)
+import { isMujiangSharedWorkspace } from "@/mujiang/shared-workspace"; // MUJIANG: (M13)
 import { isReferenceHTTPSLink } from "@/services/api/reference-link-replacement";
 import type { CanvasPageUiStoreHook } from "@/stores/canvas/use-canvas-page-ui-store";
 import { useAssetStore, type ImageAsset } from "@/stores/use-asset-store";
