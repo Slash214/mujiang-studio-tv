@@ -1,7 +1,7 @@
 {
   "name": "mujiang-comfyui",
   "version": "0.2.0",
-  "description": "把本机或局域网里的 ComfyUI 接进 BeefTV：在 ComfyUI 里保存的工作流就是模型，画布上直接用它出图、出视频、出音频。",
+  "description": "将幕匠 IV2、T2V 与 FastH3 参考视频工作流接入 BeefTV。",
   "type": "module",
   "license": "Apache-2.0",
   "keywords": [
@@ -21,9 +21,7 @@
           "label": "ComfyUI",
           "module": "./provider.mjs",
           "capabilities": [
-            "image",
-            "video",
-            "audio"
+            "video"
           ],
           "scopes": [
             "user.custom-channel",
@@ -40,6 +38,7 @@
     }
   },
   "files": [
+    "presets.json",
     "provider.mjs",
     "lib",
     "README.md",

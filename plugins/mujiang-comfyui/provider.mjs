@@ -1,21 +1,6 @@
-// BeefTV 的 ComfyUI 生成接口：每个在 ComfyUI 里保存过的工作流就是一个模型。
-// 提交时读出工作流、填进提示词和素材、换掉种子，交给 ComfyUI 排队；查询时看 /history，
-// 跑完后把输出文件的 /view 地址交给 BeefTV 下载。
-
-import {
-  applyWorkflowParameters,
-  inputTargets,
-  missingNodeTypes,
-  needsObjectInfo,
-  outputNodeIds,
-  prepareWorkflow,
-  randomizeSeeds,
-  setInput,
-  workflowOutputKind,
-} from "./lib/workflow.mjs";
+import { missingNodeTypes, needsObjectInfo, prepareWorkflow } from "./lib/workflow.mjs";
 import { prepareSavedPrompt } from "./lib/saved.mjs";
-
-const WORKFLOW_DIR = "workflows";
+import { presets, applyVideoPreset } from "./lib/presets.mjs";
 const OBJECT_INFO_TTL = 5 * 60 * 1000;
 // 任务既不在队列也不在历史里，连续查到这么多次就当丢了（通常是 ComfyUI 重启过）。
 const MISSING_LIMIT = 3;
@@ -55,21 +40,6 @@ async function comfyJSON(ctx, path, init) {
     throw error;
   }
   return body;
-}
-
-function workflowPath(model) {
-  const name = String(model ?? "").trim();
-  if (!name || name.split("/").some((part) => part === ".." || part === "")) throw new Error("请选择一个 ComfyUI 工作流");
-  return `${WORKFLOW_DIR}/${name}`;
-}
-
-async function readWorkflow(ctx, model) {
-  try {
-    return await comfyJSON(ctx, `/userdata/${encodeURIComponent(workflowPath(model))}`);
-  } catch (error) {
-    if (error.status === 404) throw new Error(`ComfyUI 里找不到工作流「${model}」，可能已经改名或删除。请在模型服务里重新读取模型`);
-    throw error;
-  }
 }
 
 const objectInfoCache = new Map();
@@ -154,7 +124,7 @@ async function upload(ctx, reference, name) {
   return { annotated, url: `${baseUrl(ctx)}/api/view?${viewQuery}` };
 }
 
-const KIND_LABEL = { image: "图片", video: "视频", audio: "音频" };
+
 
 function nodeErrorMessage(body) {
   const lines = [];
@@ -169,40 +139,14 @@ function nodeErrorMessage(body) {
 
 /** 读工作流、填输入、传素材。全部成功才有东西可提交；这里出错时 ComfyUI 还没有这个任务。 */
 async function preparePrompt(request, ctx) {
-  const saved = ctx.config.workflows?.find((item) => item.workflowId === request.model);
-  if (saved) {
-    const raw = typeof saved.workflowJson === "string" ? JSON.parse(saved.workflowJson) : saved.workflowJson;
-    const prepared = await prepare(ctx, raw);
-    return prepareSavedPrompt(prepared, saved.fields ?? [], request, (reference, name) => upload(ctx, reference, name));
-  }
-  const prepared = await prepare(ctx, await readWorkflow(ctx, request.model));
-  const targets = inputTargets(prepared);
-
-  const prompt = String(request.prompt ?? "").trim();
-  if (prompt && targets.prompt) setInput(prepared.graph, targets.prompt, prompt);
-  if (prompt && !targets.prompt) ctx.log(`工作流 ${request.model} 没有填提示词的位置，这次的提示词没有用上`);
-
-  const key = String(request.extra?.idempotencyKey ?? Date.now()).replace(/[^\w-]/g, "").slice(0, 40);
-  // 局部重绘的蒙版不是普通输入图，工作流要用蒙版时请在 ComfyUI 里自己接。
-  const supplied = { image: (request.images ?? []).filter((item) => item.role !== "mask"), video: request.videos ?? [], audio: request.audios ?? [] };
-  for (const kind of ["image", "video", "audio"]) {
-    const slots = targets.media[kind];
-    if (supplied[kind].length > slots.length) {
-      const limit = slots.length === 0 ? `不接收${KIND_LABEL[kind]}` : `最多接收 ${slots.length} 个${KIND_LABEL[kind]}`;
-      return { status: "failed", message: `这个工作流${limit}，这次给了 ${supplied[kind].length} 个` };
-    }
-    // 给的素材比位置少时，其余位置用工作流里原来选的文件。
-    for (const [index, reference] of supplied[kind].entries()) {
-      const uploaded = await upload(ctx, reference, `${key}-${kind}-${index + 1}`);
-      setInput(prepared.graph, slots[index], slots[index].mode === "url" ? uploaded.url : uploaded.annotated);
-    }
-  }
-
-  applyWorkflowParameters(prepared, request);
-  randomizeSeeds(prepared);
-  const outputs = outputNodeIds(prepared);
-  if (outputs.length === 0) return { status: "failed", message: "这个工作流没有保存图片、视频或音频的节点" };
-  return { graph: prepared.graph, outputs };
+  const preset = presets.workflows.find(({id}) => id === request.model);
+  const saved = preset && ctx.config.workflows?.find(item => item.workflowId === preset.id);
+  if (!saved) throw new Error("请选择已配置的幕匠 MVP 视频工作流");
+  const raw = typeof saved.workflowJson === "string" ? JSON.parse(saved.workflowJson) : saved.workflowJson;
+  const prepared = await prepare(ctx, raw);
+  const ready = await prepareSavedPrompt(prepared, saved.fields ?? [], request, (reference, name) => upload(ctx, reference, name));
+  applyVideoPreset(ready.graph, request, preset);
+  return ready;
 }
 
 /** @type {import("@beeftv/plugin-sdk").ProviderModule["submit"]} */
@@ -294,47 +238,10 @@ export async function query(taskId, _request, ctx) {
   return { taskId, status: "failed", message: "ComfyUI 里找不到这个任务，可能 ComfyUI 重启过。请重新生成" };
 }
 
-async function mapLimit(items, limit, fn) {
-  const results = new Array(items.length);
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, async () => {
-      while (next < items.length) {
-        const index = next++;
-        results[index] = await fn(items[index]);
-      }
-    }),
-  );
-  return results;
-}
-
 /** @type {NonNullable<import("@beeftv/plugin-sdk").ProviderModule["models"]>} */
 export async function models(ctx) {
-  if (ctx.config.workflows?.length) {
-    return ctx.config.workflows.map(({workflowId, title, capability}) => ({
-      id: workflowId, displayName: title || workflowId, capability,
-    }));
-  }
-  objectInfoCache.delete(baseUrl(ctx));
-  let files;
-  try {
-    files = await comfyJSON(ctx, `/userdata?dir=${WORKFLOW_DIR}&recurse=true&split=false`);
-  } catch (error) {
-    if (error.status === 404) files = [];
-    else throw error;
-  }
-  const names = (Array.isArray(files) ? files : []).filter((name) => typeof name === "string" && name.endsWith(".json")).sort();
-  if (names.length === 0) {
-    throw new Error("这台 ComfyUI 里还没有保存的工作流。请在 ComfyUI 里打开工作流并保存，再回来读取模型");
-  }
-  const listed = await mapLimit(names, 8, async (name) => {
-    try {
-      const capability = workflowOutputKind(await readWorkflow(ctx, name));
-      return capability ? { id: name, displayName: name.replace(/(\.app)?\.json$/, ""), capability } : null;
-    } catch (error) {
-      ctx.log(`读取工作流 ${name} 失败：${error.message}`);
-      return null;
-    }
+  return presets.workflows.flatMap(({id}) => {
+    const saved = ctx.config.workflows?.find(item => item.workflowId === id);
+    return saved ? [{id, displayName: saved.title || id, capability: "video"}] : [];
   });
-  return listed.filter(Boolean);
 }

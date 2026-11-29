@@ -1,15 +1,31 @@
 # 幕匠 ComfyUI
 
-在源码工作台启动时，宿主从本目录登记生成接口 `mujiang-comfyui`。渠道默认连接 `http://127.0.0.1:8188`，认证方式为 `none`。能力为 `image`、`video`、`audio`，作用域为 `user.custom-channel`、`canvas`、`creation`、`agent`。
+幕匠 ComfyUI 将三个本地 H3 视频工作流接入 BeefTV。渠道 ID 与 `interfaceType` 均为 `mujiang-comfyui`，默认服务地址为 `http://127.0.0.1:8188`。
 
-## 设置页与模型目录
+## 工作区设置
 
-- 通过既有 `GET /api/workspace/model-config` 读取当前配置及版本，`PUT /api/workspace/model-config` 提交 `{config,expectedRevision}`。更新时保留配置中的其他渠道和属性。
-- 编辑 `config.comfyUI.workflows[]`。每条定义使用原有 `workflowId`、`title`、`capability`、`usageSlot`、`workflowJson` 和 `fields[]`。用途默认项保存在 `config.comfyUI.defaultWorkflows[usageSlot]`。默认项和模型选择都以工作流 ID 标识，工作流改名只改标题。
-- 设置页建立 ID 为 `mujiang-comfyui` 的自定义渠道，`interfaceType` 为 `mujiang-comfyui`，地址采用 `comfyUI.baseUrl`。用正常的渠道模型目录刷新 / 保存流程写入模型和各自的媒体类型。目录返回的原始模型 ID 为 `workflowId`，画布的 `metadata.model` 取 `mujiang-comfyui::<workflowId>`。若使用自定义渠道 ID，迁移时传入相同的 `--channel`。
-- 字段沿用 `nodeId`、`fieldName`、`enabled`、`source`、`fieldValue`、`sourceIndex` 或 `imageOrder`、`required`、`options`、`min/max/step`、`randomEnabled`。提示词、参考素材和标量由执行时从生成请求注入。Director 保留保存的时间轴帧数及二采尺寸。
-- 未配置工作流时，模型目录沿用 ComfyUI 用户目录的已保存 JSON。编辑器格式转换、App Mode、参考素材上传和任务查询复用上游 `bfbd3caf` 的实现。
-- 节点单独设置的值通过 `metadata.providerOptions["mujiang-comfyui"].workflowParameters` 传入，按 `field:<nodeId>:<fieldName>` 和 `random:<nodeId>:<fieldName>` 存储。迁移会一并搬运已有的节点参数。
+用 `GET /api/workspace/model-config` 读取当前配置及版本，向同一路径 PUT `{config,expectedRevision}`。更新时保留其他配置及 `config.comfyUI` 的 `baseUrl`、`enabled`、`workflows`、`defaultWorkflows`。每条工作流使用原有 `workflowId/title/capability/usageSlot/workflowJson/fields`。目录仅列出下表中已配置的 ID，提交使用该 ID 对应的工作区图。目录为空时需先配置工作流。
+
+| 模型 ID（原 workflowId） | 用途 |
+| --- | --- |
+| IV2-图生视频 | video_i2v |
+| T2V-文生视频 | video_t2v |
+| fasth3-omni-r2v-8step | video_r2v |
+
+画布的 `metadata.model` 使用 `mujiang-comfyui::<workflowId>`。用途默认项保存在 `defaultWorkflows[usageSlot]`。映射字段保留 `nodeId`、`fieldName`、`enabled`、`source`、素材顺序和取值限制；节点单独设置的标量和随机开关仍放在 `metadata.providerOptions["mujiang-comfyui"].workflowParameters`。
+
+## 时长、画幅和音轨
+
+`GET /api/plugins/mujiang-comfyui/files/presets.json` 提供 `fps/durations/resolutions/workflows`。每个时长档返回整数 `frames` 和原始 `seconds = frames / 24`，界面显示秒数时保留两位。将选定帧数写入 `metadata.providerOptions["mujiang-comfyui"].frames`，节点 `vquality` 取 `720p` 或 `1080p`，`size` 取 `16:9` 或 `9:16`。
+
+24 fps 的合法帧数从 124 到 362，每档递增 17。旧秒数支持小数，提交时向上归入合法档位，两端取最近的边界。3 秒得到 124 帧（5.17 秒），6 秒得到 158 帧（6.58 秒）。Director 同步运行时间线和当前模式的工作区；遇到多段时请在导演台编辑时长。FastH3 将精确的 `frames/24` 传给 PrimitiveFloat，原算式以秒乘 24 后对齐，整数输出连接到参考视频节点的 length。显式关闭声音时移除 CreateVideo 的 audio 输入。
+
+| 横屏档位 | 目标像素 | Director 一采 | Director 二采 / FastH3 节点推算 |
+| --- | --- | --- | --- |
+| 720p | 1280×720 | 1280×736 | 1312×736 |
+| 1080p | 1920×1080 | 1920×1088 | 1952×1120 |
+
+竖屏交换宽高。提交按目标宽×高除以 1,000,000 写入 megapixels。本机 Director 的 `canvas_from_source_megapixels` 和 ComfyUI 的 `ResolutionSelector.execute` 按 1024² 换算像素面积，并将每条边取整到 32 的倍数。表中最后一列为真实工作流 dry-run 后按节点源码计算的尺寸。
 
 ## 离线迁移演练
 

@@ -8,7 +8,7 @@ import {injectDirector} from "../lib/director.mjs";
 
 const baseUrl = "http://comfy.test";
 const iv2 = {
-  workflowId: "IV2", capability: "video", usageSlot: "video_i2v", fields: [],
+  workflowId: "IV2-图生视频", capability: "video", usageSlot: "video_i2v", fields: [],
   workflowJson: {
     12: {class_type: "MiniMaxH3Director", inputs: {task_type: "i2v", total_frames: 496,
       timeline_data: JSON.stringify({totalFrames: 124, global: {}, segments: [{}]})}},
@@ -38,14 +38,15 @@ test("saved model discovery, multipart upload, submit, queue and output retrieva
       default: throw Error(path);
     }
   });
-  assert.equal((await models(ctx))[0].id, "IV2");
-  const request = {model: "IV2", prompt: "开门", duration: 3, resolution: "720p",
+  assert.equal((await models(ctx))[0].id, iv2.workflowId);
+  const request = {model: iv2.workflowId, prompt: "开门", duration: 3, resolution: "720p",
     images: [{dataUrl:"data:image/png,frame"}]};
   assert.deepEqual(await submit(request, ctx), {status:"pending", taskId:"job"});
   const inputs = submitted.prompt["12"].inputs;
   const timeline = JSON.parse(inputs.timeline_data);
   assert.equal(timeline.totalFrames, 124);
-  assert.equal(inputs.total_frames, 496);
+  assert.equal(inputs.total_frames, 124);
+  assert.deepEqual([timeline.output.width, timeline.output.height], [1280, 736]);
   assert.equal(inputs.global_prompt, "开门");
   assert.equal(timeline.global.genImage.fileName, "beeftv/frame.png");
   assert.deepEqual(timeline.global.genImage, timeline.segments[0].genImage);
