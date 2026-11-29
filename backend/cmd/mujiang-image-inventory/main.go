@@ -23,8 +23,9 @@ import (
 )
 
 type entry struct {
-	ID, Owner, Key, Mime string
-	Size                 int64
+	ID, Owner, Key, Mime, CreatedAt string
+	Size                            int64
+	Width, Height                   int
 }
 
 func openCopy(write bool) (*gorm.DB, error) {
@@ -33,7 +34,7 @@ func openCopy(write bool) (*gorm.DB, error) {
 		return nil, err
 	}
 	if filepath.Base(root) != "backend" || len(os.Args) < 2 ||
-		!regexp.MustCompile(`^migration-rehearsal-[a-zA-Z0-9_-]+$`).MatchString(os.Args[1]) || os.Args[1] == "migration-rehearsal-20261129" {
+		!regexp.MustCompile(`^migration-rehearsal-[a-zA-Z0-9_-]+$`).MatchString(os.Args[1]) {
 		return nil, fmt.Errorf("invalid working copy")
 	}
 	path := filepath.Join(filepath.Dir(root), ".local", os.Args[1], "open_ai_canvas.db")
@@ -93,13 +94,17 @@ func inventory(db *gorm.DB) error {
 		return err
 	}
 	items := []entry{}
-	repo := repository.New(db.Select("id,user_id,object_key,mime_type,size").Session(&gorm.Session{}))
+	repo := repository.New(db.Select("id,user_id,object_key,mime_type,size,width,height,created_at").Session(&gorm.Session{}))
 	for _, id := range ids {
 		r, err := repo.ResourceForUser(id.UserID, id.ID)
 		if err != nil {
 			return err
 		}
-		items = append(items, entry{r.ID, r.UserID, r.ObjectKey, r.MimeType, r.Size})
+		e := entry{ID: r.ID, Owner: r.UserID, Key: r.ObjectKey, Mime: r.MimeType, Size: r.Size, Width: r.Width, Height: r.Height}
+		if !r.CreatedAt.IsZero() {
+			e.CreatedAt = r.CreatedAt.UTC().Format("2006-01-02T15:04:05.000000000Z")
+		}
+		items = append(items, e)
 	}
 	return json.NewEncoder(os.Stdout).Encode(items)
 }

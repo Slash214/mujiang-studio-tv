@@ -95,3 +95,37 @@ func TestRegistrationRollbackPreservesObjectAndExistingRow(t *testing.T) {
 		t.Fatalf("original object changed: %v", err)
 	}
 }
+
+func TestDatedCopyUsesSameDirectoryGuard(t *testing.T) {
+	root := t.TempDir()
+	name := "migration-rehearsal-20261129"
+	work := filepath.Join(root, "backend")
+	dir := filepath.Join(root, ".local", name)
+	for _, path := range []string{work, dir} {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "open_ai_canvas.db"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(work)
+	old := os.Args
+	t.Cleanup(func() { os.Args = old })
+	os.Args = []string{"inventory", name}
+	for _, write := range []bool{false, true} {
+		db, err := openCopy(write)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.Close()
+	}
+	os.Args[1] = "../" + name
+	if _, err := openCopy(true); err == nil {
+		t.Fatal("traversal accepted")
+	}
+}

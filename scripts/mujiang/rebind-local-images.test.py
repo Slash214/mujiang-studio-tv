@@ -59,7 +59,8 @@ class SafetyTest(unittest.TestCase):
         rebind.Image.new("RGB", (2, 2)).save(path)
         size = path.stat().st_size
         key = path.relative_to(base).as_posix()
-        records = {key: [dict(ID="first", Owner="u", Size=size, Mime="image/png")]}
+        records = {key: [dict(ID="first", Owner="u", Size=size, Mime="image/png", Width=0, Height=0,
+                              CreatedAt="2026-11-29T01:00:00.000000000Z")]}
         metadata = dict(storageKey="image:u:local", content="blob:http://localhost/" + "a" * 36,
                         bytes=size, mimeType="image/png", naturalWidth=2, naturalHeight=2)
         doc = {"nodes": [{"type": "image", "id": "n", "metadata": metadata}]}
@@ -70,7 +71,7 @@ class SafetyTest(unittest.TestCase):
                 CREATE TABLE assets(id,user_id,primary_version_id);
                 CREATE TABLE asset_versions(id,asset_id);
                 CREATE TABLE asset_representations(asset_version_id,resource_id);
-                CREATE TABLE resources(id,user_id,status,kind,object_key);
+                CREATE TABLE resources(id,user_id,status,kind,object_key,size,provider);
             """)
             db.execute("INSERT INTO canvas_projects VALUES ('c','u',?)", (json.dumps(doc),))
             self.assertEqual(rebind.plan(db)[1]["nodes"][0]["evidence"], "unique-size+image-header+owned-ready-record")
@@ -81,11 +82,39 @@ class SafetyTest(unittest.TestCase):
             db.execute("UPDATE canvas_projects SET payload_json=?", (json.dumps(doc),))
             copy = folder / "two.png"
             copy.write_bytes(path.read_bytes())
-            records[copy.relative_to(base).as_posix()] = [dict(records[key][0], ID="second")]
+            key2 = copy.relative_to(base).as_posix()
+            records[key2] = [dict(records[key][0], ID="second", CreatedAt="2026-11-28T01:00:00.000000000Z")]
+            db.executemany("INSERT INTO resources VALUES (?,'u','ready','image',?,?,'local')",
+                           [("first", key, size), ("second", key2, size)])
             item = rebind.plan(db)[1]["nodes"][0]
-            self.assertEqual((item["outcome"], item["distinctCandidateHashes"], item["readyRecords"]),
-                             ("ambiguous", 1, 2))
+            self.assertEqual((item["outcome"], item["resource"], item["equivalentReadyRecords"]), ("matched", "second", 2))
+            records[key2][0]["CreatedAt"] = records[key][0]["CreatedAt"]
+            self.assertEqual(rebind.plan(db)[1]["nodes"][0]["resource"], "first")
+            db.execute("INSERT INTO resources VALUES ('blocked','foreign','failed','image',?,?,'local')", (key2, size))
+            self.assertEqual(rebind.plan(db)[1]["counts"]["ambiguous"], 1)
+            db.execute("DELETE FROM resources WHERE id='blocked'")
+            records[key2][0]["Width"] = 3
+            self.assertEqual(rebind.plan(db)[1]["counts"]["ambiguous"], 1)
+            records[key2][0]["Width"] = 2
+            # A TIFF fixture with fixed-length uncompressed pixels gives equal
+            # byte counts and dimensions but different image contents.
+            rebind.Image.new("RGB", (2, 2), "red").save(path, format="TIFF")
+            rebind.Image.new("RGB", (2, 2), "blue").save(copy, format="TIFF")
+            with patch.object(rebind, "history_hashes", return_value={rebind.inspect_image(path)[0]}):
+                metadata.update(bytes=path.stat().st_size, mimeType="image/tiff")
+                db.execute("UPDATE canvas_projects SET payload_json=?", (json.dumps(doc),))
+                db.execute("UPDATE resources SET size=?", (metadata["bytes"],))
+                for record in (records[key][0], records[key2][0]):
+                    record.update(Size=metadata["bytes"], Mime="image/tiff")
+                self.assertEqual(rebind.plan(db)[1]["nodes"][0]["distinctCandidateHashes"], 2)
+            rebind.Image.new("RGB", (2, 2)).save(path)
+            metadata.update(bytes=size, mimeType="image/png")
+            db.execute("UPDATE canvas_projects SET payload_json=?", (json.dumps(doc),))
+            db.execute("UPDATE resources SET size=?", (size,))
             copy.unlink()
+            item = rebind.plan(db)[1]["nodes"][0]
+            self.assertEqual(item["outcome"], "ambiguous")
+            db.execute("DELETE FROM resources")
             records.clear()
             records[key] = []
             self.assertEqual(rebind.plan(db)[1]["counts"]["ambiguous"], 1)
@@ -163,7 +192,7 @@ class SafetyTest(unittest.TestCase):
                 CREATE TABLE assets(id,user_id,primary_version_id);
                 CREATE TABLE asset_versions(id,asset_id);
                 CREATE TABLE asset_representations(asset_version_id,resource_id);
-                CREATE TABLE resources(id,user_id,status,kind,object_key,playback_object_key);
+                CREATE TABLE resources(id,user_id,status,kind,object_key,playback_object_key,size,provider);
             """)
             metadata = dict(storageKey="image:u:local", content="blob:http://localhost/" + "a"*36,
                             bytes=len(raw), mimeType="image/png", naturalWidth=4, naturalHeight=5)

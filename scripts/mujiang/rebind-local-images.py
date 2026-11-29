@@ -17,6 +17,7 @@ import re
 import sqlite3
 import stat
 import subprocess
+import tempfile
 import uuid
 
 from PIL import Image
@@ -131,6 +132,24 @@ def external_source(entry, input_dir, size, shape, hashes):
     return path, digest
 
 
+def equivalent_resource(candidates, candidate_ids, expected_shape, source):
+    hashes = {digest for digest, _, _, _ in candidates}
+    if len(hashes) != 1 or (source and source != hashes):
+        return None
+    rows = []
+    for _, shape, matches, _ in candidates:
+        if shape != expected_shape or not matches:
+            return None
+        for r in matches:
+            if (not r.get("CreatedAt") or r["Width"] not in (0, shape[1])
+                    or r["Height"] not in (0, shape[2])):
+                return None
+            rows.append(r)
+    if len(rows) < 2 or {r["ID"] for r in rows} != candidate_ids:
+        return None
+    return min(rows, key=lambda r: (r["CreatedAt"], r["ID"]))
+
+
 def plan(db, input_dir=None, mapping=None, imports=None):
     base = ROOT / "resources"
     files = defaultdict(list)
@@ -186,7 +205,7 @@ def plan(db, input_dir=None, mapping=None, imports=None):
                 report.append(dict(item, outcome="ambiguous", reason=reason))
                 continue
             source.add(digest)
-            item["historySource"] = hashlib.sha256(os.fsencode(external)).hexdigest()
+            item["historySource"] = hashlib.sha256(os.fsencode(external.relative_to(input_dir))).hexdigest()
             item.update(sourceSHA256=digest, evidence="comfy-history-first-frame")
             item["frameField"] = entry.get("frameField", "LoadImage")
         candidates = []
@@ -199,7 +218,18 @@ def plan(db, input_dir=None, mapping=None, imports=None):
             disk_keys.add(obj)
             rows = [r for r in records[obj] if r["Owner"] == owner and r["Size"] == size and r["Mime"] == shape[0]]
             candidates.append((digest, shape, rows, obj))
-        if not candidates and not by_size[owner, size] and external is None:
+        # Include occupied keys and unavailable rows before choosing among ready rows.
+        candidate_ids = {r[0] for r in db.execute("""
+            SELECT id FROM resources WHERE (user_id=? AND size=? AND provider='local' AND kind='image')
+            OR object_key IN (SELECT value FROM json_each(?))""", (owner, size, json.dumps(sorted(disk_keys))))}
+        duplicate = len(candidates) > 1 or len(candidate_ids) > 1
+        chosen = equivalent_resource(candidates, candidate_ids, (mime, width, height), source) if duplicate else None
+        if duplicate and chosen is None:
+            outcome = "ambiguous"
+            item.update(reason="non-equivalent-or-incomplete-candidates", files=len(candidates),
+                        distinctCandidateHashes=len({c[0] for c in candidates}), candidateRecords=len(candidate_ids),
+                        readyRecords=sum(len(c[2]) for c in candidates))
+        elif not candidates and not by_size[owner, size] and external is None:
             outcome = "missing"
         else:
             viable = [(digest, r["ID"]) for digest, shape, rows, _ in candidates
@@ -208,9 +238,10 @@ def plan(db, input_dir=None, mapping=None, imports=None):
             independent = len(source) == 1
             orphan = None
             copied = False
-            if external and len(viable) > 1:
-                item["equivalentReadyRecords"] = len(viable)
-                item["reason"] = "non-unique-ready-resource"
+            if chosen is not None:
+                viable = [(candidates[0][0], chosen["ID"])]
+                item.update(equivalentReadyRecords=len(candidate_ids), selectionRule="created_at ASC, id ASC",
+                            selectedCreatedAt=chosen["CreatedAt"])
             if external and not viable and not any(c[0] in source for c in candidates) and by_size[owner, size] <= disk_keys:
                 digest = next(iter(source))
                 extensions = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
@@ -231,11 +262,12 @@ def plan(db, input_dir=None, mapping=None, imports=None):
                             orphan["Copy"] = True
                             imports[rid] = external
                         viable.append((digest, rid))
-            if len(viable) == 1 and (independent or unique_bytes) and by_size[owner, size] <= disk_keys:
+            if len(viable) == 1 and (chosen is not None or independent or unique_bytes) and by_size[owner, size] <= disk_keys:
                 digest, rid = viable[0]
                 outcome = "matched"
                 item.update(resource=rid, candidateSHA256=digest,
-                            evidence="comfy-history-first-frame" if external else "source-sha256" if independent else "unique-size+image-header+owned-ready-record")
+                            evidence="comfy-history-first-frame" if external else "source-sha256" if independent
+                            else "same-content-ready-records" if chosen else "unique-size+image-header+owned-ready-record")
                 changes[cid].append(dict(index=idx, resource=rid, key=key, content=content))
                 if orphan:
                     item["registration"] = orphan
@@ -281,8 +313,11 @@ def operation_lock():
         yield
 
 
-def main(mode, plan_id=None, input_dir=None):
+def main(mode, plan_id=None, input_dir=None, use_view=False):
     with operation_lock():
+        if use_view and mode != "rollback":
+            with tempfile.TemporaryDirectory(prefix="mujiang-first-frames-") as folder:
+                return run(mode, plan_id, Path(folder), use_view=True)
         return run(mode, plan_id, input_dir)
 
 
@@ -404,7 +439,7 @@ def stamp(db, changes, result):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def run(mode, plan_id, input_dir):
+def run(mode, plan_id, input_dir, use_view=False):
     guarded(DB)
     for suffix in ("-wal", "-shm", "-journal"):
         guarded(Path(str(DB) + suffix), optional=True)
@@ -440,7 +475,7 @@ def run(mode, plan_id, input_dir):
             if input_dir.is_relative_to(ROOT) or ROOT.is_relative_to(input_dir) or not stat.S_ISDIR(guarded(input_dir, base=input_dir).st_mode):
                 raise ValueError("select an external input directory")
             from comfy_history_source import load_sources
-            mapping, stats = load_sources(db, input_dir)
+            mapping, stats = load_sources(db, input_dir, use_view=True) if use_view else load_sources(db, input_dir)
             changes, result = plan(db, input_dir, mapping, imports)
             result["historyCounts"] = stats
             result["copiedFiles"] = len(imports)
@@ -485,10 +520,12 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=("dry-run", "apply", "rollback"))
     parser.add_argument("--workspace", type=Path, default=ROOT)
     parser.add_argument("--plan-id")
-    parser.add_argument("--comfy-input", type=Path, help="read-only ComfyUI input directory for task history matching")
+    upstream = parser.add_mutually_exclusive_group()
+    upstream.add_argument("--comfy-input", type=Path, help="read-only ComfyUI input directory for task history matching")
+    upstream.add_argument("--comfy-view", action="store_true", help="use the local ComfyUI GET /view input endpoint")
     args = parser.parse_args()
     ROOT = args.workspace.absolute()
-    if ROOT.parent != REPO / ".local" or not re.fullmatch(r"migration-rehearsal-[a-zA-Z0-9_-]+", ROOT.name) or ROOT.name.lower() == "migration-rehearsal-20261129":
+    if ROOT.parent != REPO / ".local" or not re.fullmatch(r"migration-rehearsal-[a-zA-Z0-9_-]+", ROOT.name):
         parser.error("choose a working copy directly under .local/migration-rehearsal-*")
     DB, JOURNAL = ROOT / "open_ai_canvas.db", ROOT / "image-binding-rollback.json"
-    print(json.dumps(main(args.mode, args.plan_id, args.comfy_input), indent=2))
+    print(json.dumps(main(args.mode, args.plan_id, args.comfy_input, args.comfy_view), indent=2))
