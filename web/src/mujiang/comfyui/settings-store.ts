@@ -21,7 +21,7 @@ type ComfyUISettingsState = {
     saving: boolean;
     error: string;
     hydrate: () => void;
-    save: (next: ComfyUISettings) => Promise<void>;
+    save: (next: ComfyUISettings, defaultVideoWorkflowId?: string) => Promise<void>;
 };
 
 function normalizeWorkflow(workflow: ComfyWorkflow): ComfyWorkflow | undefined {
@@ -83,12 +83,12 @@ export const useComfyUISettingsStore = create<ComfyUISettingsState>((set, get) =
         if (canonical === null && parsed.workflows.length === 0 && rawComfyUIAbsent(source)) return;
         set({ settings: parsed, ready: true, error: "" });
     },
-    save: async (next) => {
+    save: async (next, defaultVideoWorkflowId) => {
         const normalized = normalizeComfyUISettings(next);
         set({ saving: true, error: "" });
         try {
             const saved = await mutateModelConfig((base) => ({
-                config: applyComfyChannel(base, normalized),
+                config: applyComfyChannel(base, normalized, defaultVideoWorkflowId),
                 result: undefined,
             }));
             withoutModelConfigAutosave(() => {

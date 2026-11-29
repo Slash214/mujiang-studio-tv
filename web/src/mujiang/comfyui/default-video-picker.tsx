@@ -4,9 +4,7 @@ import { Select } from "antd";
 import { useConfigStore } from "@/stores/use-config-store";
 
 import {
-    defaultWorkflowIdForSlot,
     isMvpVideoUsageSlot,
-    pluginModelId,
     pluginModelLabel,
     usageSlotLabel,
     workflowIdFromPluginModel,
@@ -39,12 +37,7 @@ export function ComfyUIVideoDefaults(props: {
     const config = useConfigStore((state) => state.config);
     const workflows = settings.workflows.filter(isVideoWorkflow);
     const fromVideoModel = workflowIdFromPluginModel(config.videoModel);
-    const preferred = defaultWorkflowIdForSlot(settings, "video_i2v");
-    const selectedWorkflowId = workflows.some((workflow) => workflow.workflowId === fromVideoModel)
-        ? fromVideoModel
-        : workflows.some((workflow) => workflow.workflowId === preferred)
-            ? preferred
-            : workflows[0]?.workflowId;
+    const selectedWorkflowId = workflows.find((workflow) => workflow.workflowId === fromVideoModel)?.workflowId;
     const durationValue = H3_DURATION_SECONDS.includes(config.videoSeconds) ? config.videoSeconds : ceilH3Duration(Number(config.videoSeconds) || 6);
     const resolutionValue = /1080/i.test(config.vquality || "") ? "1080p" : "720p";
 
@@ -69,10 +62,7 @@ export function ComfyUIVideoDefaults(props: {
                             {option.data.slot ? <span className="shrink-0 text-xs text-foreground/55">{option.data.slot}</span> : null}
                         </span>
                     )}
-                    onChange={(workflowId) => {
-                        onSelectWorkflow(workflowId);
-                        useConfigStore.getState().updateConfig("videoModel", pluginModelId(workflowId));
-                    }}
+                    onChange={onSelectWorkflow}
                 />
             </label>
             <label className="block space-y-1">

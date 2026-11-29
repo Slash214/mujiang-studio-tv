@@ -7,6 +7,7 @@ import {
     COMFYUI_DEFAULT_BASE_URL,
     COMFYUI_PLUGIN_CHANNEL_ID,
     COMFYUI_PLUGIN_INTERFACE,
+    pluginModelId,
     type ComfyCapability,
     type ComfyUISettings,
     type ComfyWorkflow,
@@ -68,8 +69,9 @@ function buildChannel(settings: ComfyUISettings, existing: ModelChannel | undefi
     });
 }
 
-export function applyComfyChannel(config: AiConfig, settings: ComfyUISettings): AiConfig {
+export function applyComfyChannel(config: AiConfig, settings: ComfyUISettings, defaultVideoWorkflowId?: string): AiConfig {
     const next = { ...config, comfyUI: settings } as AiConfig & { comfyUI: ComfyUISettings };
+    if (defaultVideoWorkflowId) next.videoModel = pluginModelId(defaultVideoWorkflowId);
     const channels = config.channels ?? [];
     if (!(settings.enabled && settings.workflows.length > 0)) {
         next.channels = channels.filter((item) => item.id !== COMFYUI_PLUGIN_CHANNEL_ID);

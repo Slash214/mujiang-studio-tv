@@ -50,13 +50,13 @@ export function ComfyUISettingsPane() {
         setBaseUrl(settings.baseUrl);
     }, [settings.baseUrl]);
 
-    const persist = (recipe: (current: ComfyUISettings) => ComfyUISettings, success: string) => {
+    const persist = (recipe: (current: ComfyUISettings) => ComfyUISettings, success: string, defaultVideoWorkflowId?: string) => {
         const run = chainRef.current.catch(() => undefined).then(async () => {
             const current = useComfyUISettingsStore.getState().settings;
             const next = recipe(current);
             if (next === current) return;
             try {
-                await useComfyUISettingsStore.getState().save(next);
+                await useComfyUISettingsStore.getState().save(next, defaultVideoWorkflowId);
                 message.success({ content: success, key: "comfyui-settings" });
             } catch (err) {
                 message.error(err instanceof Error && err.message ? err.message : "保存失败");
@@ -92,7 +92,7 @@ export function ComfyUISettingsPane() {
             const defaultWorkflows = { ...current.defaultWorkflows };
             if (workflow.usageSlot) defaultWorkflows[workflow.usageSlot] = workflowId;
             return { ...current, defaultWorkflows, workflowId, capability: workflow.capability || capabilityFromUsageSlot(workflow.usageSlot) };
-        }, "已更新默认工作流");
+        }, "已更新默认工作流", workflowId);
     };
 
     if (!ready) {

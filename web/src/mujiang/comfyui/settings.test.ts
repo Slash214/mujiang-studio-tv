@@ -124,6 +124,14 @@ describe("ComfyUI 渠道", () => {
         defaultWorkflows: { video_i2v: "vid1", video_t2v: "missing" },
     };
 
+    test("显式选择将默认视频模型与工作流写入同一配置，其他编辑保留原模型", () => {
+        const selected = applyComfyChannel(defaultConfig, settings, "vid1");
+        assert.equal(selected.videoModel, "mujiang-comfyui::vid1");
+        assert.equal(readComfyUISettings(selected).defaultWorkflows.video_i2v, "vid1");
+        const other = { ...defaultConfig, videoModel: "other::video" };
+        assert.equal(applyComfyChannel(other, settings).videoModel, other.videoModel);
+    });
+
     test("启用的视频工作流写入 mujiang-comfyui，模型 ID 就是工作流 ID", () => {
         const other = createModelChannel({ id: "other", name: "其他", baseUrl: "https://example.com", apiKey: "k" });
         const existing = createModelChannel({
