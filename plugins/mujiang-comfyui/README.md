@@ -55,4 +55,6 @@ python scripts/mujiang/rebind-local-images.py rollback --workspace .local/migrat
 
 报告逐个列出已匹配、候选不唯一和找不到文件的图片节点。缺少浏览器原图的 SHA-256 时，查看每项的 `evidence` 了解匹配依据。回滚按变更的相反顺序执行。例如，先迁移渠道再修图时，先回滚图片绑定，再回滚渠道和节点。
 
-给 dry-run 和 apply 都传入 `--comfy-input <ComfyUI-input目录>`，可追溯曾用于视频任务的首帧。脚本只读本机 8188 的 `GET /history/<prompt_id>` 和指定输入目录，按工作区、任务、视频节点、首帧连线和引用键确认关联。它沿已保存视频的执行图定位首帧用途的 `LoadImage` 或 H3 Director 单段时间线的 `genImage/startImage`。无明确关联、文件已变化或资源记录不唯一时，报告会列出对应节点。回滚只操作演练副本。
+给 dry-run 和 apply 都传入 `--comfy-view`，可追溯已生成视频的首帧。脚本只读本机 8188 的 `GET /history/<prompt_id>`，沿保存视频的执行图定位首帧用途的 `LoadImage` 或 H3 Director 单段时间线中的 `genImage/startImage`，再通过 `GET /view?type=input&filename=…` 取回原图、核对 SHA-256。可访问 ComfyUI 文件系统时，也支持 `--comfy-input <input目录>`。
+
+关联依据为同一工作区和画布的成功视频任务、视频节点的首帧连线与引用键，或历史首帧文件名中完整匹配的图片节点 ID。多个候选均属于同一所有者、处于就绪状态且实际文件内容完全相同时，选最早创建的资源，时间相同按资源 ID 排序，并在报告中标记同内容重复记录。其余歧义保留原绑定。回滚只操作演练副本。

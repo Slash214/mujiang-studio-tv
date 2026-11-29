@@ -1,11 +1,12 @@
 import json
+import io
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from comfy_history_source import first_frame, input_file, load_sources
+from comfy_history_source import first_frame, input_file, load_sources, view_input
 
 
 def history(graph):
@@ -14,6 +15,17 @@ def history(graph):
 
 
 class HistorySourceTests(unittest.TestCase):
+    def test_view_requests_only_named_input_and_reuses_it(self):
+        with tempfile.TemporaryDirectory() as folder, patch("comfy_history_source.build_opener") as build:
+            root = Path(folder)
+            build.return_value.open.return_value = io.BytesIO(b"fixture")
+            entry = view_input(root, "sub/a b.png")
+            self.assertEqual(Path(entry["path"]).read_bytes(), b"fixture")
+            self.assertEqual(view_input(root, "sub/a b.png"), entry)
+            self.assertIsNone(view_input(root, "../other.png"))
+            build.return_value.open.assert_called_once_with(
+                "http://127.0.0.1:8188/view?type=input&filename=a+b.png&subfolder=sub", timeout=20)
+
     def test_loadimage_used_as_start_frame(self):
         graph = {"img": {"class_type": "LoadImage", "inputs": {"image": "frame.png"}},
                  "end": {"class_type": "LoadImage", "inputs": {"image": "last.png"}},
@@ -62,6 +74,24 @@ class HistorySourceTests(unittest.TestCase):
             self.assertEqual(sources["c", "img"]["reason"], "no-bound-video-task")
             self.assertEqual(stats["unlinkedTasks"], 1)
             read.assert_not_called()
+
+            # A previous take may have no remaining video-node snapshot. Its
+            # first-frame filename can still identify a current image in this canvas.
+            pid = "b738da35-6481-48ff-808f-9edb661d4877"
+            document["nodes"][0]["id"] = "image-123"
+            db.execute("UPDATE canvas_projects SET payload_json=?", (json.dumps(document),))
+            db.execute("UPDATE tasks SET provider_request_id=?,input_json=?", (pid, json.dumps(
+                {"metadata": {"nodeId": "previous-video", "workflowProvider": "comfyui"}})))
+            name = "reference-image-123.png"
+            (root / name).write_bytes(b"first frame fixture")
+            record = history({"src": {"class_type": "LoadImage", "inputs": {"image": name}},
+                              "cond": {"class_type": "WanImageToVideo", "inputs": {"start_image": ["src", 0]}},
+                              "out": {"class_type": "SaveVideo", "inputs": {"video": ["cond", 0]}}})
+            record["prompt"][1] = pid
+            read.return_value = record
+            self.assertEqual(load_sources(db, root)[0]["c", "image-123"]["status"], "matched")
+            db.execute("UPDATE tasks SET user_id='other-owner'")
+            self.assertEqual(load_sources(db, root)[0]["c", "image-123"]["status"], "unresolved")
 
 
 if __name__ == "__main__":

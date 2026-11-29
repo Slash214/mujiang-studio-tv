@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 from uuid import UUID
 
@@ -112,6 +113,36 @@ def input_file(root, name):
     return {"status": "matched", "path": str(path), "sha256": digest, "evidence": "comfy-history-first-frame"}
 
 
+def view_input(root, name):
+    """Download just the named input into the caller's private temporary directory."""
+    rel = PurePosixPath(name)
+    if (not name or "\\" in name or ":" in name or rel.is_absolute()
+            or any(p in ("", ".", "..") or p.rstrip(" .") != p for p in name.split("/"))
+            or rel.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp")):
+        return None
+    query = urlencode({"type": "input", "filename": rel.name, "subfolder": "/".join(rel.parts[:-1])})
+    cached = hashlib.sha256(name.encode()).hexdigest() + rel.suffix.lower()
+    path = root / cached
+    if not path.exists():
+        try:
+            response = build_opener(ProxyHandler({}), NoRedirect()).open("http://127.0.0.1:8188/view?" + query, timeout=20)
+        except HTTPError as exc:
+            if exc.code == 404:
+                return None
+            raise
+        pending = path.with_suffix(".part")
+        try:
+            with response, pending.open("xb") as out:
+                while chunk := response.read(1 << 20):
+                    if out.tell() + len(chunk) > 128 << 20:
+                        raise ValueError("input exceeds size limit")
+                    out.write(chunk)
+            pending.rename(path)
+        finally:
+            pending.unlink(missing_ok=True)
+    return input_file(root, cached)
+
+
 def bindings(db, canvas, owner, node_id, task_id, operation):
     # Inspect only the video binding, single reference and same-document edges.
     # A snapshot from another run of the same node cannot authorize a binding.
@@ -135,15 +166,19 @@ def bindings(db, canvas, owner, node_id, task_id, operation):
               operation, operation, node_id)).fetchall()
 
 
-def load_sources(db, input_dir):
+def load_sources(db, input_dir, *, use_view=False):
     root = Path(input_dir).absolute()
     if not root.is_dir():
         raise ValueError("ComfyUI input directory not found")
-    current = {(c, n): k for c, n, k in db.execute("""
-        SELECT c.id,json_extract(n.value,'$.id'),json_extract(n.value,'$.metadata.storageKey')
+    current = {}
+    owned = {}
+    for c, owner, n, k in db.execute("""
+        SELECT c.id,c.user_id,json_extract(n.value,'$.id'),json_extract(n.value,'$.metadata.storageKey')
         FROM canvas_projects c,json_each(c.payload_json,'$.nodes') n
         WHERE json_extract(n.value,'$.type')='image' AND json_extract(n.value,'$.metadata.storageKey') LIKE 'image:%'
-        """)}
+        """):
+        current[c, n] = k
+        owned[c, n] = owner
     candidates = defaultdict(list)
     stats = Counter()
     tasks = db.execute("""
@@ -156,23 +191,37 @@ def load_sources(db, input_dir):
         stats["videoTasks"] += 1
         rows = bindings(db, canvas, owner, video, task, operation)
         keys = {(canvas, node) for node, key, _ in rows if current.get((canvas, node)) == key}
-        if not rows or len({(n, k) for n, k, _ in rows}) != 1 or len(keys) != 1:
+        if rows and (len({(n, k) for n, k, _ in rows}) != 1 or len(keys) != 1):
             stats["unlinkedTasks"] += 1
             continue
         frame = None
         reason = "history-frame-unresolved"
         if prompt_id and all(not saved or saved == prompt_id for _, _, saved in rows):
             try:
+                if str(UUID(prompt_id)) != prompt_id:
+                    raise ValueError("invalid provider request ID")
                 record = read_history(prompt_id)
                 ref = first_frame(record, prompt_id)
                 if ref:
-                    frame = input_file(root, ref[0])
+                    match = re.fullmatch(r"reference-(image-[\w-]+)\.(?:png|jpe?g|webp)", PurePosixPath(ref[0]).name, re.ASCII)
+                    named = (canvas, match[1]) if match else None
+                    if named and keys and named not in keys:
+                        raise ValueError("filename contradicts canvas binding")
+                    if not keys and named and owned.get(named) == owner:
+                        keys = {named}
+                    if not keys:
+                        stats["unlinkedTasks"] += 1
+                        continue
+                    frame = view_input(root, ref[0]) if use_view else input_file(root, ref[0])
                     if frame:
                         frame["frameField"] = ref[1]
                     reason = "history-input-file-unavailable"
             except (ValueError, KeyError, IndexError, TypeError):
                 reason = "invalid-history-frame"
-        candidates[next(iter(keys))].append(frame or {"status": "unresolved", "reason": reason})
+        if keys:
+            candidates[next(iter(keys))].append(frame or {"status": "unresolved", "reason": reason})
+        else:
+            stats["unlinkedTasks"] += 1
     result = {}
     for key in current:
         evidence = candidates.get(key, [])
