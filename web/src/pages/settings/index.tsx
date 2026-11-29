@@ -11,11 +11,12 @@ import DiagnosticsPanel from "./diagnostics-panel";
 import { PromptPreferencesPane } from "./prompt-preferences-pane";
 import { StorageSettingsPane } from "./storage-settings-pane";
 import { PageHeader } from "@/components/layout/workspace-page";
+import { ComfyUISettingsPane } from "@/mujiang/comfyui/settings-pane";
 
-type ConfigSectionKey = "channels" | "models" | "prompts" | "storage" | "diagnostics";
+type ConfigSectionKey = "channels" | "models" | "prompts" | "storage" | "diagnostics" | "local-gen";
 
 export function isConfigSection(value: string | null): value is ConfigSectionKey {
-    return value === "channels" || value === "prompts" || value === "storage" || value === "diagnostics";
+    return value === "channels" || value === "prompts" || value === "storage" || value === "diagnostics" || value === "local-gen";
 }
 
 export default function SettingsPage() {
@@ -73,6 +74,8 @@ export default function SettingsPage() {
                         <div className="min-w-0">
                             <h2>默认模型</h2>
                         </div>
+                        {/* MUJIANG: 本机生成分区接回 ComfyUI 插件设置（路线 B） */}
+                        <Button onClick={() => selectSection("local-gen")}>本机生成</Button>
                     </div>
                     <ModelDefaultGrid config={effectiveConfig} onChange={(key, model) => updateConfig(key, model)} />
                 </div>
@@ -88,6 +91,15 @@ export default function SettingsPage() {
             <SettingsPane>
                 <PageHeader title="存储设置" />
                 <StorageSettingsPane />
+            </SettingsPane>
+        ),
+        "local-gen": (
+            <SettingsPane>
+                {/* MUJIANG: 从渠道页进入本机生成后能回到渠道 */}
+                <div className="settings-pane-header">
+                    <Button onClick={() => selectSection("channels")}>返回渠道</Button>
+                </div>
+                <ComfyUISettingsPane />
             </SettingsPane>
         ),
         models: (
