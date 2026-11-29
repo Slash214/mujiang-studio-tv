@@ -1,4 +1,4 @@
-import { defaultWorkflowIdForSlot, pluginModelId, readComfyUISettings, resolveVideoUsageSlot } from "@/mujiang/comfyui/contract";
+import { defaultWorkflowIdForSlot, pluginModelId, readComfyUISettings, resolveVideoUsageSlot, workflowIdFromPluginModel, isPluginModelId, type VideoSlotSignals } from "@/mujiang/comfyui/contract";
 import { syncBoundStoryboardTargetsForRows } from "@/lib/canvas/canvas-storyboard-materializer";
 import type { AiConfig } from "@/stores/use-config-store";
 import type { CanvasNodeData, CanvasNodeMetadata, StoryboardRow } from "@/types/canvas";
@@ -17,27 +17,38 @@ function usableVideoModel(config: AiConfig, value: unknown): string {
 
 /** 保留节点模型。未选择时，首帧优先匹配图生视频槽，普通镜头使用工作区视频默认值。 */
 export function resolveStoryboardVideoModel(config: AiConfig, node: CanvasNodeData | undefined, startFrame = node?.metadata?.videoStartFrameNodeId): string {
-    return usableVideoModel(config, node?.metadata?.model)
-        || (startFrame ? defaultComfyUIVideoOption(config, { referenceImageCount: 1 }) : "")
-        || usableVideoModel(config, config.videoModel)
-        || usableVideoModel(config, defaultComfyUIVideoOption(config, {}));
+    const explicit = usableVideoModel(config, node?.metadata?.model);
+    const candidate = explicit || usableVideoModel(config, config.videoModel);
+    const settings = readComfyUISettings(config);
+    const slot = settings.workflows.find((item) => item.workflowId === workflowIdFromPluginModel(candidate))?.usageSlot;
+    if (startFrame && (!explicit || slot === "video_t2v")) {
+        return defaultComfyUIVideoOption(config, { referenceImageCount: 1 }) || candidate;
+    }
+    if (!startFrame && !explicit && slot === "video_i2v") return defaultComfyUIVideoOption(config, {});
+    return candidate || defaultComfyUIVideoOption(config, {});
 }
 
-export type ComfyUIVideoSignals = {
-    referenceImageCount?: number;
-    referenceVideoCount?: number;
-    videoEditOperation?: string;
-};
+export function storyboardGenerationModel(config: AiConfig, node: CanvasNodeData | undefined, mode: string) {
+    if (mode !== "video" || node?.metadata?.workflowKind !== "shot") return node?.metadata?.model;
+    const explicit = node.metadata.model;
+    if (explicit && !isPluginModelId(explicit)) return explicit;
+    return resolveStoryboardVideoModel(config, node) || explicit;
+}
 
 /**
  * 视频节点没选工作流时，下拉框默认显示的本机 ComfyUI 视频工作流。
  * 按上游连线推断用途槽位（连了首帧 → 图生视频），再取该槽位的默认工作流，编码成 mujiang-comfyui::<workflowId>。
  * ComfyUI 未启用、没有地址、或该槽没有工作流时返回空串。
  */
-export function defaultComfyUIVideoOption(config: AiConfig, signals: ComfyUIVideoSignals): string {
+export function defaultComfyUIVideoOption(config: AiConfig, signals: VideoSlotSignals): string {
     const settings = readComfyUISettings(config);
     if (!settings.enabled || !settings.baseUrl.trim()) return "";
-    const slot = resolveVideoUsageSlot(signals);
+    const referenceId = defaultWorkflowIdForSlot(settings, "video_r2v");
+    const fields = settings.workflows.find((item) => item.workflowId === referenceId)?.fields;
+    const supports = (source: string) => fields?.some((field) => field.source === source && field.enabled !== false);
+    const slot = resolveVideoUsageSlot({ ...signals, r2vSupports: signals.r2vSupports ?? {
+        video: supports("referenceVideo"), audio: supports("referenceAudio"),
+    } });
     const workflowId = defaultWorkflowIdForSlot(settings, slot);
     return pluginModelId(workflowId);
 }
@@ -53,9 +64,13 @@ export function storyboardVideoSecondsPatch(previousRow: StoryboardRow | undefin
 }
 
 export function storyboardVideoSettings(config: AiConfig, node: CanvasNodeData | undefined, row: StoryboardRow) {
+    const patch = storyboardVideoNodePatch(node, row);
+    return { ...patch, model: resolveStoryboardVideoModel(config, node, patch.videoStartFrameNodeId) };
+}
+
+export function storyboardVideoNodePatch(node: CanvasNodeData | undefined, row: StoryboardRow) {
     const frame = node?.metadata?.videoStartFrameNodeId || row.imageNodeId;
     return {
-        model: resolveStoryboardVideoModel(config, node, frame),
         videoStartFrameNodeId: frame,
         videoEditOperation: frame ? "image_to_video" as const : node?.metadata?.videoEditOperation || "text_to_video" as const,
         seconds: node?.metadata?.seconds || String(row.durationSeconds),

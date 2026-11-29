@@ -212,24 +212,53 @@ export function readComfyUISettings(config: AiConfig | undefined | null): ComfyU
 }
 
 export type VideoSlotSignals = {
+    references?: readonly { kind: "Picture" | "Subject" | "Video" | "Audio" }[];
+    hasStartFrame?: boolean;
+    /** Picture candidates only. Callers with typed assets should pass references. */
     referenceImageCount?: number;
     referenceVideoCount?: number;
+    referenceAudioCount?: number;
     videoEditOperation?: string;
+    i2vSupportsSubjects?: boolean;
+    r2vSupports?: { video?: boolean; audio?: boolean };
 };
 
-/** 视频节点没选模型时，按连线推断用途槽，再取该槽的默认工作流。 */
-export function resolveVideoUsageSlot(signals: VideoSlotSignals): "video_t2v" | "video_i2v" | "video_fl2v" | "video_r2v" | "video_v2v" | "video_rv2v" {
-    const operation = String(signals.videoEditOperation || "").trim().toLowerCase();
-    if (operation === "fl2v" || operation === "first_last_to_video" || operation === "first_last_frame") return "video_fl2v";
-    if (operation === "r2v" || operation === "reference_to_video" || operation === "video_ref") return "video_r2v";
-    if (operation === "v2v" || operation === "video_to_video") return "video_v2v";
-    if (operation === "rv2v" || operation === "reference_video_to_video") return "video_rv2v";
-    if (operation === "i2v" || operation === "image_to_video" || operation === "extend") return "video_i2v";
-    if ((signals.referenceVideoCount || 0) > 0 && (signals.referenceImageCount || 0) > 0) return "video_rv2v";
-    if ((signals.referenceVideoCount || 0) > 0) return "video_v2v";
-    if ((signals.referenceImageCount || 0) > 1) return "video_r2v";
-    if ((signals.referenceImageCount || 0) > 0) return "video_i2v";
-    return "video_t2v";
+type VideoRoute = { slot: Extract<WorkflowUsageSlot, `video_${string}`>; mode_reason: string; ignoreSubjects?: boolean };
+
+export function resolveVideoUsage(signals: VideoSlotSignals): VideoRoute {
+    const refs = signals.references;
+    const count = (kind: NonNullable<typeof refs>[number]["kind"]) => refs?.filter((ref) => ref.kind === kind).length;
+    const pictures = count("Picture") ?? signals.referenceImageCount ?? 0;
+    const subjects = count("Subject") ?? 0;
+    const videos = count("Video") ?? signals.referenceVideoCount ?? 0;
+    const audios = count("Audio") ?? signals.referenceAudioCount ?? 0;
+    if (signals.hasStartFrame || pictures === 1) {
+        const ignoreSubjects = subjects > 0 && !signals.i2vSupportsSubjects;
+        return { slot: "video_i2v", ignoreSubjects, mode_reason: ignoreSubjects
+            ? "首帧优先使用 IV2；当前工作流不支持附加身份参考，已忽略 Subject。"
+            : "使用首帧图进行 IV2 生成。" };
+    }
+    if (subjects || pictures > 1) return { slot: "video_r2v", mode_reason: "使用参考素材保持主体或画面一致性。" };
+    if (videos || audios) {
+        if ((videos && !signals.r2vSupports?.video) || (audios && !signals.r2vSupports?.audio)) {
+            throw new Error("当前参考工作流不支持所选音视频素材，请补首帧或参考图。");
+        }
+        return { slot: "video_r2v", mode_reason: "参考工作流支持所选音视频素材。" };
+    }
+    const operation = signals.videoEditOperation?.trim().toLowerCase() || "";
+    const operations: Record<string, VideoRoute["slot"]> = {
+        fl2v: "video_fl2v", first_last_to_video: "video_fl2v", first_last_frame: "video_fl2v",
+        r2v: "video_r2v", reference_to_video: "video_r2v", video_ref: "video_r2v",
+        v2v: "video_v2v", video_to_video: "video_v2v",
+        rv2v: "video_rv2v", reference_video_to_video: "video_rv2v",
+        i2v: "video_i2v", image_to_video: "video_i2v", extend: "video_i2v",
+    };
+    const slot = Object.hasOwn(operations, operation) ? operations[operation] : "video_t2v";
+    return { slot, mode_reason: slot === "video_t2v" ? "无绑定参考，使用文生视频。" : "使用指定的视频操作。" };
+}
+
+export function resolveVideoUsageSlot(signals: VideoSlotSignals) {
+    return resolveVideoUsage(signals).slot;
 }
 
 export function defaultWorkflowIdForSlot(settings: ComfyUISettings, slot: WorkflowUsageSlot) {

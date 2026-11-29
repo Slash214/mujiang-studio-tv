@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import { createModelChannel, defaultConfig } from "@/stores/use-config-store";
 
 import { applyComfyChannel } from "./channel";
-import { COMFYUI_PLUGIN_CHANNEL_ID, readComfyUISettings, type ComfyUISettings, type ComfyWorkflow } from "./contract";
+import { COMFYUI_PLUGIN_CHANNEL_ID, resolveVideoUsage, readComfyUISettings, type ComfyUISettings, type ComfyWorkflow } from "./contract";
 import { ensureWorkflowFieldBindings, readWorkflowJson } from "./field-bindings";
 
 const promptAndImage = {
@@ -182,5 +182,32 @@ describe("ComfyUI 渠道", () => {
 
         const emptied = applyComfyChannel(next, { ...settings, workflows: [] });
         assert.equal(emptied.channels.some((item) => item.id === "mujiang-comfyui"), false);
+    });
+});
+
+describe("幕匠视频素材路由", () => {
+    test("Picture 可作首帧，单张或多张 Subject 只作身份参考", () => {
+        assert.equal(resolveVideoUsage({ references: [{ kind: "Picture" }] }).slot, "video_i2v");
+        for (const count of [1, 2]) {
+            assert.equal(resolveVideoUsage({ references: Array.from({ length: count }, () => ({ kind: "Subject" })) }).slot, "video_r2v");
+        }
+    });
+
+    test("IV2 首帧优先，并说明未使用的身份参考", () => {
+        const refs = [{ kind: "Subject" }, { kind: "Picture" }] as const;
+        const result = resolveVideoUsage({ references: refs });
+        assert.equal(result.slot, "video_i2v");
+        assert.equal(result.ignoreSubjects, true);
+        assert.match(result.mode_reason, /忽略 Subject/);
+        assert.equal(resolveVideoUsage({ hasStartFrame: true, references: [{ kind: "Subject" }], i2vSupportsSubjects: true }).ignoreSubjects, false);
+    });
+
+    test("仅绑定视频或音频时按 R2V 工作流声明接纳素材", () => {
+        for (const kind of ["Video", "Audio"] as const) {
+            const references = [{ kind }];
+            assert.equal(resolveVideoUsage({ references, r2vSupports: { video: true, audio: true } }).slot, "video_r2v");
+            assert.throws(() => resolveVideoUsage({ references }), /补首帧或参考图/);
+        }
+        assert.throws(() => resolveVideoUsage({ references: [{ kind: "Video" }, { kind: "Audio" }], r2vSupports: { video: true } }), /补首帧或参考图/);
     });
 });

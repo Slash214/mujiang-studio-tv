@@ -25,7 +25,7 @@ import { resolveStoryboardGenerationContext } from "@/lib/canvas/canvas-storyboa
 import { storyboardCostTargets } from "@/lib/canvas/canvas-storyboard-cost";
 import { reconcileStoryboardTargetConnections, storyboardComposerContent, storyboardRowReferenceNodeIds } from "@/lib/canvas/canvas-storyboard-materializer";
 // MUJIANG: 分镜行的首帧、模型和时长在建节点与批量提交时共用。
-import { storyboardVideoSettings, syncStoryboardRows } from "@/mujiang/storyboard/video-defaults";
+import { storyboardVideoNodePatch, storyboardVideoSettings, syncStoryboardRows } from "@/mujiang/storyboard/video-defaults";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { navigateToSettings } from "@/lib/settings-navigation";
 import { estimateGenerationCost, type CostEstimateTarget } from "@/services/api/cost-estimate";
@@ -410,7 +410,7 @@ export function useCanvasStoryboard({
             const prompt = (row.videoMotionPrompt || row.plotDescription).trim();
             const existingIndex = row.videoNodeId ? nextNodes.findIndex((node) => node.id === row.videoNodeId && node.type === CanvasNodeType.Video) : -1;
             const existing = existingIndex >= 0 ? nextNodes[existingIndex] : undefined;
-            const settings = storyboardVideoSettings(effectiveConfig, existing, row);
+            const settings = storyboardVideoNodePatch(existing, row);
             const referenceIds = storyboardRowReferenceNodeIds(scriptNode, { ...row, imageNodeId: settings.videoStartFrameNodeId }, nextNodes, nextConnections, Boolean(settings.videoStartFrameNodeId), existing?.id, CanvasNodeType.Video);
             const composerContent = storyboardComposerContent(prompt, referenceIds, nextNodes);
             if (existingIndex >= 0) {

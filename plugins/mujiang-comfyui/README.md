@@ -60,3 +60,13 @@ python scripts/mujiang/rebind-local-images.py rollback --workspace .local/migrat
 给 dry-run 和 apply 都传入 `--comfy-view`，可追溯已生成视频的首帧。脚本只读本机 8188 的 `GET /history/<prompt_id>`，沿保存视频的执行图定位首帧用途的 `LoadImage` 或 H3 Director 单段时间线中的 `genImage/startImage`，再通过 `GET /view?type=input&filename=…` 取回原图、核对 SHA-256。可访问 ComfyUI 文件系统时，也支持 `--comfy-input <input目录>`。
 
 关联依据为同一工作区和画布的成功视频任务、视频节点的首帧连线与引用键，或历史首帧文件名中完整匹配的图片节点 ID。多个候选均属于同一所有者、处于就绪状态且实际文件内容完全相同时，选最早创建的资源，时间相同按资源 ID 排序，并在报告中标记同内容重复记录。其余歧义保留原绑定。回滚只操作演练副本。
+
+若可取得个人素材、同名原图或浏览器缓存，可在预演与执行时组合以下选项，按表中顺序为每个节点查找原图。已经匹配的节点跳过后续来源。
+
+| 选项 | 匹配依据 |
+| --- | --- |
+| `--asset-library` | 节点标题匹配个人资产名或文件名，并核对归属、资源状态、文件大小、MIME、宽高和已有摘要。成功时复用资源 ID。 |
+| `--source-dir <原图目录>` | 递归查找同名图片，支持节点标题带或不带扩展名。唯一匹配且原图元数据一致时计算 SHA-256，复用或登记资源。 |
+| `--idb-snapshot <快照目录>` | 在 `infinite-canvas/image_files` 中按节点完整的 `storageKey` 读取当前 Blob，再核对实际文件头、字节数、尺寸和摘要。 |
+
+快照必须位于仓库 `.local` 下，并与演练工作区分开。从浏览器配置中仅复制目标来源的 `http_localhost_13000.indexeddb.leveldb` 和 `http_localhost_13000.indexeddb.blob` 到 `<快照>/<浏览器或配置名称>/IndexedDB/`，保留内部层级。脚本离线读取副本，报告列出各来源尝试和匹配的数量。执行时使用同一组来源和预演返回的 `planId`；回滚只需指定演练工作区。

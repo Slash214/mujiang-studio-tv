@@ -227,11 +227,11 @@ class SafetyTest(unittest.TestCase):
             db.execute("CREATE TABLE resources(object_key,playback_object_key)")
             rebind.persist_receipt(receipt)
             with patch.object(rebind, "publish_new", side_effect=OSError("interrupted")), self.assertRaises(OSError):
-                rebind.publish_imports(receipt, {"new": src}, folder)
+                rebind.publish_imports(receipt, {"new": (src, folder)})
             self.assertTrue(temp.exists())
             rebind.cleanup_imports(db, json.loads(rebind.JOURNAL.read_text()), remove=True)
             self.assertFalse(temp.exists())
-            rebind.publish_imports(receipt, {"new": src}, folder)
+            rebind.publish_imports(receipt, {"new": (src, folder)})
             self.assertEqual(dest.read_bytes(), raw)
             db.execute("INSERT INTO resources VALUES (?,NULL)", (key,))
             with self.assertRaises(ValueError):
@@ -243,7 +243,7 @@ class SafetyTest(unittest.TestCase):
             self.assertEqual(src.read_bytes(), raw)
             src.write_bytes(raw + b"x")
             with self.assertRaisesRegex(ValueError, "changed"):
-                rebind.publish_imports(receipt, {"new": src}, folder)
+                rebind.publish_imports(receipt, {"new": (src, folder)})
             self.assertFalse(dest.exists())
             rebind.cleanup_imports(db, receipt, remove=True)
 
