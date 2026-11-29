@@ -1,7 +1,5 @@
-// 幕匠：分镜表批量生成视频时的模型和秒数取值（M7、M8）。
-// 修复排在 T1 之后，设计见 docs/mujiang/设计-M6-M9.md。
-// 路线 B 的模型 ID 是 mujiang-comfyui::<workflowId>。
 import { defaultWorkflowIdForSlot, pluginModelId, readComfyUISettings, resolveVideoUsageSlot } from "@/mujiang/comfyui/contract";
+import { syncBoundStoryboardTargetsForRows } from "@/lib/canvas/canvas-storyboard-materializer";
 import type { AiConfig } from "@/stores/use-config-store";
 import type { CanvasNodeData, CanvasNodeMetadata, StoryboardRow } from "@/types/canvas";
 
@@ -17,14 +15,10 @@ function usableVideoModel(config: AiConfig, value: unknown): string {
     return blocked.includes(model) ? "" : model;
 }
 
-/**
- * 分镜表「生成视频」批量提交时，某个镜头视频节点实际要用的模型。
- * 节点 metadata.model 优先（路线 B 为 mujiang-comfyui::<workflowId>），其次是设置里的 videoModel，
- * 再其次是本机 ComfyUI 文生视频槽的默认工作流。不读 workflowProvider / comfyUIWorkflowId。
- * 等于 config.model 或 config.textModel 的候选跳过，不能退回文本模型。
- */
-export function resolveStoryboardVideoModel(config: AiConfig, node: CanvasNodeData | undefined): string {
+/** 保留节点模型。未选择时，首帧优先匹配图生视频槽，普通镜头使用工作区视频默认值。 */
+export function resolveStoryboardVideoModel(config: AiConfig, node: CanvasNodeData | undefined, startFrame = node?.metadata?.videoStartFrameNodeId): string {
     return usableVideoModel(config, node?.metadata?.model)
+        || (startFrame ? defaultComfyUIVideoOption(config, { referenceImageCount: 1 }) : "")
         || usableVideoModel(config, config.videoModel)
         || usableVideoModel(config, defaultComfyUIVideoOption(config, {}));
 }
@@ -51,12 +45,34 @@ export function defaultComfyUIVideoOption(config: AiConfig, signals: ComfyUIVide
 /**
  * 分镜行和视频节点绑定、或行的秒数改动后，要同步到视频节点的秒数。
  * 节点秒数为空、或仍等于改动前行的秒数（用户没手动改过）时同步；用户手动改过就不动。
- *
- * M8：现状不同步，节点没写秒数时生成取全局默认 6 秒。
  */
 export function storyboardVideoSecondsPatch(previousRow: StoryboardRow | undefined, row: StoryboardRow, node: CanvasNodeData): Partial<CanvasNodeMetadata> {
-    void previousRow;
-    void row;
-    void node;
-    return {};
+    const seconds = node.metadata?.seconds;
+    if (seconds && (!previousRow || Number(seconds) !== previousRow.durationSeconds)) return {};
+    return Number(seconds) === row.durationSeconds ? {} : { seconds: String(row.durationSeconds) };
+}
+
+export function storyboardVideoSettings(config: AiConfig, node: CanvasNodeData | undefined, row: StoryboardRow) {
+    const frame = node?.metadata?.videoStartFrameNodeId || row.imageNodeId;
+    return {
+        model: resolveStoryboardVideoModel(config, node, frame),
+        videoStartFrameNodeId: frame,
+        videoEditOperation: frame ? "image_to_video" as const : node?.metadata?.videoEditOperation || "text_to_video" as const,
+        seconds: node?.metadata?.seconds || String(row.durationSeconds),
+    };
+}
+
+export function syncStoryboardRows(...args: Parameters<typeof syncBoundStoryboardTargetsForRows>) {
+    const synced = syncBoundStoryboardTargetsForRows(...args);
+    const [, previousRows, rows] = args;
+    const previousById = new Map(previousRows.map((row) => [row.id, row]));
+    const bound = new Map(rows.filter((row) => row.videoNodeId).map((row) => [row.videoNodeId, row]));
+    const nodes = synced.nodes.map((node) => {
+        const row = bound.get(node.id);
+        if (!row || node.type !== "video") return node;
+        const previous = previousById.get(row.id);
+        const patch = storyboardVideoSecondsPatch(previous?.videoNodeId === node.id ? previous : undefined, row, node);
+        return patch.seconds ? { ...node, metadata: { ...node.metadata, ...patch } } : node;
+    });
+    return { ...synced, nodes };
 }
