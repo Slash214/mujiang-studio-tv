@@ -41,7 +41,9 @@ def run(helper, root):
         manifest["blobs"].append(row)
         manifest["assets"]["state"]["assets"].append(dict(
             id="sample-" + kind, kind=kind, title=kind, tags=[], coverUrl="", folderId="f",
-            data=dict(storageKey=key, width=32, height=32, mimeType=mime, bytes=row["size"])))
+            createdAt="2026-01-01T00:00:00Z", updatedAt="2026-01-01T00:00:00Z",
+            data={("dataUrl" if kind == "image" else "url"): "", "storageKey": key,
+                  "width": 32, "height": 32, "mimeType": mime, "bytes": row["size"]}))
         if kind == "image":
             with private_api(helper, before) as api:
                 existing = api.upload({**row, "kind": kind}, target)
@@ -51,9 +53,16 @@ def run(helper, root):
     subprocess.run(["node", str(Path(__file__).with_name("rehearse-origin.mjs")),
                     str(export), str(browser_export)], check=True)
     export = browser_export
-    selected = ["sample-audio", "sample-video"]
+    selected = ["sample-audio", "sample-video", "generation_removed", "removed-old"]
     p = plan(before, export, selected)
-    require(set(p["assets"]) == {"sample-" + k for k, *_ in samples} and not p["issues"], "unexpected plan")
+    require(set(p["assets"]) == {"sample-" + k for k, *_ in samples} and
+            p["issues"] == [{"id": i, "reason": "deleted"} for i in ("generation_removed", "removed-old")],
+            "unexpected plan or missing deletion evidence")
+    require(p["assets"]["sample-audio"]["source"]["title"] == "Draft audio", "live draft missing")
+    observed = json.loads((export / "snapshot.json").read_bytes())
+    require(observed["scope"] == scope and observed["folders"] == manifest["folders"] and
+            {r["key"] for r in observed["blobs"]} == {r["key"] for r in manifest["blobs"]} and
+            observed["drafts"]["deletedGenerationIds"] == ["generation_removed"], "wrong origin scope or drafts")
     require(p["media"][f"image:{scope}:test"]["reuse"] == existing, "missing resource reuse")
     pid = digest(p)
     args = dict(export=export, selected=selected, executable=helper)
@@ -73,6 +82,8 @@ def run(helper, root):
     else:
         raise AssertionError("unsafe rollback accepted")
     print(json.dumps(dict(planId=pid, migrated=3, reused=1, folders=1, canvasBindings=1,
+                          draftUpserts=1, tombstones=2, foreignBlobsExcluded=3,
+                          canvasRevisions=receipt["canvasRevisions"],
                           replay="verified", rollback="byte-identical", laterReference="protected")))
 
 

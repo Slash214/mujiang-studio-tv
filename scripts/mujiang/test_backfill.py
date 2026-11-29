@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import shutil
 import tempfile
 import unittest
 
@@ -28,7 +29,7 @@ class PlanTest(unittest.TestCase):
                 create table resources(id, kind, size, object_key, user_id, provider, status);
                 create table project_asset_links(asset_id, project_id);
                 create table projects(id, user_id);
-                create table canvas_projects(id, payload_json, user_id);
+                create table canvas_projects(id, revision, payload_json, user_id);
                 insert into projects values ('p','w');
                 insert into project_asset_links values ('referenced','p');
             """)
@@ -99,3 +100,19 @@ class PlanTest(unittest.TestCase):
         self.doc["scope"] = "another"
         with self.assertRaisesRegex(ValueError, "scope mismatch"):
             self.make()
+
+    def test_identical_copy_at_different_path_requires_new_plan(self):
+        p = self.make()
+        clone = self.root / "another-copy"
+        shutil.copytree(self.copy, clone)
+        other = plan(clone, self.export, ())
+        self.assertEqual(p["base"], other["base"])
+        self.assertNotEqual(digest(p), digest(other))
+
+    def test_foreign_key_cannot_be_selected(self):
+        foreign = "image:w:other:a"
+        self.doc["assets"]["state"]["assets"][0]["data"]["storageKey"] = foreign
+        self.doc["blobs"][0]["key"] = foreign
+        p = self.make("referenced")
+        self.assertFalse(p["media"])
+        self.assertIn("media key belongs to another or unknown workspace", {i["reason"] for i in p["issues"]})

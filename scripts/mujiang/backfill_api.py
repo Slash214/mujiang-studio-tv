@@ -140,9 +140,11 @@ def migrate(api, plan, export):
         saved = api.request("GET", path)["asset"]
         require(saved["data"]["storageKey"] == data["storageKey"] and saved.get("folderId") ==
                 asset.get("folderId"), "asset verification failed")
+    revisions = {}
     for cid, edits in grouped(plan["nodes"], "canvas").items():
         path = "/canvas-projects/" + quote(cid, safe="")
         project = api.request("GET", path)["project"]
+        require(project.get("revision") == edits[0]["revision"], "canvas revision changed")
         nodes = grouped(project["nodes"], "id")
         for edit in edits:
             require(len(nodes[edit["node"]]) == 1, "ambiguous canvas node")
@@ -151,8 +153,11 @@ def migrate(api, plan, export):
             rid = resources[edit["key"]]
             meta.update(storageKey="resource:" + rid, content=f"/api/resources/{rid}/file")
         api.request("PUT", path, {"project": project})
-        observed = grouped(api.request("GET", path)["project"]["nodes"], "id")
+        updated = api.request("GET", path)["project"]
+        require(updated["revision"] == project["revision"] + 1, "unexpected canvas revision after write")
+        revisions[cid] = {"before": project["revision"], "after": updated["revision"]}
+        observed = grouped(updated["nodes"], "id")
         for edit in edits:
             require(observed[edit["node"]][0]["metadata"]["storageKey"] ==
                     "resource:" + resources[edit["key"]], "canvas verification failed")
-    return dict(resources=resources, folders=folders)
+    return dict(resources=resources, folders=folders, canvasRevisions=revisions)

@@ -82,14 +82,14 @@ def plan(copy, export, selected):
         refs = {r[0] for r in db.execute("select l.asset_id from project_asset_links l join projects p "
                                          "on p.id=l.project_id where p.user_id=?", (owner,))}
         nodes = []
-        for r in db.execute("select id,payload_json from canvas_projects where user_id=? order by id", (owner,)):
+        for r in db.execute("select id,revision,payload_json from canvas_projects where user_id=? order by id", (owner,)):
             for n in json.loads(r["payload_json"]).get("nodes", []):
                 meta = n.get("metadata") or {}
                 if isinstance(meta.get("assetId"), str):
                     refs.add(meta["assetId"])
                 k = meta.get("storageKey", "")
                 if n.get("type") in KINDS and k and not k.startswith("resource:"):
-                    nodes.append(dict(canvas=r["id"], node=n["id"], kind=n["type"], key=k,
+                    nodes.append(dict(canvas=r["id"], revision=r["revision"], node=n["id"], kind=n["type"], key=k,
                                       bytes=meta.get("bytes"), mime=meta.get("mimeType"),
                                       content=meta.get("content") or ""))
     doc = manifest["assets"] or {"state": {"assets": []}}
@@ -110,6 +110,10 @@ def plan(copy, export, selected):
         issues.append({"id": identity, "reason": why})
 
     def resolve(key, kind, expected_bytes=None, expected_mime=None):
+        parts = key.split(":")
+        if len(parts) < 3 or ":".join(parts[1:-1]) != owner or not parts[-1]:
+            issue(key, "media key belongs to another or unknown workspace")
+            return False
         rows = blobs.get(key, [])
         if len(rows) != 1:
             issue(key, "missing or ambiguous blob")
@@ -209,7 +213,8 @@ def plan(copy, export, selected):
                 issue(aid, "temporary cover has no persistent key; main media only")
             assets[aid] = dict(key=key, folder=folder, source=asset)
     folder_map = {k: v for k, v in folder_map.items() if any(a["folder"] == k for a in assets.values())}
-    result = dict(version=1, base=base, snapshot=digest(manifest), origin=manifest["origin"], scope=owner,
+    result = dict(version=2, sourceName=digest(str(copy.resolve())), base=base,
+                  snapshot=digest(manifest), origin=manifest["origin"], scope=owner,
                   selected=sorted(selected), assets=assets, media=media, folders=folder_map,
                   nodes=bound, issues=issues)
     require(tree_hash(copy) == base, "copy changed during planning")

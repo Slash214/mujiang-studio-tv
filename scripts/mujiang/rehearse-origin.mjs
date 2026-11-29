@@ -3,10 +3,18 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 
 const require = createRequire(new URL("../../web/package.json", import.meta.url));
 const { chromium } = require("playwright");
+const { build } = await import(pathToFileURL(require.resolve("vite")));
+const [bundle] = await build({
+    configFile: false, root: fileURLToPath(new URL("../../web/", import.meta.url)), publicDir: false,
+    resolve: { alias: { "@": fileURLToPath(new URL("../../web/src/", import.meta.url)) } },
+    build: { write: false, lib: { entry: fileURLToPath(new URL("rehearse-store.ts", import.meta.url)),
+        name: "RehearsalStore", formats: ["iife"] } },
+});
 const [seed, output] = process.argv.slice(2);
 const manifest = JSON.parse(await readFile(path.join(seed, "snapshot.json"), "utf8"));
 const blobs = await Promise.all(manifest.blobs.map(async row => ({
@@ -18,34 +26,12 @@ try {
     const browser = await chromium.launch({ channel: process.env.M13_CHROMIUM_CHANNEL || "chrome" });
     try {
         const page = await browser.newPage();
+        page.on("pageerror", error => console.error(error.message));
         await page.goto("http://127.0.0.1:" + server.address().port);
-        await page.evaluate(async ({ manifest, blobs }) => {
-            localStorage.setItem("infinite-canvas:active-user-scope", manifest.scope);
-            const db = await new Promise((resolve, reject) => {
-                const open = indexedDB.open("infinite-canvas", 1);
-                open.onupgradeneeded = () => {
-                    for (const name of ["app_state", "image_files", "media_files"]) open.result.createObjectStore(name);
-                };
-                open.onsuccess = () => resolve(open.result);
-                open.onerror = () => reject(open.error);
-            });
-            const tx = db.transaction(Array.from(db.objectStoreNames), "readwrite");
-            for (const [key, value] of [["asset_store", manifest.assets], ["asset-folders", manifest.folders]]) {
-                tx.objectStore("app_state").put(JSON.stringify(value), "infinite-canvas:" + key + ":user:" + manifest.scope);
-            }
-            for (const row of blobs) {
-                const bytes = Uint8Array.from(atob(row.base64), c => c.charCodeAt(0));
-                const store = row.mime.startsWith("image/") ? "image_files" : "media_files";
-                tx.objectStore(store).put(new Blob([bytes], { type: row.mime }), row.key);
-            }
-            await new Promise((resolve, reject) => {
-                tx.oncomplete = resolve;
-                tx.onabort = () => reject(tx.error);
-            });
-            db.close();
-            // Only substitute the manual directory selection. Writes use Chromium file handles.
-            window.showDirectoryPicker = () => navigator.storage.getDirectory();
-        }, { manifest, blobs });
+        await page.addScriptTag({ content: bundle.output[0].code });
+        await page.evaluate(data => window.seedOrigin(data), { manifest, blobs });
+        // Only the manual directory picker is substituted. The browser performs all file writes.
+        await page.evaluate(() => { window.showDirectoryPicker = () => navigator.storage.getDirectory(); });
         await page.evaluate(await readFile(new URL("export-old-origin.js", import.meta.url), "utf8"));
         const entries = await page.evaluate(async () => {
             const dir = await navigator.storage.getDirectory();

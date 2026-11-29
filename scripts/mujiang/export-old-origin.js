@@ -27,7 +27,9 @@
                 const cursor = req.result;
                 if (!cursor) return resolve(rows);
                 const key = String(cursor.key);
-                if (key.slice(key.indexOf(":") + 1).startsWith(scope + ":")) {
+                const first = key.indexOf(":");
+                const last = key.lastIndexOf(":");
+                if (first > 0 && last > first && last < key.length - 1 && key.slice(first + 1, last) === scope) {
                     rows.push({ key, blob: cursor.value });
                 }
                 cursor.continue();

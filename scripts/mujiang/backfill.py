@@ -22,6 +22,7 @@ def publish(mode, source, destination, plan_id, *, export=None, selected=(), exe
     roots = [source, destination, export if mode == "apply" else applied]
     disjoint(*roots)
     checked(destination.parent)
+    source_name, output_name = digest(str(source.resolve())), digest(str(destination.resolve()))
     if mode == "apply":
         p = plan(source, export, selected)
         require(digest(p) == plan_id, "planId mismatch; repeat dry-run")
@@ -29,13 +30,16 @@ def publish(mode, source, destination, plan_id, *, export=None, selected=(), exe
     else:
         receipt = json.loads(checked(applied / "receipt.json").read_bytes())
         require(receipt["mode"] == "apply" and receipt["planId"] == plan_id, "rollback receipt mismatch")
+        require(receipt["sourceName"] == source_name and receipt["outputName"] == digest(str(applied.resolve())),
+                "rollback requires the named before-copy and applied package")
         base = tree_hash(source)
         require(base == receipt["base"], "before copy changed")
         require(tree_hash(applied / "data") == receipt["after"], "later changes or references; rollback refused")
 
     if destination.exists():
         r = json.loads(checked(destination / "receipt.json").read_bytes())
-        require((r["mode"], r["planId"], r["base"]) == (mode, plan_id, base)
+        require((r["mode"], r["planId"], r["base"], r["sourceName"], r["outputName"]) ==
+                (mode, plan_id, base, source_name, output_name)
                 and r["after"] == tree_hash(destination / "data"), "output already exists or changed")
         return r
     with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".m13-") as tmp:
@@ -50,7 +54,8 @@ def publish(mode, source, destination, plan_id, *, export=None, selected=(), exe
         require(tree_hash(source) == base, "source changed before publication")
         if mode == "rollback":
             require(tree_hash(applied / "data") == receipt["after"], "applied copy changed during rollback")
-        r = dict(mode=mode, planId=plan_id, base=base, after=tree_hash(data), **results)
+        r = dict(mode=mode, planId=plan_id, sourceName=source_name, outputName=output_name,
+                 base=base, after=tree_hash(data), **results)
         (package / "receipt.json").write_text(json.dumps(r, indent=2), encoding="utf-8")
         package.rename(destination)
         return r
