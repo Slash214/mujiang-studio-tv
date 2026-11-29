@@ -93,17 +93,6 @@ export function localWorkspaceConfig(config: AiConfig): AiConfig {
         config: {
             ...config,
             channels: config.channels.filter((channel) => channel.scope !== "system" && !isSystemProxyBaseUrl(channel.baseUrl)),
-<<<<<<< HEAD
-            runningHub: { ...defaultConfig.runningHub },
-            comfyUI: {
-                ...defaultConfig.comfyUI,
-                ...(config.comfyUI || {}),
-                baseUrl: config.comfyUI?.baseUrl?.trim() || defaultConfig.comfyUI.baseUrl,
-                workflows: Array.isArray(config.comfyUI?.workflows) ? config.comfyUI.workflows : [],
-                defaultWorkflows: config.comfyUI?.defaultWorkflows || {},
-            },
-=======
->>>>>>> upstream/main
         },
     }).config;
 }

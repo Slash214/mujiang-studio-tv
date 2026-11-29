@@ -12,12 +12,6 @@ import { PluginCard } from "./plugin-card";
 
 import { listRegisteredPlugins } from "@/lib/plugins/plugin-registry";
 import "@/lib/plugins/builtin";
-<<<<<<< HEAD
-import { EAGLE_PLUGIN_ID } from "@/lib/plugins/builtin/eagle";
-import { PROMPT_OPTIMIZER_PLUGIN_ID } from "@/lib/plugins/builtin/prompt-optimizer";
-import { COMFYUI_LOCAL_PLUGIN_ID, RUNNINGHUB_PLUGIN_ID } from "@/lib/plugins/builtin/workflows";
-=======
->>>>>>> upstream/main
 import { isOfficialApplicationPluginId } from "@/lib/plugins/official-applications";
 import { deactivateClientPlugin, syncActiveClientPlugins } from "@/lib/plugins/plugin-client-loader";
 import { PLUGIN_INSTALL_REQUEST_EVENT } from "@/lib/plugins/plugin-host-runtime";
@@ -205,15 +199,6 @@ export default function PluginsPage() {
     const settingsInstallation = settingsPlugin ? installations.find((item) => item.manifest.id === settingsPlugin.manifest.id) : undefined;
     const detailsPlugin = detailsPluginId ? registeredPlugins.find((plugin) => plugin.manifest.id === detailsPluginId) : undefined;
 
-<<<<<<< HEAD
-    const hasPluginConfiguration = (plugin: RegisteredPlugin) => Boolean(plugin.manifest.configuration?.fields?.length);
-    const canConfigurePlugin = (plugin: RegisteredPlugin) => {
-        if (localRuntime) {
-            return hasPluginConfiguration(plugin) || plugin.manifest.id === COMFYUI_LOCAL_PLUGIN_ID;
-        }
-        return Boolean(pluginStates[plugin.manifest.id]?.canConfigure) && (hasPluginConfiguration(plugin) || plugin.manifest.id === RUNNINGHUB_PLUGIN_ID || plugin.manifest.id === COMFYUI_LOCAL_PLUGIN_ID);
-    };
-=======
     const hasCustomAppSettings = (plugin: RegisteredPlugin) =>
         appSettingsEntries.some((entry) => entry.pluginId === plugin.manifest.id);
     const hasPluginConfiguration = (plugin: RegisteredPlugin) =>
@@ -223,7 +208,6 @@ export default function PluginsPage() {
         localRuntime || hasCustomAppSettings(plugin)
             ? hasPluginConfiguration(plugin)
             : Boolean(pluginStates[plugin.manifest.id]?.canConfigure) && hasPluginConfiguration(plugin);
->>>>>>> upstream/main
 
     const isPluginEnabled = (plugin: RegisteredPlugin, installation = installations.find((item) => item.manifest.id === plugin.manifest.id)) => pluginStates[plugin.manifest.id]?.effectiveEnabled ?? Boolean(installation?.enabled);
 
@@ -507,89 +491,6 @@ export default function PluginsPage() {
                                         <span className="plugin-source-label">{PLUGIN_ORIGIN_LABELS[pluginOrigin(settingsPlugin)]}</span>
                                     </div>
 
-<<<<<<< HEAD
-                                    {settingsPlugin.manifest.id === EAGLE_PLUGIN_ID ? (
-                                        <>
-                                            <div className="plugin-settings-fields">
-                                                <div className="min-w-0">
-                                                    <label htmlFor="eagle-base-url">Eagle 本地 API 地址</label>
-                                                    <Input id="eagle-base-url" aria-label="Eagle 本地 API 地址" value={eagleBaseUrl} onChange={(event) => setEagleBaseUrl(event.target.value)} placeholder="http://localhost:41595" />
-                                                    <p>Eagle 必须在本机运行；{brandName}通过插件直接读取和写入 Eagle 原始文件。</p>
-                                                </div>
-                                                <div className="min-w-0">
-                                                    <div className="plugin-setting-label-row">
-                                                        <label htmlFor="eagle-auto-upload-generated">自动归档生成结果</label>
-                                                        <Switch id="eagle-auto-upload-generated" checked={eagleAutoUploadGenerated} onChange={setEagleAutoUploadGenerated} aria-label="自动归档生成结果到 Eagle" />
-                                                    </div>
-                                                    <p>图片、视频和音频生成成功后，自动写入 Eagle；{brandName}本地素材仍会保留。</p>
-                                                </div>
-                                                <div className="min-w-0">
-                                                    <div className="plugin-setting-label-row">
-                                                        <label htmlFor="eagle-generated-folder">生成结果写入文件夹</label>
-                                                        <Button type="link" size="small" loading={eagleFoldersLoading} onClick={() => void loadEagleFolders()}>
-                                                            读取文件夹
-                                                        </Button>
-                                                    </div>
-                                                    <Select
-                                                        id="eagle-generated-folder"
-                                                        aria-label="生成结果写入文件夹"
-                                                        showSearch
-                                                        allowClear
-                                                        value={eagleGeneratedFolderId || undefined}
-                                                        placeholder="Eagle 根目录"
-                                                        optionFilterProp="label"
-                                                        options={[{ value: "__root__", label: "Eagle 根目录" }, ...eagleFolderOptions(eagleFolders)]}
-                                                        onChange={(value) => setEagleGeneratedFolderId(value === "__root__" || !value ? "" : value)}
-                                                    />
-                                                    <p>{eagleFoldersError || "默认写入 Eagle 根目录；选择文件夹后按 Eagle 原始目录归档。"}</p>
-                                                </div>
-                                            </div>
-                                            <div className="plugin-settings-actions">
-                                                <Button type="primary" icon={<CheckCircle2 className="size-4" />} onClick={saveEagleConfig}>
-                                                    保存配置
-                                                </Button>
-                                                <Button icon={<FolderOpen className="size-4" />} disabled={!settingsEnabled} onClick={() => navigate("/plugins/eagle")}>
-                                                    打开 Eagle 素材库
-                                                </Button>
-                                                <Button icon={<ExternalLink className="size-4" />} href="https://api.eagle.cool/" target="_blank">
-                                                    查看 API
-                                                </Button>
-                                            </div>
-                                        </>
-                                    ) : settingsPlugin.manifest.id === PROMPT_OPTIMIZER_PLUGIN_ID ? (
-                                        <div className="rounded-[var(--r-md)] border border-border/60 bg-muted/25 px-3 py-3 text-[var(--fs-body)] leading-6 text-foreground/70">
-                                            <p>在创作页或图片、视频节点的提示词编辑器中使用“优化”按钮，即可让当前文本模型整理提示词。</p>
-                                            <p className="mt-2 text-[var(--fs-micro)] text-foreground/50">插件不会自动覆盖原提示词，只有点击“采用”后才会回填到当前输入框。</p>
-                                        </div>
-                                    ) : settingsPlugin.manifest.id === RUNNINGHUB_PLUGIN_ID ? (
-                                        <div className="plugin-settings-empty">
-                                            <p>RunningHub 的 API Key、Workflow / App 和字段映射在宿主设置页维护。</p>
-                                            <Button
-                                                type="primary"
-                                                icon={<ExternalLink className="size-4" />}
-                                                onClick={() => {
-                                                    setSettingsPluginId(null);
-                                                    navigate("/settings?section=runninghub");
-                                                }}
-                                            >
-                                                打开工作流设置
-                                            </Button>
-                                        </div>
-                                    ) : settingsPlugin.manifest.id === COMFYUI_LOCAL_PLUGIN_ID ? (
-                                        <div className="plugin-settings-empty">
-                                            <p>本机 ComfyUI 的 Base URL、API 工作流 JSON 和字段映射在设置页「个人渠道」中维护。</p>
-                                            <Button
-                                                type="primary"
-                                                icon={<ExternalLink className="size-4" />}
-                                                onClick={() => {
-                                                    setSettingsPluginId(null);
-                                                    navigate("/settings?section=channels");
-                                                }}
-                                            >
-                                                打开 ComfyUI 设置
-                                            </Button>
-                                        </div>
-=======
                                     {matchedSettingsSlot ? (
                                         (() => {
                                             const SettingsComp = matchedSettingsSlot.payload.component as React.ComponentType<Record<string, unknown>>;
@@ -614,7 +515,6 @@ export default function PluginsPage() {
                                                 message.success(`${settingsPlugin.manifest.name}配置已保存`);
                                             }}
                                         />
->>>>>>> upstream/main
                                     ) : (
                                         <div className="plugin-settings-empty">
                                             {`贡献能力：${

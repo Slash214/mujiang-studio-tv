@@ -3,19 +3,10 @@ import { Tooltip } from "@/components/ui/base/tooltip";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { ChevronDown, Link2, Maximize2, SlidersHorizontal } from "lucide-react";
 
-<<<<<<< HEAD
-import { ModelPicker } from "@/components/model-picker";
-import { channelHasGenerationCredential, modelOptionName, resolveModelChannel, selectableModelsByCapability, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
-import { buildGenerationConfig as buildNodeConfig, buildCanvasGenerationRequirements } from "@/lib/canvas/canvas-generation-config";
-import { defaultComfyUIModelOption, encodeComfyUIModelOption, isComfyUIModelOption, listComfyUIModelOptions, parseComfyUIModelOption } from "@/lib/canvas/comfyui-model-option";
-import { resolveCanvasWorkflowProvider } from "@/lib/canvas/canvas-workflow";
-=======
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { modelOptionName, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { buildGenerationConfig as buildNodeConfig, canvasVideoOperationPreference } from "@/lib/canvas/canvas-generation-config";
->>>>>>> upstream/main
 import { PROMPT_EDITOR_VIEWPORT_MARGIN } from "@/lib/canvas/canvas-prompt-editor-size";
-import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { declaredOrOmniVideoCapability, hasDeclaredModelCapability, isBeefTVModelRoute, mergedImageCapabilityConfig, resolveVideoOperation } from "@/lib/model-selection";
 import { isMidjourneyImageModel, syncMidjourneySizeFromPromptChange } from "@/lib/midjourney-image";
@@ -150,41 +141,7 @@ export function CanvasNodePromptPanel({ config: configProp, projectId, node, isR
         simpleMode,
         isRunning,
     });
-<<<<<<< HEAD
-    const config = buildNodeConfig(globalConfig, node, mode, requirements);
-    const availableModels = selectableModelsByCapability(config, mode);
-    const hasSelectableModels = availableModels.length > 0 || listComfyUIModelOptions(globalConfig, mode).length > 0;
-    const pickerModelValue = resolveNodeModelPickerValue(globalConfig, node, mode, config.model);
-    // 下拉已默认到本机 ComfyUI 时，把工作流写回节点元数据，生成路径不再误判成云端模型而去跳设置。
-    useEffect(() => {
-        if (mode === "text" || mode === "audio") return;
-        const workflowId = parseComfyUIModelOption(pickerModelValue);
-        if (!workflowId) return;
-        if (node.metadata?.workflowProvider === "comfyui" && node.metadata?.comfyUIWorkflowId?.trim() === workflowId) return;
-        if (node.metadata?.model?.trim() && resolveCanvasWorkflowProvider(node.metadata) === "model") return;
-        onConfigChange(node.id, {
-            model: undefined,
-            workflowProvider: "comfyui",
-            workflowTitle: "本机 ComfyUI",
-            comfyUIWorkflowId: workflowId,
-            runningHubWorkflowId: undefined,
-            runningHubWorkflowKind: undefined,
-            workflowParameters: node.metadata?.workflowParameters || {},
-        });
-    }, [mode, node.id, node.metadata?.comfyUIWorkflowId, node.metadata?.model, node.metadata?.workflowParameters, node.metadata?.workflowProvider, onConfigChange, pickerModelValue]);
-    const resolvedRequirements: ModelRequirements = {
-        ...requirements,
-        options: modelRequestOptions(config, mode),
-        videoSeconds: mode === "video" ? config.videoSeconds : undefined,
-    };
-    const promptOptimizerProvider = useMemo(() => {
-        if (!promptOptimizerEnabled || !promptOptimizerInstallation || !promptOptimizerPlugin.createPromptOptimizer) return null;
-        return promptOptimizerPlugin.createPromptOptimizer(createPluginHostContext(promptOptimizerPlugin, promptOptimizerInstallation, globalConfig));
-    }, [globalConfig, promptOptimizerEnabled, promptOptimizerInstallation]);
-    const priceChannel = resolveModelChannel(config, config.model);
-=======
     const { config, requirements, priceChannel, currentModelCompatibilityError, livePreflightError } = preview;
->>>>>>> upstream/main
     const activeReferenceCount = activeReferences.length;
     const videoFrameOptions = useMemo(() => resolvedMentionReferences.filter((item) => item.active && item.kind === "image").map((item) => ({ nodeId: item.nodeId, label: item.label, title: item.title, previewUrl: item.previewUrl })), [resolvedMentionReferences]);
     const isBeefTVRoute = isBeefTVModelRoute(config.model, config);
@@ -423,175 +380,6 @@ export function CanvasNodePromptPanel({ config: configProp, projectId, node, isR
                     appearance="quiet"
                     compact
                 />
-<<<<<<< HEAD
-                {renderSubmitButton(expanded)}
-            </div>
-        ) : (
-            <div className="canvas-node-composer-footer">
-                <div className={expanded ? "min-w-0 flex-1" : "canvas-node-composer-model"}>
-                    {hasSelectableModels ? (
-                    <ModelPicker
-                        className="!h-7 !w-full !min-w-0 !text-[var(--fs-tiny)] !font-normal [&_img]:!size-3 [&_.lucide]:!size-3"
-                        fullWidth
-                        config={config}
-                        value={pickerModelValue}
-                        onChange={(model) => {
-                            const workflowId = parseComfyUIModelOption(model);
-                            if (workflowId) {
-                                onConfigChange(node.id, {
-                                    model: undefined,
-                                    workflowProvider: "comfyui",
-                                    workflowTitle: "本机 ComfyUI",
-                                    comfyUIWorkflowId: workflowId,
-                                    runningHubWorkflowId: undefined,
-                                    runningHubWorkflowKind: undefined,
-                                    workflowParameters: {},
-                                });
-                                return;
-                            }
-                            const patch = {
-                                ...(mode === "image" ? { model, ...defaultImageParamsForModel(config, model) } : { model }),
-                                workflowProvider: "model" as const,
-                                workflowTitle: undefined,
-                                comfyUIWorkflowId: undefined,
-                                runningHubWorkflowId: undefined,
-                                runningHubWorkflowKind: undefined,
-                                workflowParameters: {},
-                            };
-                            if (mode === "image" || mode === "video") {
-                                const nextConfig = buildNodeConfig(globalConfig, { ...node, metadata: { ...node.metadata, ...patch } }, mode, { ...requirements, options: undefined });
-                                if (mode === "image") rememberImageSettings({ model: nextConfig.model, ratio: nextConfig.size, quality: nextConfig.quality, count: nextConfig.count, transparentBackground: nextConfig.transparentBackground });
-                                else rememberVideoSettings({ model: nextConfig.model, ratio: nextConfig.size, seconds: nextConfig.videoSeconds, videoQuality: nextConfig.vquality, generateAudio: nextConfig.videoGenerateAudio, watermark: nextConfig.videoWatermark });
-                            }
-                            onConfigChange(node.id, patch);
-                        }}
-                        capability={mode}
-                        requirements={resolvedRequirements}
-                        onMissingConfig={() => {
-                            if (listComfyUIModelOptions(globalConfig, mode).length) return;
-                            navigateToSettings({ section: "channels", continueCreation: true });
-                        }}
-                        variant="creation"
-                        showConfiguredModelName
-                    />
-                    ) : (
-                        <button
-                            type="button"
-                            className="canvas-composer-model-picker flex !h-7 w-full min-w-0 items-center px-2 text-left !text-[var(--fs-tiny)] !font-normal"
-                            aria-label="暂无模型可用，连接内置算力"
-                            title="暂无模型可用，连接内置算力"
-                            onClick={() => navigateToSettings({ section: "channels", continueCreation: true })}
-                        >
-                            <span className="truncate">暂无模型可用，连接内置算力</span>
-                        </button>
-                    )}
-                </div>
-                <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1">
-                    <ReferenceToolsPopover
-                        canAutoMention={canAutoMention}
-                        autoLinkEnabled={autoLinkEnabled}
-                        onAutoMention={() => updatePrompt(autoMentionedPrompt)}
-                        onAutoLinkEnabledChange={setAutoLinkEnabled}
-                        accent={monochromeAccent}
-                        compact={!expanded}
-                        label={autoLinkLabel}
-                    />
-                    {mode === "text" ? (
-                        <Tooltip title={`文本生成份数（默认 1，可在生成配置中调整）`}>
-                            <InputNumber
-                                size="small"
-                                min={1}
-                                max={15}
-                                value={Math.max(1, Math.min(15, Math.floor(Math.abs(Number(node.metadata?.textCount) || 1))))}
-                                onChange={(value) => onConfigChange(node.id, { textCount: Math.max(1, Math.min(15, Math.floor(Math.abs(Number(value)) || 1))) })}
-                                aria-label="文本生成份数"
-                                className="!w-14 !h-7 [&_.ant-input-number-input]:!text-[var(--fs-tiny)]"
-                            />
-                        </Tooltip>
-                    ) : mode === "image" ? (
-                        // 图片模式下，显示相机配置与镜头配置
-                        <>
-                            <CanvasCameraControlPopover
-                                cameraControl={node.metadata?.cameraControl}
-                                onCameraControlChange={(options) => onConfigChange(node.id, { cameraControl: options })}
-                                theme={theme}
-                                compact={!expanded}
-                            />
-                            <CanvasImageSettingsPopover
-                                config={config}
-                                placement={expanded ? "topRight" : "topLeft"}
-                                buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
-                                onConfigChange={(key, value) => {
-                                    rememberImageSettings(imagePreferencePatch(key, value));
-                                    onConfigChange(node.id, key === "count" ? { count: Number(value) || 1 } : { [key]: value });
-                                }}
-                                onMissingConfig={() => navigateToSettings({ continueCreation: true })}
-                                onOpenChange={expanded ? undefined : onImageSettingsOpenChange}
-                            />
-                        </>
-                    ) : mode === "video" ? (
-                        <>
-                            <CanvasCameraControlPopover
-                                cameraControl={node.metadata?.cameraControl}
-                                onCameraControlChange={(cameraControl) => onConfigChange(node.id, { cameraControl })}
-                                theme={theme}
-                                compact={!expanded}
-                                label="运镜"
-                            />
-                            <CanvasVideoSettingsPopover
-                                config={config}
-                                taskConstraints={videoSettingsConstraints(config, {
-                                    imageCount: requirements.input?.imageCount,
-                                    characterCount: requirements.input?.characterCount,
-                                    videoCount: requirements.input?.videoCount,
-                                    audioCount: requirements.input?.audioCount,
-                                }, node.metadata)}
-                                buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
-                                onConfigChange={(key, value) => {
-                                    rememberVideoSettings(videoPreferencePatch(key, value));
-                                    onConfigChange(node.id, videoConfigPatch(key, value));
-                                }}
-                            >
-                                {h3Model ? <><CanvasH3Controls model={config.model} value={node.metadata?.videoH3Options} onChange={(videoH3Options) => onConfigChange(node.id, { videoH3Options })} /><CanvasH3UnsupportedFrames model={config.model} metadata={node.metadata} onChange={(patch) => onConfigChange(node.id, patch)} /></> : (requirements.input?.videoCount || 0) > 0 && (modelCapabilityConfigFor(config, config.model).video?.operations.includes("extend") || modelCapabilityConfigFor(config, config.model).video?.operations.includes("inpaint")) ? (
-                                    <div className="space-y-1.5 border-t pt-2.5" style={{ borderColor: theme.toolbar.border }}>
-                                        <div className="text-[var(--fs-tiny)] font-semibold" style={{ color: theme.node.muted }}>参考视频模式</div>
-                                        <div className="grid grid-cols-3 gap-1.5">
-                                            {([
-                                                { value: undefined, label: "参考生成" },
-                                                { value: "extend", label: "视频续写" },
-                                                { value: "inpaint", label: "视频局部修改" },
-                                            ] as const).map((item) => {
-                                                const active = (node.metadata?.videoEditOperation || undefined) === item.value;
-                                                return (
-                                                    <button
-                                                        key={item.label}
-                                                        type="button"
-                                                        className="h-8 cursor-pointer rounded-md px-1.5 text-[var(--fs-label)] font-medium transition-colors"
-                                                        style={{ background: active ? theme.toolbar.activeBg : theme.toolbar.itemHover, color: theme.node.text }}
-                                                        onMouseDown={(event) => event.stopPropagation()}
-                                                        onClick={() => onConfigChange(node.id, { videoEditOperation: item.value, size: item.value ? "adaptive" : node.metadata?.size })}
-                                                    >
-                                                        {item.label}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                ) : null}
-                            </CanvasVideoSettingsPopover>
-                        </>
-                    ) : mode === "audio" ? (
-                        <CanvasAudioSettingsPopover
-                            config={config}
-                            buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
-                            onConfigChange={(key, value) => onConfigChange(node.id, audioConfigPatch(key, value))}
-                        />
-                    ) : null}
-                    {renderSubmitButton(expanded)}
-                </div>
-            </div>
-        );
-=======
             }
             activeReferenceCount={activeReferenceCount}
             canAutoMention={canAutoMention}
@@ -611,7 +399,6 @@ export function CanvasNodePromptPanel({ config: configProp, projectId, node, isR
             onSubmit={() => (expanded ? submitExpandedPrompt() : submit())}
         />
     );
->>>>>>> upstream/main
 
     const renderPromptEditor = (expanded: boolean, fill = false) => (
         <CanvasNodePromptEditorSection
@@ -785,72 +572,3 @@ export function CanvasNodePromptPanel({ config: configProp, projectId, node, isR
 }
 
 export { buildNodeConfig };
-<<<<<<< HEAD
-
-function cloudGenerationModelReady(config: AiConfig, model: string | undefined) {
-    const trimmed = model?.trim() || "";
-    if (!trimmed || isComfyUIModelOption(trimmed)) return false;
-    const channel = resolveModelChannel(config, trimmed);
-    return Boolean(channel?.baseUrl?.trim() && channelHasGenerationCredential(channel));
-}
-
-function resolveNodeModelPickerValue(globalConfig: AiConfig, node: CanvasNodeData, mode: CanvasNodeGenerationMode, fallbackModel: string) {
-    if (mode === "text" || mode === "audio") return fallbackModel;
-    const provider = resolveCanvasWorkflowProvider(node.metadata);
-    if (provider === "comfyui") {
-        const workflowId = node.metadata?.comfyUIWorkflowId?.trim();
-        if (workflowId) return encodeComfyUIModelOption(workflowId);
-        return defaultComfyUIModelOption(globalConfig, mode) || fallbackModel;
-    }
-    // 节点已显式选过云端模型时保持该选择。
-    if (node.metadata?.model?.trim()) return fallbackModel;
-    // 全局默认视频/图片模型往往只是占位字符串；无可用凭据时改露本机 ComfyUI，避免下拉空态或点进去跳设置。
-    if (cloudGenerationModelReady(globalConfig, fallbackModel)) return fallbackModel;
-    return defaultComfyUIModelOption(globalConfig, mode) || fallbackModel;
-}
-
-function promptPlaceholder(mode: CanvasNodeGenerationMode, hasImageContent: boolean, hasTextContent: boolean) {
-    if (mode === "video") return "描述你想要生成的画面内容，可用 @ 引用图片、视频、音频或角色";
-    if (mode === "audio") return "描述你想要的音频效果，可用 @ 引用音频";
-    if (mode === "image") return hasImageContent ? "输入新提示词，重新生成当前图片" : "描述要生成的图片内容";
-    return hasTextContent ? "请输入你想要将本段文本修改成什么" : "请输入你想要生成的文本内容";
-}
-
-function imagePreferencePatch(key: keyof AiConfig, value: string) {
-    if (key === "size") return { ratio: value };
-    if (key === "quality") return { quality: value };
-    if (key === "count") return { count: String(Number(value) || 1) };
-    if (key === "transparentBackground") return { transparentBackground: value };
-    return {};
-}
-
-function videoPreferencePatch(key: keyof AiConfig, value: string) {
-    if (key === "size") return { ratio: value };
-    if (key === "videoSeconds") return { seconds: value };
-    if (key === "vquality") return { videoQuality: value };
-    if (key === "videoGenerateAudio") return { generateAudio: value };
-    if (key === "videoWatermark") return { watermark: value };
-    if (key === "videoDraft") return { draft: value };
-    return {};
-}
-
-function videoConfigPatch(key: keyof AiConfig, value: string) {
-    if (key === "videoSeconds") return { seconds: value };
-    if (key === "videoGenerateAudio") return { generateAudio: value };
-    if (key === "videoWatermark") return { watermark: value };
-    if (key === "videoDraft") return { draft: value };
-    if (key === "videoReturnLastFrame") return { returnLastFrame: value };
-    if (key === "videoArkPrivateAssetUpload") return { arkPrivateAssetUpload: value };
-    return { [key]: value };
-}
-
-function audioConfigPatch(key: CanvasAudioSettingKey, value: string) {
-    if (key === "audioVoice") return { audioVoice: value };
-    if (key === "audioFormat") return { audioFormat: value };
-    if (key === "audioSpeed") return { audioSpeed: value };
-    if (key === "audioPitch") return { audioPitch: value };
-    if (key === "audioVolume") return { audioVolume: value };
-    return { audioInstructions: value };
-}
-=======
->>>>>>> upstream/main

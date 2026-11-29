@@ -163,6 +163,7 @@ export function inferProtocolCapabilityFromModel(model: string): ProtocolCapabil
         lower.includes("midjourney") ||
         lower.includes("sdxl") ||
         lower.includes("stable-diffusion") ||
+        // MUJIANG: wan 生图模型误判为视频 (#T1)
         lower.includes("wanx") ||
         /(?:^|[^a-z0-9])wan(?:\d+(?:\.\d+)*)?(?:[-_]?image|[-_]?img)/.test(lower)
     ) {

@@ -19,10 +19,13 @@ const buildCommit = (() => {
     catch { return "unknown"; }
 })();
 const devSession = readDesktopDevelopmentSession(process.env.BEEFTV_DEV_SESSION_FILE);
+// MUJIANG: 本机开发会话优先，默认代理 18080 (#T1)
 const apiProxyTarget = devSession ? new URL(devSession.baseURL).origin : process.env.VITE_API_PROXY_TARGET?.trim() || "http://127.0.0.1:18080";
 const desktopLaunchToken = process.env.VITE_DESKTOP_LAUNCH_TOKEN?.trim();
 const ownerToken = process.env.VITE_OWNER_TOKEN?.trim();
-const apiProxyHeaders = desktopLaunchToken ? { "X-Desktop-Token": desktopLaunchToken } : {};
+const apiProxyHeaders = devSession
+    ? { "X-Desktop-Token": devSession.launchToken, "X-Beeftv-UI-Bootstrap": devSession.uiBootstrapToken }
+    : desktopLaunchToken ? { "X-Desktop-Token": desktopLaunchToken } : {};
 const opsProxyHeaders = {
     ...apiProxyHeaders,
     ...(ownerToken ? { "X-Beeftv-Owner": ownerToken } : {}),
@@ -98,12 +101,9 @@ function webviewSyntaxCompatPlugin(): Plugin {
 }
 
 export default defineConfig({
-<<<<<<< HEAD
-    plugins: [react(), pruneOptionalMediaPlugin(), licenseNoticesPlugin(), ...(devSession ? [desktopDevelopmentGuard()] : [])],
-=======
     base: "./",
-    plugins: [react(), pruneOptionalMediaPlugin(), licenseNoticesPlugin(), webviewSyntaxCompatPlugin()],
->>>>>>> upstream/main
+    // MUJIANG: 本机开发会话 (#T1)
+    plugins: [react(), pruneOptionalMediaPlugin(), licenseNoticesPlugin(), webviewSyntaxCompatPlugin(), ...(devSession ? [desktopDevelopmentGuard()] : [])],
     define: {
         __APP_VERSION__: JSON.stringify(appVersion),
         __BEEFTV_HEAVY_MEDIA_ENABLED__: JSON.stringify(heavyMediaEnabled),
@@ -111,16 +111,16 @@ export default defineConfig({
         "import.meta.env.VITE_BUILD_COMMIT": JSON.stringify(buildCommit),
     },
     server: {
-<<<<<<< HEAD
-        fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/.local/**"] },
-=======
         // The in-app plugin guide renders the docs site page, the single source.
-        fs: { allow: [searchForWorkspaceRoot(webDir), resolve(webDir, "../docs/content/docs/plugins"), resolve(webDir, "../plugin-packages")] },
->>>>>>> upstream/main
+        fs: {
+            allow: [searchForWorkspaceRoot(webDir), resolve(webDir, "../docs/content/docs/plugins"), resolve(webDir, "../plugin-packages")],
+            // MUJIANG: 防读 .local (#T1)
+            deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/.local/**"],
+        },
         proxy: {
             "/api/ops": {
                 target: apiProxyTarget,
-                changeOrigin: true,
+                changeOrigin: !devSession,
                 xfwd: true,
                 ...(Object.keys(opsProxyHeaders).length > 0 ? { headers: opsProxyHeaders } : {}),
             },
@@ -128,12 +128,7 @@ export default defineConfig({
                 target: apiProxyTarget,
                 changeOrigin: !devSession,
                 xfwd: true,
-<<<<<<< HEAD
-                ...(devSession ? { headers: { "X-Desktop-Token": devSession.launchToken, "X-Beeftv-UI-Bootstrap": devSession.uiBootstrapToken } }
-                    : desktopLaunchToken ? { headers: { "X-Desktop-Token": desktopLaunchToken } } : {}),
-=======
                 ...(Object.keys(apiProxyHeaders).length > 0 ? { headers: apiProxyHeaders } : {}),
->>>>>>> upstream/main
             },
         },
     },
