@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"infinite-canvas/backend/internal/desktopstorage"
-	"infinite-canvas/backend/internal/desktopupdate"
 	"infinite-canvas/backend/internal/webviewlock"
 
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -23,14 +22,6 @@ import (
 )
 
 func main() {
-	// The updater helper must run before defaultDataDir/runDesktopApp so a
-	// replacement never opens the user database or data directory.
-	if done, err := desktopupdate.HandleHelperCommand(os.Args); done {
-		if err != nil {
-			log.Fatal(err)
-		}
-		return
-	}
 	if done, err := handleHarnessCommand(os.Args[1:]); done {
 		if err != nil {
 			log.Fatal(err)

@@ -251,7 +251,6 @@ func (a *DesktopApp) installStorageRuntime(path string, runtime *bootstrap.Runti
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.dataDir = path
-	a.clearUpdater()
 	a.boot = desktopBootAttempt{
 		attemptAcquiredLock: true,
 		state: DesktopStartupState{

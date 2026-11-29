@@ -149,18 +149,6 @@ function showFailure(stage: "capability" | "workspace", capabilities: RequiredCa
         if (revealButton) actions.appendChild(revealButton);
     }
 
-    if (typeof desktopApp?.OpenUpdateLogDirectory === "function") {
-        const openDirButton = document.createElement("button");
-        openDirButton.type = "button";
-        openDirButton.style.cssText =
-            "padding:8px 14px;border:1px solid var(--user-border-strong,rgba(128,128,128,0.36));border-radius:var(--button-radius,8px);background:transparent;color:inherit;font-family:inherit;font-size:var(--typ-caption,13px);line-height:20px;font-weight:550;cursor:pointer";
-        openDirButton.textContent = "打开数据目录";
-        openDirButton.onclick = () => {
-            void desktopApp.OpenUpdateLogDirectory!();
-        };
-        actions.appendChild(openDirButton);
-    }
-
     const evidence = document.createElement("pre");
     evidence.style.cssText =
         "margin:16px 0 0;padding:12px;border-radius:var(--user-radius-control,8px);background:var(--user-surface-muted,rgba(128,128,128,0.14));white-space:pre-wrap;font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:var(--fs-caption,12px);line-height:20px";

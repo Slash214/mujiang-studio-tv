@@ -196,9 +196,6 @@ beforeAll(async () => {
                                                 window.exportedPayloads.push(payload);
                                                 return "D:\\\\BeefTV-Workspace\\\\diagnostics\\\\exported-002.zip";
                                             },
-                                            OpenUpdateLogDirectory: async () => {
-                                                window.openDirCalls += 1;
-                                            },
                                         },
                                     },
                                 };
@@ -320,9 +317,6 @@ test("desktop boot failure avoids importing application stores, prevents cross-s
         expect(parsed.description).toBe("startup_failure:desktop_boot:workspace_locked");
         expect(parsed.clientEvents.some((event: any) => event.code === "workspace_bootstrap_failed" && event.reason === "workspace_locked")).toBe(true);
         expect(await page.evaluate(() => (window as any).readDiagRaw("previous-workspace"))).toBeNull();
-
-        await page.getByRole("button", { name: "打开数据目录", exact: true }).click();
-        expect(await page.evaluate(() => (window as any).openDirCalls)).toBe(1);
 
         await page.getByRole("button", { name: "重新加载", exact: true }).click();
         await page.getByTestId("workspace-ready").waitFor();

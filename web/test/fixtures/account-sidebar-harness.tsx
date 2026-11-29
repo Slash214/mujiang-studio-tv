@@ -5,7 +5,6 @@ import { MemoryRouter } from "react-router";
 import { BeefTVConnectionProvider } from "@/components/layout/beeftv-connection-provider";
 import { WorkspaceSidebarNav } from "@/components/layout/workspace-sidebar-nav";
 import { WorkspaceSidebarAccount } from "@/components/layout/workspace-sidebar-account";
-import { WorkspaceSidebarSocialLinks } from "@/components/layout/workspace-sidebar-social-links";
 import { getAntThemeConfig, getWorkspaceAntThemeConfig } from "@/lib/app-theme";
 import { applySkinTheme, DEFAULT_CLASSIC_SKIN, duplicateSkinDefinition, type SkinModeTokens } from "@/lib/skin-themes";
 import { normalizePublicAppearance, useAppearanceStore } from "@/stores/use-appearance-store";
@@ -77,7 +76,6 @@ function Harness() {
                                     <>
                                         <Button onClick={() => setCollapsed((value) => !value)}>切换侧栏收起</Button>
                                         <div style={{ width: collapsed ? 56 : 240 }}>
-                                            <WorkspaceSidebarSocialLinks collapsed={collapsed} onExpand={() => setCollapsed(false)} />
                                             <WorkspaceSidebarAccount collapsed={collapsed} />
                                         </div>
                                     </>

@@ -23,13 +23,6 @@
 </p>
 
 <p align="center">
-  <a href="https://beeftv.cn/"><img src="assets/readme/button-website.svg" width="180" alt="Visit the BeefTV website"></a>
-  <a href="https://github.com/glanderness/BeefTV/releases/latest"><img src="assets/readme/button-download.svg" width="175" alt="Download BeefTV desktop app"></a>
-  <a href="https://beeftv.cn/assets/beeftv-wecom-qr.png"><img src="assets/readme/button-community.svg" width="185" alt="Scan to join the BeefTV community"></a>
-  <a href="https://x.com/beefnoode"><img src="assets/readme/button-x.svg" width="180" alt="Follow @beefnoode on X"></a>
-</p>
-
-<p align="center">
   <a href="README.md">简体中文</a> ·
   <a href="#recent-updates">Recent updates</a> ·
   <a href="#product-demo">Product demo</a> ·
@@ -50,50 +43,6 @@
 - **[v2.4.5](https://github.com/glanderness/BeefTV/releases/tag/v2.4.5)** — Improved built-in assistant reliability, and added automatic model and pricing sync for official compute, reference audio connections and direct upload, and automatic fallback playback for videos with sound but no picture.
 
 [All releases and detailed notes](https://github.com/glanderness/BeefTV/releases)
-
-## Special thanks
-
-Thank you to the partners, sponsors, and customers supporting BeefTV's continued development.
-
-If you would also like to sponsor the BeefTV open source project and contribute to the AIGC open source community, see [Commercial licensing and sponsorship](#commercial-licensing-and-sponsorship).
-
-<table>
-  <tr><th width="26%" align="center">Acknowledgements</th><th align="center">About</th></tr>
-  <tr>
-    <td align="center" valign="middle"><img src="assets/readme/partner-ll2.png" width="32" height="32" alt="ll2.cn icon"><br><strong>ll2.cn</strong></td>
-    <td><a href="https://hub.ll2.cn?p=rw6t">ll2.cn</a> | Self-operated compute infrastructure · Direct official contracts at wholesale rates. MiniMax-H3 at CNY 0.05/second (self-hosted, full-capability 768P); deepseek-v4.1-flash at 40% of the official price; Seedance series from 30% off; super-resolution at CNY 0.018/second; Vega series from 40% off.</td>
-  </tr>
-  <tr>
-    <td align="center" valign="middle"><img src="assets/readme/partner-ysdui.png" width="32" height="32" alt="Yinsheng Yunshu Yisuan icon"><br><strong>银盛·云枢壹算</strong></td>
-    <td><a href="https://www.ysdui.cn/">Yinsheng Yunshu Yisuan</a> is a one-stop enterprise AI services platform under Yinsheng Communications Co., Ltd., providing compute resources and AI product solutions for businesses. Special thanks to Yinsheng Yunshu Yisuan for its compute resources and ecosystem support for this project.</td>
-  </tr>
-  <tr>
-    <td align="center" valign="middle"><img src="assets/readme/partner-infistar.png" width="32" alt="Infistar.cc Infinite Star logo"><br><strong>Infistar.cc 无限星河</strong></td>
-    <td>
-      Thanks to <a href="https://www.infistar.cc/register?aff=KBR9PG8Z&amp;ref_source=link">Infistar.cc Infinite Star</a> for sponsoring BeefTV! Its multi-model API service supports AI image, video, short drama, and multimedia creation workflows.<br>
-      <strong>⚙ One-click setup:</strong> Select <strong>Infistar AI (无限星河 AI)</strong> under BeefTV Settings → Model Services → Connect Your Model Service → Partners and enter your API key to use 38 built-in text, image, and video presets.<br>
-      <strong>✨ Model selection:</strong> Access Claude, GPT, Gemini, DeepSeek, and a range of image and video generation models for scripts, storyboards, assets, and finished productions.<br>
-      <strong>🏷 Pricing and service:</strong> Some models are available for as little as 1% of official pricing, with CNY settlement and technical support. Refer to the platform for available models and current pricing.<br>
-      <strong>🎁 BeefTV exclusive offer:</strong> <a href="https://www.infistar.cc/register?aff=KBR9PG8Z&amp;ref_source=link">Register through the exclusive referral link</a> to receive CNY 5 in trial credits, subject to the campaign's eligibility terms.
-    </td>
-  </tr>
-  <tr>
-    <td align="center" valign="middle"><img src="assets/readme/partner-compshare-transparent.png" width="96" alt="CompShare by UCloud logo"><br><strong>CompShare by UCloud</strong></td>
-    <td><a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_BeefTV">CompShare by UCloud</a> offers affordable H3 video generation with text-to-video, first- and last-frame controls, and all-in-one references. It supports videos up to 30 seconds long and up to 4K resolution, with 768p generation at CNY 0.08 per second. The service offers API access, high concurrency for enterprises, and self-service invoicing. <a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_BeefTV">Register through the exclusive referral link</a> to claim free credits.</td>
-  </tr>
-  <tr>
-    <td align="center" valign="middle"><img src="assets/readme/partner-tencent-cloud.png" width="32" height="32" alt="Tencent Cloud icon"><br><strong>Tencent Cloud</strong></td>
-    <td><a href="https://cloud.tencent.com/">Tencent Cloud</a> provides cloud computing, AI, and audio and video services, including media storage, processing, and delivery, for developers and enterprises. Special thanks to Tencent Cloud for its compute resources and ecosystem support for this project.</td>
-  </tr>
-  <tr>
-    <td align="center" valign="middle"><img src="assets/readme/partner-byteplus.png" width="32" height="32" alt="BytePlus icon"><br><strong>BytePlus</strong></td>
-    <td><a href="https://www.byteplus.com/en">BytePlus</a> draws on ByteDance's technology to offer generative AI, cloud infrastructure, and audio and video solutions to enterprises worldwide. Special thanks to the BytePlus Overseas Incubator for its compute resources and ecosystem support for this project.</td>
-  </tr>
-  <tr>
-    <td align="center" valign="middle"><img src="assets/readme/partner-pccooler.png" width="120" alt="PCCOOLER logo"><br><strong>PCCOOLER</strong></td>
-    <td><a href="https://www.cpspccooler.cn/">PCCOOLER</a> is a publicly listed company specializing in high-performance computing hardware and cooling systems, with products including modular AI PCs and AI workstations. Combining PCCOOLER's hardware R&amp;D capabilities with BeefTV's AIGC software ecosystem, the two teams will explore integrated hardware and software solutions for local AI creation.</td>
-  </tr>
-</table>
 
 ## Product demo
 
@@ -198,18 +147,6 @@ BeefTV also includes project and personal asset libraries, asynchronous tasks, m
 3. Create a canvas, add reference media, and describe your goal to the creative assistant. You can also start creating directly with nodes.
 
 See [Quick Start](QUICKSTART.md) for model setup and building from source, and the [desktop release guide](docs/desktop-release.md) for packaging requirements.
-
-## Commercial licensing and sponsorship
-
-For commercial use or derivative development based on BeefTV, please obtain official authorization from the BeefTV team. To learn about commercial licensing options, scan the QR code below to add me on WeCom and include **“BeefTV 授权”** in your contact request.
-
-BeefTV is also open to sponsorship. If you would like more people to discover and use your compute service or product through BeefTV, scan the WeCom QR code below and include “BeefTV 赞助” in your contact request.
-
-BeefTV has grown to over 2.5K stars, 480 forks, and a community of more than 2,000 members. The team has also established close partnerships with several sponsors.
-
-<p align="center">
-  <img src="assets/readme/commercial-license-wecom.jpg" width="200" alt="WeCom QR code for BeefTV commercial licensing and sponsorship inquiries">
-</p>
 
 ## Contributing and license
 

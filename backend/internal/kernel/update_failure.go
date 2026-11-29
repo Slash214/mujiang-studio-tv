@@ -225,31 +225,6 @@ func ParseUpdateFailureMeta(text string) (UpdateFailureMeta, bool) {
 	return meta, found
 }
 
-// ClassifyWindowsUpdateErrno maps a Win32 error code to a safe closed reason.
-func ClassifyWindowsUpdateErrno(code uint32) UpdateFailureReason {
-	if IsWindowsDiskFullCode(code) {
-		return UpdateReasonDiskFull
-	}
-	switch code {
-	case Win32ErrorFileNotFound, Win32ErrorPathNotFound:
-		return UpdateReasonFileNotFound
-	case Win32ErrorAccessDenied:
-		return UpdateReasonPermissionDenied
-	case Win32ErrorSharingViolation:
-		return UpdateReasonSharingViolation
-	case Win32ErrorLockViolation:
-		return UpdateReasonLockViolation
-	case Win32ErrorVirusInfected, Win32ErrorVirusDeleted:
-		return UpdateReasonVirusBlocked
-	case Win32ErrorElevationRequired:
-		return UpdateReasonElevationRequired
-	case Win32ErrorAccessDisabledByPolicy:
-		return UpdateReasonPolicyBlocked
-	default:
-		return ""
-	}
-}
-
 // ClassifyUpdateFailureText maps raw local/update error text to a safe closed
 // reason code without returning any part of the raw message.
 func ClassifyUpdateFailureText(text string) UpdateFailureReason {

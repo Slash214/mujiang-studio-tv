@@ -23,9 +23,6 @@ func TestProfileDirForExecutable(t *testing.T) {
 		t.Fatalf("PrepareAndLeaseProfile failed: %v", err)
 	}
 	release()
-	if err := WaitAndReclaimUnownedProfile(portable, 20*time.Millisecond, 20*time.Millisecond); err != nil {
-		t.Fatalf("missing lockfile should succeed immediately: %v", err)
-	}
 
 	exe := filepath.Join(t.TempDir(), "BeefTV.exe")
 	defDir := filepath.Join(t.TempDir(), "default-ws")

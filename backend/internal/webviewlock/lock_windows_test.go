@@ -76,9 +76,11 @@ func TestWindowsRestartManagerDetectsHeldLockWithoutKillingNonWebViewProcess(t *
 		closeLock()
 	}()
 	start := time.Now()
-	if err := WaitAndReclaimUnownedProfile(profileDir, 1500*time.Millisecond, 200*time.Millisecond); err != nil {
-		t.Fatalf("WaitAndReclaimUnownedProfile: %v", err)
+	release, err := PrepareAndLeaseProfile(profileDir, false, 1500*time.Millisecond, 200*time.Millisecond)
+	if err != nil {
+		t.Fatalf("PrepareAndLeaseProfile: %v", err)
 	}
+	release()
 	if elapsed := time.Since(start); elapsed > 1200*time.Millisecond {
 		t.Fatalf("expected prompt return once lockfile released, took %v", elapsed)
 	}
@@ -122,11 +124,6 @@ func TestSecondWorkspaceSkipsReclamationWhilePrimaryHoldsSharedProfileLease(t *t
 	}
 	if terminateCalls.Load() != 0 {
 		t.Fatalf("expected 0 terminate calls while primary lease active, got %d", terminateCalls.Load())
-	}
-
-	// An updater helper checking the profile while Workspace A/B are running must also skip immediately.
-	if err := WaitAndReclaimUnownedProfile(profileDir, 2*time.Second, 500*time.Millisecond); err != nil {
-		t.Fatalf("WaitAndReclaimUnownedProfile while leased: %v", err)
 	}
 }
 
@@ -185,7 +182,7 @@ func TestFilterOrphanWebViewHoldersProtectsLiveParentAndReportsAccessDenied(t *t
 		terminateProcessFn = prevTerminate
 	}()
 
-	err := WaitAndReclaimUnownedProfile(profileDir, 20*time.Millisecond, 20*time.Millisecond)
+	_, err := PrepareAndLeaseProfile(profileDir, false, 20*time.Millisecond, 20*time.Millisecond)
 	if !errors.Is(err, ErrElevatedWebViewResidual) {
 		t.Fatalf("expected ErrElevatedWebViewResidual when OpenProcess returns ERROR_ACCESS_DENIED, got %v", err)
 	}
@@ -219,7 +216,7 @@ func TestUnreadableLockfileAndRestartManagerFailureFailClosed(t *testing.T) {
 	findLockHoldersFn = func(string) ([]lockHolder, error) {
 		return nil, windows.ERROR_ACCESS_DENIED
 	}
-	if err := WaitAndReclaimUnownedProfile(profileDir, 10*time.Millisecond, 10*time.Millisecond); !errors.Is(err, ErrElevatedWebViewResidual) {
+	if _, err := PrepareAndLeaseProfile(profileDir, false, 10*time.Millisecond, 10*time.Millisecond); !errors.Is(err, ErrElevatedWebViewResidual) {
 		t.Fatalf("expected ErrElevatedWebViewResidual when RmGetList fails on held lockfile, got %v", err)
 	}
 

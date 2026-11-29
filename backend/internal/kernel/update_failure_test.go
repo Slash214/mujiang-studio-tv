@@ -42,28 +42,4 @@ func TestUpdateFailureVocabularyAndWindowsErrnoMapping(t *testing.T) {
 			t.Fatalf("text marker %q maps to non-allowlisted reason %q", item.marker, item.reason)
 		}
 	}
-
-	winCases := map[uint32]UpdateFailureReason{
-		Win32ErrorFileNotFound:           UpdateReasonFileNotFound,
-		Win32ErrorPathNotFound:           UpdateReasonFileNotFound,
-		Win32ErrorAccessDenied:           UpdateReasonPermissionDenied,
-		Win32ErrorSharingViolation:       UpdateReasonSharingViolation,
-		Win32ErrorLockViolation:          UpdateReasonLockViolation,
-		Win32ErrorHandleDiskFull:         UpdateReasonDiskFull,
-		Win32ErrorDiskFull:               UpdateReasonDiskFull,
-		Win32ErrorVirusInfected:          UpdateReasonVirusBlocked,
-		Win32ErrorVirusDeleted:           UpdateReasonVirusBlocked,
-		Win32ErrorElevationRequired:      UpdateReasonElevationRequired,
-		Win32ErrorAccessDisabledByPolicy: UpdateReasonPolicyBlocked,
-		9999:                             "",
-	}
-	for code, want := range winCases {
-		got := ClassifyWindowsUpdateErrno(code)
-		if got != want {
-			t.Fatalf("ClassifyWindowsUpdateErrno(%d) = %q, want %q", code, got, want)
-		}
-		if got != "" && !got.Valid() {
-			t.Fatalf("ClassifyWindowsUpdateErrno(%d) returned non-allowlisted reason %q", code, got)
-		}
-	}
 }

@@ -23,7 +23,6 @@ import {
     type UserPromptCustomization,
     type UserPromptPreference,
 } from "@/services/api/prompt-preferences";
-import { DesktopUpdateSaveInProgressError, registerDesktopUpdatePreparation } from "@/services/desktop-update-preparation";
 
 type CustomizationMode = UserPromptCustomization["mode"];
 
@@ -51,7 +50,6 @@ export function PromptPreferencesPane() {
     const [hasCustomVideoReverse, setHasCustomVideoReverse] = useState(() => hasCustomReversePrompt("video"));
 
     const pendingWrites = useRef(0);
-    const dirtyRef = useRef(false);
     const [loadError, setLoadError] = useState("");
     const requestIdRef = useRef(0);
 
@@ -104,19 +102,6 @@ export function PromptPreferencesPane() {
     const templateDirty = Boolean(selected) && (mode !== savedMode || activeContent !== savedActiveContent);
     const reverseDirty = imageReverseDraft.trim() !== savedImageReverse.trim() || videoReverseDraft.trim() !== savedVideoReverse.trim();
     const anyDirty = templateDirty || reverseDirty;
-    dirtyRef.current = anyDirty;
-
-    useEffect(
-        () =>
-            registerDesktopUpdatePreparation(
-                () => {
-                    if (pendingWrites.current > 0) throw new DesktopUpdateSaveInProgressError();
-                    if (dirtyRef.current) throw new Error("请先保存或放弃提示词设置中的改动。");
-                },
-                () => pendingWrites.current > 0,
-            ),
-        [],
-    );
 
     const restoreDraft = (preference = selected) => {
         const customization = preference?.customization;

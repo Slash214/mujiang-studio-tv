@@ -1,0 +1,69 @@
+.app-workspace-sidebar-utility-row {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.app-workspace-sidebar-utility-row:not(.is-collapsed) {
+    padding-inline: 2px 4px;
+}
+
+.app-workspace-sidebar-utility-row:not(.is-collapsed) > .app-workspace-official-account {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.app-workspace-sidebar-utility-row.is-collapsed {
+    flex-direction: column;
+    justify-content: center;
+}
+
+.app-workspace-theme-trigger {
+    display: inline-flex;
+    flex: none;
+}
+
+.app-workspace-theme-action {
+    display: inline-flex;
+    width: 32px;
+    height: 32px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: var(--r-md);
+    padding: 0;
+    background: transparent;
+    color: var(--user-ink-muted, var(--foreground));
+    cursor: pointer;
+}
+
+.app-workspace-theme-action:hover,
+.app-workspace-theme-action:focus-visible {
+    background: var(--user-surface-hover, color-mix(in srgb, var(--foreground) 8%, transparent));
+    color: var(--user-ink, var(--foreground));
+}
+
+.app-workspace-theme-action:focus-visible {
+    outline: 2px solid var(--user-accent, var(--ring));
+    outline-offset: 2px;
+}
+
+.app-workspace-sidebar-tooltip .app-workspace-sidebar-tooltip-content {
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: 7px 10px;
+    background: var(--popover);
+    box-shadow: var(--elevation-overlay);
+    color: var(--user-ink, var(--foreground));
+    font-size: var(--fs-caption);
+    font-weight: 500;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.app-workspace-sidebar-tooltip .ant-tooltip-arrow::before {
+    background: var(--popover);
+}

@@ -102,30 +102,6 @@ func prepareAndLeasePlatformProfile(profileDir string, sameWorkspaceActive bool,
 	}, nil
 }
 
-func waitAndReclaimPlatformProfile(profileDir string, gracefulWait, reclaimWait time.Duration) error {
-	if profileDir == "" {
-		return nil
-	}
-	leaseHandle, err := openHostLeaseFile(profileDir)
-	if err != nil {
-		if errors.Is(err, ErrElevatedWebViewResidual) {
-			return err
-		}
-		return nil
-	}
-	defer windows.CloseHandle(leaseHandle)
-
-	var ov windows.Overlapped
-	if exErr := windows.LockFileEx(leaseHandle, windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov); exErr != nil {
-		// Another live BeefTV workspace owns this profile; never touch its WebView2.
-		return nil
-	}
-	defer func() {
-		_ = windows.UnlockFileEx(leaseHandle, 0, 1, 0, &ov)
-	}()
-	return reclaimUnderExclusiveLease(profileDir, false, gracefulWait, reclaimWait)
-}
-
 func openHostLeaseFile(profileDir string) (windows.Handle, error) {
 	if err := os.MkdirAll(profileDir, 0o700); err != nil {
 		if errors.Is(err, os.ErrPermission) || errors.Is(err, windows.ERROR_ACCESS_DENIED) {

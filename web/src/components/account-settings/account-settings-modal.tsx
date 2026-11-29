@@ -6,7 +6,6 @@ import { useNavigate } from "react-router";
 import { AppChangelogButton, APP_VERSION, formatAppVersionLabel } from "@/components/layout/app-changelog-modal";
 import { useBeefTVConnection } from "@/components/layout/beeftv-connection-provider";
 import { AppModal } from "@/components/ui/product/app-modal";
-import { useDesktopUpdate } from "@/hooks/use-desktop-update";
 import { useNetworkProxySetting } from "@/hooks/use-network-proxy-setting";
 import {
     getTaskCompletionSoundEnabled,
@@ -42,8 +41,7 @@ export function AccountSettingsModal({ open, onClose }: { open: boolean; onClose
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const theme = useThemeStore((state) => state.preference);
     const setTheme = useThemeStore((state) => state.setTheme);
-    const { state: updateState } = useDesktopUpdate();
-    const installedVersion = formatAppVersionLabel(updateState.currentVersion || APP_VERSION);
+    const installedVersion = formatAppVersionLabel(APP_VERSION);
     const { connection, syncing, catalogSyncFailed, retryCatalog, busy } = useBeefTVConnection();
     const {
         status: proxyStatus,
