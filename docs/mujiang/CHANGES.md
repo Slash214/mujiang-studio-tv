@@ -8,6 +8,7 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 | --- | --- | --- |
 | `.github/workflows/publish-images.yml` | 25 | fork 不发布镜像。 |
 | `backend/cmd/desktop/app.go` | 176 | 桌面端打开幕匠仓库。 |
+| `backend/internal/workspace/provider_config.go` | 工作区模型配置读写 | 第 180 行的保存钩子调用幕匠渠道登记函数；保存启用的 ComfyUI 工作流时，在同一修订内补入幕匠视频渠道。离线迁移复用 `workspace/mujiang_comfyui.go` 的转换，并通过只读接口取得脱敏的已存字段及对应修订号。 |
 | `backend/cmd/server/main.go` | 33、69 | 本机开发会话（13000/18080）读取启动配置，并向代理交接临时凭据。 |
 | `web/index.html` | 7、25 | 幕匠标题、描述、图标和启动画面；同时保留上游的 `<base>` 与 `globals.css` 链接。 |
 | `web/src/application.tsx` | 6 | 引入幕匠品牌样式。 |
@@ -73,3 +74,19 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 - `web/test/workflow-usage-slot.test.ts`
 
 设置 local-gen 分区移交 #11/plugin-web。用途槽位 store、字段绑定和参考槽由插件 PR 在 `web/src/mujiang/` 重做。
+
+## 本机 ComfyUI 协议插件（路线 B）
+
+| 上游文件 | 改动 |
+| --- | --- |
+| `backend/internal/plugins/runtime.go` | 第 6 行引入启动日志；第 122–125 行通过已安装插件的能力目录按修订号升级渠道配置。 |
+| `backend/internal/plugins/bootstrap.go` | 源码工作台启动时发现同级 `plugins/mujiang-comfyui` 并登记模块。 |
+| `backend/internal/plugins/persist.go` | 只为随源码加载的幕匠提供方绑定当前工作区的工作流读取函数。 |
+| `backend/internal/protocol/module.go` | 允许模块持有按调用读取工作区选项的函数。 |
+| `backend/internal/generation/module_provider.go` | 目录请求传工作流摘要，提交传所选定义，查询沿用任务号。 |
+
+幕匠新增代码在 `plugins/mujiang-comfyui/`、`backend/internal/mujiang/comfyui/`、`backend/internal/plugins/mujiang_comfyui_test.go` 和 `scripts/mujiang/migrate-comfyui-nodes.py`。
+
+渠道登记在 `backend/internal/workspace/mujiang_comfyui.go`，测试在同目录的 `mujiang_comfyui_test.go`。能力升级在 `backend/internal/plugins/mujiang_channel.go`。三档时长的任务提交与插件工作流验证在 `backend/internal/bootstrap/mujiang_video_test.go`。
+
+图中成片音轨的能力判定在 `backend/internal/workspace/mujiang_audio.go`。任务提交测试使用 `backend/internal/bootstrap/testdata/mujiang-audio-client.ts` 从工作区配置构建新画布节点请求。

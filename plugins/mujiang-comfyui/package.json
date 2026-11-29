@@ -1,0 +1,48 @@
+{
+  "name": "mujiang-comfyui",
+  "version": "0.2.0",
+  "description": "将幕匠 IV2、T2V 与 FastH3 参考视频工作流接入 BeefTV。",
+  "type": "module",
+  "license": "Apache-2.0",
+  "keywords": [
+    "beeftv-plugin",
+    "comfyui",
+    "workflow",
+    "image",
+    "video",
+    "audio"
+  ],
+  "beeftv": {
+    "name": "幕匠 ComfyUI",
+    "contributes": {
+      "providers": [
+        {
+          "id": "mujiang-comfyui",
+          "label": "ComfyUI",
+          "module": "./provider.mjs",
+          "capabilities": [
+            "video"
+          ],
+          "scopes": [
+            "user.custom-channel",
+            "canvas",
+            "creation",
+            "agent"
+          ],
+          "baseUrl": "http://127.0.0.1:8188",
+          "auth": {
+            "type": "none"
+          }
+        }
+      ]
+    }
+  },
+  "files": [
+    "presets.json",
+    "provider.mjs",
+    "lib",
+    "README.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "author": "BeefTV"
+}

@@ -258,3 +258,17 @@ func TestModuleProviderStripsRawBaseMarkerOnSubmitAndQuery(t *testing.T) {
 		t.Fatalf("module provider with raw # base failed: result=%#v err=%v", result, err)
 	}
 }
+
+func TestModuleHostCallInvalidConfigIsPreparationError(t *testing.T) {
+	provider := protocol.ModuleProvider{WorkspaceOptions: func(string, string) (any, error) {
+		t.Fatal("invalid config reached workspace lookup")
+		return nil, nil
+	}}
+	for _, args := range []map[string]any{nil, {"config": "invalid"}, {"config": map[string]any(nil)}} {
+		_, err := moduleHostCall(provider, "submit", args)
+		var preparation RequestPreparationError
+		if !errors.As(err, &preparation) {
+			t.Fatalf("expected preparation error, got %v", err)
+		}
+	}
+}

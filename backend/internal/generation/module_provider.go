@@ -36,6 +36,11 @@ func runModuleProviderTask(ctx context.Context, input Input, provider protocol.M
 		request.Extra["idempotencyKey"] = key
 		var created protocol.CreateResult
 		if err := callModuleProvider(WithRequestKind(ctx, "create"), input, provider, "submit", request, "", &created); err != nil {
+			// MUJIANG: Loading a removed or invalid saved workflow failed before submission.
+			var preparation RequestPreparationError
+			if errors.As(err, &preparation) {
+				return nil, err
+			}
 			return nil, SubmissionUnknownError{Cause: err}
 		}
 		taskID = created.TaskID
@@ -149,6 +154,19 @@ func ListModuleProviderModels(ctx context.Context, provider protocol.ModuleProvi
 
 // moduleHostCall 组装一次插件宿主调用。进程按安装包指纹区分，从文件夹重新加载后换上新代码。
 func moduleHostCall(provider protocol.ModuleProvider, method string, args map[string]any) (pluginhost.Call, error) {
+	// MUJIANG: Polling only needs the upstream task ID, even after a workflow is removed.
+	if provider.WorkspaceOptions != nil && method != "query" {
+		config, ok := args["config"].(map[string]any)
+		if !ok || config == nil {
+			return pluginhost.Call{}, RequestPreparationError{Cause: errors.New("插件调用缺少有效配置")}
+		}
+		request, _ := args["request"].(protocol.GenerationRequest)
+		options, err := provider.WorkspaceOptions(method, request.Model)
+		if err != nil {
+			return pluginhost.Call{}, RequestPreparationError{Cause: err}
+		}
+		config["workflows"] = options
+	}
 	if !filepath.IsAbs(provider.Module) {
 		return pluginhost.Call{}, fmt.Errorf("插件 %s 的生成接口没有安装目录", provider.Plugin)
 	}
