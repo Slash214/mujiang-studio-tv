@@ -17,12 +17,17 @@ import (
 // Service per call, so a Service-local mutex cannot serialize install or
 // availability updates.
 type Service struct {
-	runtime *Runtime
-	store   Store
+	runtime        *Runtime
+	store          Store
+	localWorkspace bool
 }
 
 func New(runtime *Runtime, store Store) *Service {
 	return &Service{runtime: runtime, store: store}
+}
+
+func NewLocalWorkspace(runtime *Runtime, store Store) *Service {
+	return &Service{runtime: runtime, store: store, localWorkspace: true}
 }
 
 func (s *Service) durableStore() Store {
@@ -161,6 +166,10 @@ func (s *Service) StatesForUser(actor *model.User) (map[string]StateView, error)
 }
 
 func (s *Service) stateForUser(actor *model.User, pluginID string, items []View) (StateView, error) {
+	// The local workspace exposes native ComfyUI without plugin activation.
+	if s.localWorkspace && pluginID == WorkflowComfyUILocal {
+		return StateView{PluginID: pluginID, PlatformAvailable: true, UserEnabled: true, EffectiveEnabled: true, CanConfigure: true}, nil
+	}
 	runtimePlugin, hasRuntime := ByID(items, pluginID)
 	source := "bundled"
 	if hasRuntime {

@@ -143,6 +143,8 @@ curl -s -X POST http://127.0.0.1:8082/inference \
 
 ## 本机 ComfyUI 工作流
 
+本地工作区默认启用原生 ComfyUI；插件状态接口与任务执行使用同一启用规则，不需要先激活云端插件。更新代码不会替换已保存的工作流、字段映射或模型配置。
+
 ### Qwen Image 2.1 图片工作流
 
 `scripts/prepare-qwen-image-workflows.mjs` 接收文生图 API JSON、图片编辑子图 JSON 和一个新的输出目录，保留原文件并生成用于接入的 API JSON 与字段映射。脚本不保存工作区配置，也不提交生成任务；安装时应使用带 `expectedRevision` 的工作区模型配置接口，仅追加条目，保留既有工作流及默认绑定。
@@ -156,6 +158,16 @@ curl -s -X POST http://127.0.0.1:8082/inference \
 本机图片和视频任务分别使用 `comfyui-local-image`、`comfyui-local-video` 接口类型，由任务准入和工作流执行器共同识别。配置需要 ComfyUI 地址及非空的 API 格式 `workflowJson`，不要求云端 API Key。普通编辑器工作流需先在 ComfyUI 中导出为 API 格式。
 
 ComfyUI 地址仍受上游地址校验约束。本机或局域网部署需通过 `CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS` 精确放行实际主机；配置保存成功不代表服务已启动或模型、节点已齐全。联调时应分别验证图片与视频任务成功、资源可读取，以及结果已绑定到画布节点。
+
+### FastH3 Omni 参考工作流
+
+`fixtures/workflows/fasth3-omni-r2v-8step.json` 是独立的 ComfyUI API 模板，使用 FastH3 Omni INT8 主模型、原始编码器和 VAE、8 步采样，保留原工作流的注意力设置，不叠加人物写实或 Turbo LoRA。导入「参考主体生视频」后检查字段映射，显式选中的 Omni 工作流不会因添加视频参考而自动切换到其他视频工作流。
+
+模板支持 9 张图片、3 段视频、3 段独立音频，总数最多 12，至少一张图片或一段视频。平台提交前在任务副本上移除未使用的空引用槽位；保存的模板和原工作流不变。提示词直接传给条件节点，使用 `<Picture 1>`、`<Video 1>`、`<Audio 1>` 按各类型输入顺序引用。
+
+视频通过 VideoHelperSuite 的 `VHS_LoadVideo` 按 24 FPS 读取，当前模板仅引用视频画面，声音通过独立音频槽输入，避免原生条件节点将视频声轨占用到 `<Audio n>` 编号。需要视频原声时，先提取为独立音频再引用。参考视频建议 2–15 秒；当前原生节点会截取超过目标输出时长的视频，不能将其视为完整长视频理解。默认 5 秒会按 H3 的 `17k+5` 帧约束对齐到 124 帧（约 5.17 秒）。
+
+模板中的空文件名由平台替换，不能在 ComfyUI 中不填写素材直接运行。导入、节点检查和测试通过只表示接线与参数合同成立，画面与声音效果仍需要单独生成验收。
 
 ## Docker 开发
 

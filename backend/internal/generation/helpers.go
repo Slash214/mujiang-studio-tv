@@ -51,7 +51,7 @@ func writeMediaPart(writer *multipart.Writer, field string, media Media) error {
 	if err != nil {
 		return err
 	}
-	filename := mediaFilename(media, mimeType)
+	filename := MediaFilename(media, mimeType)
 	header := make(textproto.MIMEHeader)
 	header.Set("Content-Disposition", mime.FormatMediaType("form-data", map[string]string{"name": field, "filename": filename}))
 	header.Set("Content-Type", mimeType)
@@ -63,7 +63,7 @@ func writeMediaPart(writer *multipart.Writer, field string, media Media) error {
 	return err
 }
 
-func mediaFilename(media Media, mimeType string) string {
+func MediaFilename(media Media, mimeType string) string {
 	base := strings.TrimSpace(media.ID)
 	if base == "" {
 		base = "reference"

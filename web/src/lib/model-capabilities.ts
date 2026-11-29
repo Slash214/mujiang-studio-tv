@@ -174,9 +174,16 @@ export function pluginWorkflowCapabilityConfig(protocol: ModelProtocol, workflow
 }
 
 export function modelCapabilityConfigFor(
-    config: { channels: Array<{ id: string; models: string[]; baseUrl?: string; credentialRef?: string; interfaceType?: ModelProtocol; modelProfiles?: Array<{ model: string; capability?: string; capabilityConfig?: ModelCapabilityConfig; protocol?: ModelProtocol; imageCapabilitiesVersion?: string; videoCapabilitiesVersion?: string }> }> },
+    config: { channels: Array<{ id: string; models: string[]; baseUrl?: string; credentialRef?: string; interfaceType?: ModelProtocol; modelProfiles?: Array<{ model: string; capability?: string; capabilityConfig?: ModelCapabilityConfig; protocol?: ModelProtocol; imageCapabilitiesVersion?: string; videoCapabilitiesVersion?: string }> }>; taskWorkflowProvider?: string; comfyUI?: { workflowId: string; workflows: Array<{ workflowId: string; workflowJson?: Record<string, unknown>; fields?: WorkflowVideoFieldLike[] }> } },
     model: string,
 ): ModelCapabilityConfig {
+    if (config.taskWorkflowProvider === "comfyui" || model.startsWith("comfyui::")) {
+        const id = model.startsWith("comfyui::") ? model.slice("comfyui::".length) : config.comfyUI?.workflowId;
+        const workflow = config.comfyUI?.workflows.find((item) => item.workflowId === id);
+        if (workflow && Object.values(workflow.workflowJson || {}).some((node) => (node as { class_type?: string })?.class_type === "MiniMaxH3ReferenceToVideo")) {
+            return { ...defaultModelCapabilityConfig(), video: workflowVideoCapabilityConfig(workflow.fields?.length ? workflow.fields : workflowVideoFieldsFromJson(workflow.workflowJson)) };
+        }
+    }
     const separator = model.indexOf("::");
     const channelId = separator >= 0 ? model.slice(0, separator) : "";
     const modelName = separator >= 0 ? model.slice(separator + 2) : model;
@@ -417,6 +424,11 @@ export function workflowVideoCapabilityConfig(fields: readonly WorkflowVideoFiel
     const watermarkField = fields.find((field) => workflowBooleanFieldMatches(field, "watermark"));
     if (generateAudioField) profile.generateAudio = { supported: true, default: workflowBooleanDefault(generateAudioField) };
     if (watermarkField) profile.watermark = { supported: true, default: workflowBooleanDefault(watermarkField) };
+    if (fields.some((field) => field.classType === "MiniMaxH3ReferenceToVideo")) {
+        Object.assign(profile.references, { minImages: 0, maxImages: 9, maxVideos: 3, maxAudios: 3,
+            maxVideoBytes: 100 * 1024 * 1024, maxAudioBytes: 50 * 1024 * 1024,
+            minVideoDurationSeconds: 2, maxVideoDurationSeconds: 15, maxAudioDurationSeconds: 15 });
+    }
     return profile;
 }
 

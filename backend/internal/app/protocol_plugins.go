@@ -104,6 +104,9 @@ func (s *Service) pluginDomain() *plugins.Service {
 	if s != nil && s.repo != nil {
 		store = plugins.NewRepositoryStore(s.repo)
 	}
+	if s != nil && s.IsLocalMode() {
+		return plugins.NewLocalWorkspace(runtime, store)
+	}
 	return plugins.New(runtime, store)
 }
 
