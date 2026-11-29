@@ -177,6 +177,7 @@ func (s *ProviderConfig) saveLocalModelConfig(body []byte, existingDocument Prov
 			return existingDocument.Revision, err
 		}
 	}
+	provisionMujiangComfyUIChannel(incoming, existingDocument.Config)
 	revision := existingDocument.Revision
 	if !reflect.DeepEqual(incoming, existingDocument.Config) {
 		revision++
