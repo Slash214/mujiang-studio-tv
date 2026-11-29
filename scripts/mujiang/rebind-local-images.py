@@ -240,7 +240,7 @@ def plan(db, input_dir=None, mapping=None, imports=None):
             copied = False
             if chosen is not None:
                 viable = [(candidates[0][0], chosen["ID"])]
-                item.update(equivalentReadyRecords=len(candidate_ids), selectionRule="created_at ASC, id ASC",
+                item.update(note="同内容重复记录", equivalentReadyRecords=len(candidate_ids), selectionRule="created_at ASC, id ASC",
                             selectedCreatedAt=chosen["CreatedAt"])
             if external and not viable and not any(c[0] in source for c in candidates) and by_size[owner, size] <= disk_keys:
                 digest = next(iter(source))
