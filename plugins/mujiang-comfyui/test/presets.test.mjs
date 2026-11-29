@@ -40,6 +40,36 @@ function capture(t, saved, info = {ImageScale:{}}) {
   };
 }
 
+test("IV2 accepts canvas and protocol size aliases at submission", async t => {
+  const send = capture(t, {workflowId: iv2.id, workflowJson: {
+    1: {class_type: "MiniMaxH3Director", inputs: {task_type: "i2v", timeline_data: '{"segments":[{}]}'}},
+    2: {class_type: "CreateVideo", inputs: {images:["1",0]}},
+    3: {class_type: "SaveVideo", inputs: {video:["2",0]}},
+  }});
+  for (const [request, width, height] of [
+    [{vquality:"720", size:"16:9"}, 1280, 720],
+    [{resolution:"720", aspectRatio:"16:9"}, 1280, 720],
+    [{vquality:720, size:"portrait"}, 720, 1280],
+    [{resolution:"720P", aspectRatio:"1280x720"}, 1280, 720],
+    [{resolution:"720p", aspectRatio:"9:16"}, 720, 1280],
+    [{resolution:"1080", aspectRatio:"landscape"}, 1920, 1080],
+    [{resolution:1080, aspectRatio:"1080×1920"}, 1080, 1920],
+    [{resolution:"1080P", aspectRatio:"1920X1080"}, 1920, 1080],
+    [{resolution:"1080p", aspectRatio:"portrait"}, 1080, 1920],
+  ]) {
+    const {result, graph} = await send(request);
+    assert.equal(result.status, "pending", result.message);
+    const output = graph[graph[2].inputs.images[0]].inputs;
+    assert.deepEqual([output.width, output.height], [width, height]);
+  }
+  for (const [vquality, size] of [["480", "16:9"], ["720", "square"], ["1080", "512x512"]]) {
+    const {result, graph} = await send({vquality, size});
+    assert.equal(result.status, "failed");
+    assert.equal(graph, null);
+    assert.ok(result.message.includes(JSON.stringify(vquality)) && result.message.includes(JSON.stringify(size)));
+  }
+});
+
 test("FastH3 feeds aligned seconds to the expression and uses the linked size selector", async t => {
   const workflowJson = await file("../../../fixtures/workflows/fasth3-omni-r2v-8step.json");
   const fields = Object.entries(workflowJson).flatMap(([nodeId, node]) => {
