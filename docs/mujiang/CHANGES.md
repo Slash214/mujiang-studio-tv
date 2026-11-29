@@ -12,7 +12,9 @@ T1 同步上游 `54cd1c77`（路线 B）之后的登记。和上游一致的文�
 | `backend/cmd/server/main.go` | 33、69 | 本机开发会话（13000/18080）读取启动配置，并向代理交接临时凭据。 |
 | `web/index.html` | 7、25 | 幕匠标题、描述、图标和启动画面；同时保留上游的 `<base>` 与 `globals.css` 链接。 |
 | `web/src/components/canvas/canvas-node-prompt-panel-controls.tsx` | 视频节点设置入口 | 幕匠工作流使用插件提供的时长档位与横竖画幅。 |
-| `web/src/pages/canvas/use-canvas-storyboard.ts` | 分镜批量视频与行编辑 | 按节点模型和绑定首帧选择工作流，并同步分镜时长。 |
+| `web/src/pages/settings/index.tsx` | 设置页入口 | 引入本机生成面板并接入页签类型、路由校验和导航。 |
+| `web/src/lib/canvas/canvas-generation-config.ts` | buildGenerationConfig | 队列预检与执行器按首帧重新解析幕匠分镜模型。 |
+| `web/src/pages/canvas/use-canvas-storyboard.ts` | 分镜批量视频与行编辑 | 整段重写两个批量入口，统一逐行预估和入队，避免全局模型覆盖已有选择或清除首帧。 |
 | `web/src/application.tsx` | 6 | 引入幕匠品牌样式。 |
 | `web/vite.config.ts` | 22、105、117 | 本机开发会话、默认代理 18080、禁止读 `.local`。 |
 | `web/src/components/layout/workspace-sidebar-nav.tsx` | 91 | 品牌图不可用时显示“幕”。 |

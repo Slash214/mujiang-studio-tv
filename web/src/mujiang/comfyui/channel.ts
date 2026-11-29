@@ -1,4 +1,5 @@
 // comfyUI 不在 AiConfig 类型上，靠对象展开留给工作区模型配置。后端读 config.comfyUI。
+import presets from "../../../../plugins/mujiang-comfyui/presets.json";
 import { defaultModelCapabilityConfig, type ModelCapabilityConfig } from "@/lib/model-capabilities";
 import { createModelChannel, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
 
@@ -31,6 +32,15 @@ function capabilityConfigFor(workflow: ComfyWorkflow): ModelCapabilityConfig {
         ...config,
         video: {
             ...config.video,
+            duration: {
+                selection: "range", continuous: true,
+                min: presets.durations[0].seconds, max: presets.durations[presets.durations.length - 1].seconds,
+                default: 8, step: 1 / presets.fps,
+            },
+            ratios: ["16:9", "9:16"],
+            defaultRatio: "16:9",
+            resolutions: presets.resolutions.map(({ id }) => id),
+            defaultResolution: "720p",
             references: {
                 ...config.video.references,
                 maxImages: enabledSourceCount(workflow, "referenceImage"),

@@ -1,4 +1,4 @@
-import { defaultWorkflowIdForSlot, pluginModelId, readComfyUISettings, resolveVideoUsageSlot } from "@/mujiang/comfyui/contract";
+import { defaultWorkflowIdForSlot, pluginModelId, readComfyUISettings, resolveVideoUsageSlot, workflowIdFromPluginModel, isPluginModelId } from "@/mujiang/comfyui/contract";
 import { syncBoundStoryboardTargetsForRows } from "@/lib/canvas/canvas-storyboard-materializer";
 import type { AiConfig } from "@/stores/use-config-store";
 import type { CanvasNodeData, CanvasNodeMetadata, StoryboardRow } from "@/types/canvas";
@@ -17,10 +17,22 @@ function usableVideoModel(config: AiConfig, value: unknown): string {
 
 /** 保留节点模型。未选择时，首帧优先匹配图生视频槽，普通镜头使用工作区视频默认值。 */
 export function resolveStoryboardVideoModel(config: AiConfig, node: CanvasNodeData | undefined, startFrame = node?.metadata?.videoStartFrameNodeId): string {
-    return usableVideoModel(config, node?.metadata?.model)
-        || (startFrame ? defaultComfyUIVideoOption(config, { referenceImageCount: 1 }) : "")
-        || usableVideoModel(config, config.videoModel)
-        || usableVideoModel(config, defaultComfyUIVideoOption(config, {}));
+    const explicit = usableVideoModel(config, node?.metadata?.model);
+    const candidate = explicit || usableVideoModel(config, config.videoModel);
+    const settings = readComfyUISettings(config);
+    const slot = settings.workflows.find((item) => item.workflowId === workflowIdFromPluginModel(candidate))?.usageSlot;
+    if (startFrame && (!explicit || slot === "video_t2v")) {
+        return defaultComfyUIVideoOption(config, { referenceImageCount: 1 }) || candidate;
+    }
+    if (!startFrame && !explicit && slot === "video_i2v") return defaultComfyUIVideoOption(config, {});
+    return candidate || defaultComfyUIVideoOption(config, {});
+}
+
+export function storyboardGenerationModel(config: AiConfig, node: CanvasNodeData | undefined, mode: string) {
+    if (mode !== "video" || node?.metadata?.workflowKind !== "shot") return node?.metadata?.model;
+    const explicit = node.metadata.model;
+    if (explicit && !isPluginModelId(explicit)) return explicit;
+    return resolveStoryboardVideoModel(config, node) || explicit;
 }
 
 export type ComfyUIVideoSignals = {
@@ -53,9 +65,13 @@ export function storyboardVideoSecondsPatch(previousRow: StoryboardRow | undefin
 }
 
 export function storyboardVideoSettings(config: AiConfig, node: CanvasNodeData | undefined, row: StoryboardRow) {
+    const patch = storyboardVideoNodePatch(node, row);
+    return { ...patch, model: resolveStoryboardVideoModel(config, node, patch.videoStartFrameNodeId) };
+}
+
+export function storyboardVideoNodePatch(node: CanvasNodeData | undefined, row: StoryboardRow) {
     const frame = node?.metadata?.videoStartFrameNodeId || row.imageNodeId;
     return {
-        model: resolveStoryboardVideoModel(config, node, frame),
         videoStartFrameNodeId: frame,
         videoEditOperation: frame ? "image_to_video" as const : node?.metadata?.videoEditOperation || "text_to_video" as const,
         seconds: node?.metadata?.seconds || String(row.durationSeconds),

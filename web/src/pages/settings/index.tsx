@@ -11,11 +11,14 @@ import DiagnosticsPanel from "./diagnostics-panel";
 import { PromptPreferencesPane } from "./prompt-preferences-pane";
 import { StorageSettingsPane } from "./storage-settings-pane";
 import { PageHeader } from "@/components/layout/workspace-page";
+// MUJIANG: 本机生成设置面板。
 import { ComfyUISettingsPane } from "@/mujiang/comfyui/settings-pane";
 
+// MUJIANG: 本机生成页签类型与路由校验。
 type ConfigSectionKey = "channels" | "models" | "prompts" | "storage" | "diagnostics" | "local-gen";
 
 export function isConfigSection(value: string | null): value is ConfigSectionKey {
+    // MUJIANG: 接受本机生成页签的深链接。
     return value === "channels" || value === "prompts" || value === "storage" || value === "diagnostics" || value === "local-gen";
 }
 
