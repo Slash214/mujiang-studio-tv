@@ -37,12 +37,13 @@ func TestMujiangLocalModuleReadsOnlyWorkspaceWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = store.SaveLocalModelConfig([]byte(`{"comfyUI":{"workflows":[{"workflowId":"IV2","capability":"video","workflowJson":{"7":{"class_type":"SaveVideo"}}},{"workflowId":"Qwen","capability":"image"}]}}`))
+	const modelID = "IV2-图生视频"
+	err = store.SaveLocalModelConfig([]byte(`{"comfyUI":{"workflows":[{"workflowId":"IV2-图生视频","usageSlot":"video_i2v","capability":"video","workflowJson":{"7":{"class_type":"SaveVideo"}}},{"workflowId":"Qwen","capability":"image"}]}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, method := range []string{"models", "submit"} {
-		got, err := module.WorkspaceOptions(method, "IV2")
+		got, err := module.WorkspaceOptions(method, modelID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +71,10 @@ func TestMujiangLocalModuleReadsOnlyWorkspaceWorkflow(t *testing.T) {
 	}
 	t.Cleanup(pluginhost.UseCommandForTesting(node, filepath.Join(filepath.Dir(root), "agent-host", "plugin-host.mjs")))
 	listed, err := generation.ListModuleProviderModels(context.Background(), module, "http://comfy.test", "")
-	if err != nil || len(listed) != 2 || listed[0].ID != "IV2" {
+	if err != nil || len(listed) != 1 || listed[0].ID != modelID {
 		t.Fatalf("module host catalog = %#v, %v", listed, err)
+	}
+	if _, _, err := rt.ResolvePackageFile("mujiang-comfyui", "/presets.json"); err != nil {
+		t.Fatalf("settings page preset resource: %v", err)
 	}
 }
