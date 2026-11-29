@@ -78,3 +78,39 @@ func TestMujiangLocalModuleReadsOnlyWorkspaceWorkflow(t *testing.T) {
 		t.Fatalf("settings page preset resource: %v", err)
 	}
 }
+
+func TestMujiangStartupUpgradesOnlyMissingCapabilities(t *testing.T) {
+	root, err := filepath.Abs("../../../plugin-packages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CANVAS_OFFICIAL_PLUGIN_DIR", root)
+	dir := t.TempDir()
+	store, err := workspace.NewProviderConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const old = `{"channels":[{"id":"mujiang-comfyui","interfaceType":"mujiang-comfyui","modelProfiles":[{"model":"T2V-文生视频","protocol":"mujiang-comfyui","capability":"video","displayName":"my title"},{"model":"IV2-图生视频","protocol":"mujiang-comfyui","capability":"video","capabilityConfig":{"custom":true}}]}]}`
+	if _, err = store.SaveLocalModelConfigRevision([]byte(old), 0); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := NewRuntime(dir); err != nil {
+			t.Fatal(err)
+		}
+		config, revision, err := store.ReadRedactedStoredModelConfig()
+		if err != nil || revision != 2 {
+			t.Fatalf("revision=%d err=%v", revision, err)
+		}
+		profiles := config["channels"].([]any)[0].(map[string]any)["modelProfiles"].([]any)
+		original := profiles[1].(map[string]any)["capabilityConfig"].(map[string]any)
+		if len(original) != 1 || original["custom"] != true {
+			t.Fatal("existing capability overwritten")
+		}
+		upgraded := profiles[0].(map[string]any)
+		duration := upgraded["capabilityConfig"].(map[string]any)["video"].(map[string]any)["duration"].(map[string]any)
+		if upgraded["displayName"] != "my title" || duration["continuous"] != true || duration["max"] != 362.0/24 {
+			t.Fatal("missing duration capability")
+		}
+	}
+}

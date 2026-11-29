@@ -97,6 +97,7 @@ func TestMujiangComfyUIChannelSaveAndRollback(t *testing.T) {
 	channel := requireEffectiveChannel(t, effective, MujiangComfyUIChannelID)
 	config["channels"] = []any{channel}
 	save(1, 1)
+	channel["modelProfiles"].([]any)[0].(map[string]any)["capabilityConfig"] = map[string]any{"custom": true}
 	channel["name"] = "My channel"
 	channel["extensionField"] = true
 	config["comfyUI"].(map[string]any)["workflows"] = []any{
@@ -108,6 +109,9 @@ func TestMujiangComfyUIChannelSaveAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	channel = requireEffectiveChannel(t, effective, MujiangComfyUIChannelID)
+	if profiles := channel["modelProfiles"].([]any); len(profiles) != 2 || profiles[0].(map[string]any)["capabilityConfig"].(map[string]any)["custom"] != true {
+		t.Fatal("workflow save lost enriched profile")
+	}
 	if len(channel["models"].([]any)) != 2 || channel["name"] != "My channel" || channel["extensionField"] != true {
 		t.Fatal("incremental workflow save lost model or channel settings")
 	}
