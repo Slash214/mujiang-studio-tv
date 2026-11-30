@@ -26,7 +26,7 @@ import { buildNodeMentionReferences } from "@/lib/canvas/canvas-resource-referen
 import { buildStoryboardAssetCatalog } from "@/lib/canvas/canvas-storyboard-assets";
 import { resolveStoryboardGenerationContext } from "@/lib/canvas/canvas-storyboard-context";
 import { continuityPlan } from "@/mujiang/storyboard/continuity";
-import { pluginModelId } from "@/mujiang/comfyui/contract";
+import { continuityModel } from "@/mujiang/storyboard/continuity-model";
 import { storyboardCostTargets } from "@/lib/canvas/canvas-storyboard-cost";
 // MUJIANG:BEGIN
 import { reconcileStoryboardTargetConnections, storyboardComposerContent, storyboardRowReferenceNodeIds } from "@/lib/canvas/canvas-storyboard-materializer";
@@ -519,8 +519,9 @@ export function useCanvasStoryboard({
         const first = rows.find(row => row.id === timeline.shots[0].id)!;
         const firstImage = nodesRef.current.find(node => node.id === first.imageNodeId && node.type === CanvasNodeType.Image);
         if (!firstImage?.metadata?.content && !firstImage?.metadata?.storageKey) throw new Error("请先为连续段第一镜绑定首帧图");
-        const model = pluginModelId("IV2-图生视频");
-        if (!isAiConfigReady(effectiveConfig, model)) throw new Error("请先在本机生成启用 IV2 工作流");
+        const firstVideo = nodesRef.current.find(node => node.id === first.videoNodeId);
+        const model = continuityModel(effectiveConfig, firstVideo?.metadata?.model);
+        if (!model || !isAiConfigReady(effectiveConfig, model)) throw new Error("请先在本机生成启用一个 ComfyUI 视频工作流");
         const active = activeGenerationBatchNodeIds(script, "storyboard_video");
         if (nodesRef.current.some(node => active.has(node.id) && node.metadata?.continuityJob?.timeline.shots.some(shot => rowIds.includes(shot.id)))) throw new Error("所选分镜已有连续段正在生成");
         const seconds = timeline.shots.at(-1)!.endFrame / 24;

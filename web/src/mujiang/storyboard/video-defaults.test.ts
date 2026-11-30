@@ -1,3 +1,5 @@
+import {continuityPlan} from "./continuity";
+import {continuityModel} from "./continuity-model";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
@@ -181,4 +183,42 @@ describe("M9 秒数和分辨率写进 ComfyUI 工作流", () => {
     // 前端已经把 videoSeconds / vquality / size 放进任务 payload（generation-task.ts workflowProviderConfig），
     // 缺的是后端按工作流结构写进图，测试在 backend/internal/mujiang/comfyui/params_test.go。
     test.todo("字段映射面板把时长和尺寸节点标成「由画布节点控制」，不再显示成可手填的默认值");
+});
+
+describe("连续段使用本地 ComfyUI 视频渠道",()=>{
+    const t2v = "T2V-文生视频", iv2 = "IV2-图生视频";
+    const enabled = (ids: string[], selected?: string) => {
+        const base = jiwangConfig();
+        const settings = {...readComfyUISettings(base), workflows:ids.map(id => ({workflowId:id, capability:"video" as const,usageSlot:id===iv2 ? "video_i2v" as const : "video_t2v" as const}))};
+        return {...applyComfyChannel(base,settings), videoModel:selected || ""};
+    };
+    const job = {scriptId:"script",outputIds:["node1","node2"],timeline:continuityPlan(
+        [createStoryboardRow(1,{id:"1",plotDescription:"开门"}),createStoryboardRow(2,{id:"2",plotDescription:"进屋"})],["1","2"],[141,102])};
+    test("仅启用 T2V 时用 T2V 承载连续段和首帧，远程默认不会参与执行",()=>{
+        const config = enabled([t2v],"remote::video");
+        config.channels.push({...config.channels[0]!,id:"remote",models:["video"]});
+        const model = continuityModel(config);
+        assert.equal(model,pluginModelId(t2v));
+        const node = createCanvasNode(CanvasNodeType.Video,{x:0,y:0},{continuityJob:job,model,videoStartFrameNodeId:"frame"});
+        const selected = buildGenerationConfig(config,node,"video",{capability:"video",input:{imageCount:1,textCount:1,videoCount:0,audioCount:0,characterCount:0}});
+        assert.equal(selected.model,model);
+        assert.deepEqual(selected.channels.map(c=>c.id),["mujiang-comfyui"]);
+        const cap = selected.channels[0].modelProfiles![0].capabilityConfig?.video;
+        assert.equal(cap?.references.maxImages,1);
+        assert.deepEqual(cap?.operations,["image_to_video"]);
+        assert.equal(selected.videoSeconds,"10.125");
+    });
+    test("优先所选本地视频模型，失效的选项回退到首个启用模型",()=>{
+        const config=enabled([t2v,iv2],pluginModelId(iv2));
+        assert.equal(continuityModel(config),pluginModelId(iv2));
+        assert.equal(continuityModel(config,pluginModelId(t2v)),pluginModelId(t2v));
+        assert.equal(continuityModel({...config,videoModel:pluginModelId("已删除")}),pluginModelId(t2v));
+    });
+    test("没有启用的本地视频渠道时不向远程发送",()=>{
+        const config=enabled([t2v],"remote::video");
+        const disabled={...config,channels:config.channels.map(c=>({...c,enabled:false}))};
+        assert.equal(continuityModel(disabled),"");
+        const node=createCanvasNode(CanvasNodeType.Video,{x:0,y:0},{continuityJob:job,model:pluginModelId(t2v)});
+        assert.equal(buildGenerationConfig({...config,channels:[]},node,"video").model,"");
+    });
 });

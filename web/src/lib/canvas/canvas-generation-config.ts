@@ -1,5 +1,6 @@
 import { isLocalImageId, localImageSize, localTextToImage } from "@/mujiang/comfyui/image-workflows";
 import { workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
+import { continuityGenerationConfig } from "@/mujiang/storyboard/continuity-model";
 import { storyboardGenerationModel } from "@/mujiang/storyboard/video-defaults"; // MUJIANG: 分镜视频模型解析
 import { configuredModelMatchesCapability, defaultConfig, normalizeModelOptionValue, type AiConfig } from "@/stores/use-config-store";
 import { resolveAudioSpeechSettings } from "@/lib/audio-generation";
@@ -67,6 +68,7 @@ export function resolvedCanvasGenerationRequirements(config: AiConfig, node: Can
 }
 
 export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | undefined, mode: CanvasGenerationMode, requirements?: ModelRequirements): AiConfig {
+    if (mode === "video" && node?.metadata?.continuityJob) return continuityGenerationConfig(config, node.metadata);
     const defaultModel = mode === "image" ? config.imageModel : mode === "video" ? config.videoModel : mode === "audio" ? config.audioModel : config.textModel;
     const fallbackModel = mode === "image" ? defaultConfig.imageModel : mode === "video" ? defaultConfig.videoModel : mode === "audio" ? defaultConfig.audioModel : defaultConfig.textModel;
     // MUJIANG: 分镜视频在预检与执行时按当前首帧解析工作流。
