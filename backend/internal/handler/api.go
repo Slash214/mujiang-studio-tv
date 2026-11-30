@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"context"
+	"infinite-canvas/backend/internal/mujiang/elevenlabs"
 	"net/http"
 	"reflect"
 
@@ -166,6 +168,9 @@ func registerShortDramaRoutes(r *gin.RouterGroup, svc CanvasAPIService) {
 	RegisterStyleProfileRoutes(r, svc, promptDomain)
 	registerCanvasProductionRoutes(r, svc)
 	RegisterProjectRoutes(r, svc, projectDomain, svc)
+	registerElevenLabsVoiceRoutes(r, svc, projectDomain, func(ctx context.Context, ids []string) ([]string, error) {
+		return elevenlabs.VerifyAccountVoices(ctx, ids, svc.ReadLocalModelConfig)
+	})
 }
 
 func RegisterOpenAPIRoutes(api *gin.RouterGroup) {
