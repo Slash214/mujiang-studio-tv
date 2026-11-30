@@ -1,6 +1,7 @@
 import { LocalImageControls } from "@/mujiang/comfyui/local-image-controls";
 import { isLocalImageId } from "@/mujiang/comfyui/image-workflows";
 import { workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
+import { ContinuityButton } from "@/mujiang/storyboard/continuity-button";
 import { App, Button, Input, InputNumber, Modal, Segmented, Select, Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { ChevronDown, ChevronUp, Copy, Film, Image as ImageIcon, Link2, Plus, Trash2 } from "lucide-react";
@@ -82,6 +83,7 @@ export function CanvasScriptEditor({
     onVisibleColumnsChange,
     onGenerateImages,
     onGenerateVideos,
+    onGenerateContinuity,
     onVideoInputModeChange,
 }: {
     node: CanvasNodeData | null;
@@ -95,6 +97,7 @@ export function CanvasScriptEditor({
     onVisibleColumnsChange: (columns: StoryboardColumn[]) => void;
     onGenerateImages: (rowIds: string[]) => void;
     onGenerateVideos: (rowIds: string[]) => void;
+    onGenerateContinuity?: (rowIds:string[], frames:number[]) => void;
     onVideoInputModeChange: (mode: StoryboardVideoInputMode) => void;
 }) {
     const { message } = App.useApp();
@@ -168,7 +171,7 @@ export function CanvasScriptEditor({
             fixed: option.value === "shotNumber" ? ("left" as const) : undefined,
             render: (_: unknown, row: StoryboardRow) =>
                 option.value === "shotNumber" ? (
-                    <span className="font-semibold tabular-nums">{row.shotNumber}</span>
+                    <span className="font-semibold tabular-nums">{row.shotNumber}{row.continuityRange && <small className="block font-normal">{(row.continuityRange.startFrame / 24).toFixed(3)}–{(row.continuityRange.endFrame / 24).toFixed(3)} 秒</small>}</span>
                 ) : option.value === "durationSeconds" ? (
                     <InputNumber className="w-full" min={1} max={60} disabled={readOnly} value={row.durationSeconds} suffix="s" onChange={(value) => updateRow(row.id, { durationSeconds: Number(value) || 1 })} />
                 ) : option.value === "assets" ? (
@@ -267,6 +270,7 @@ export function CanvasScriptEditor({
                     ]}
                     onChange={onVideoInputModeChange}
                 />
+                {onGenerateContinuity && <ContinuityButton rows={rows} selected={selectedIds} disabled={Boolean(readOnly)} onGenerate={onGenerateContinuity} />}
                 <Button type="primary" icon={<Film className="size-4" />} disabled={readOnly || !targetRowIds.length} onClick={() => onGenerateVideos(targetRowIds)}>
                     {storyboardEditorVideoButtonLabel(videoInputMode, selectedIds.length, filteredRows.length)}
                 </Button>

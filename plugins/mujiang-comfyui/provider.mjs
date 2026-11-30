@@ -1,5 +1,7 @@
 import { prepareH3Image } from "./lib/h3-image.mjs";
 import { prepareAllround } from "./lib/allround.mjs";
+import {oldSavedSegment} from "./lib/saved-segment.mjs";
+import {isSequenceTask,queueSequence,querySequence} from "./lib/sequence-provider.mjs";
 import { missingNodeTypes, needsObjectInfo, prepareWorkflow } from "./lib/workflow.mjs";
 import { prepareSavedPrompt } from "./lib/saved.mjs";
 import { presets, applyVideoPreset, resolutionPreset } from "./lib/presets.mjs";
@@ -160,6 +162,7 @@ async function preparePrompt(request, ctx) {
 
 /** @type {import("@beeftv/plugin-sdk").ProviderModule["submit"]} */
 export async function submit(request, ctx) {
+  if (request.providerOptions?.["mujiang-comfyui"]?.timeline) return queueSequence(request,ctx,{info:objectInfo,upload,json:comfyJSON});
   // 没提交就出错是确定的失败，要把原因告诉用户；抛出去会被当成「提交结果不明」。
   const ready = await preparePrompt(request, ctx).catch((error) => {
     if (ctx.signal?.aborted) throw error;
@@ -224,6 +227,7 @@ function collectOutputs(ctx, entry, capability) {
 
 /** @type {import("@beeftv/plugin-sdk").ProviderModule["query"]} */
 export async function query(taskId, request, ctx) {
+  if (isSequenceTask(taskId)) return querySequence(taskId,ctx,{json:comfyJSON,fetch:comfy,base:baseUrl,executionError});
   const history = await comfyJSON(ctx, `/history/${encodeURIComponent(taskId)}`);
   const entry = history?.[taskId];
   if (entry) {
@@ -233,6 +237,8 @@ export async function query(taskId, request, ctx) {
     const capability = entry.prompt?.[3]?.beeftv?.capability || request?.capability || presets.workflows.find(p => p.id === request?.model)?.capability || "video";
     const result = collectOutputs(ctx, entry, capability);
     if (result.images.length + result.videos.length + result.audios.length === 0) {
+      const recovered = await oldSavedSegment(entry,ctx,{fetch:comfy,base:baseUrl});
+      if (recovered) return {taskId,status:"succeeded",result:recovered};
       return { taskId, status: "failed", message: "工作流跑完了，但没有产出图片、视频或音频" };
     }
     return { taskId, status: "succeeded", result };

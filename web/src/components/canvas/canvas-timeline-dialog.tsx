@@ -1,3 +1,4 @@
+import { continuityClipTiming } from "@/mujiang/storyboard/continuity";
 import "./canvas-media-editors.css";
 import { App } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
@@ -337,7 +338,7 @@ export function CanvasTimelineDialog({
             return;
         }
         const fallbackDuration = kind === "image" ? DEFAULT_IMAGE_CLIP_DURATION_MS : 4_000;
-        const clipDurationMs = targetNode.metadata?.durationMs && targetNode.metadata.durationMs > 0 ? Math.round(targetNode.metadata.durationMs) : fallbackDuration;
+        const {durationMs:clipDurationMs, sourceStartMs, sourceDurationMs} = continuityClipTiming(targetNode, fallbackDuration);
         const clipId = `clip-${targetNode.id}-${Date.now()}`;
         const clipTitle = targetNode.title || (kind === "video" ? "视频片段" : kind === "image" ? "图片片段" : "音频片段");
         commitDraft((current) => {
@@ -352,7 +353,7 @@ export function CanvasTimelineDialog({
                 startMs,
                 durationMs: clipDurationMs,
                 title: clipTitle,
-                ...(kind === "image" ? {} : { sourceStartMs: 0, sourceDurationMs: clipDurationMs, volume: 1, fadeInMs: 0, fadeOutMs: 0 }),
+                ...(kind === "image" ? {} : { sourceStartMs, sourceDurationMs, volume: 1, fadeInMs: 0, fadeOutMs: 0 }),
             };
             return { ...current, clips: [...current.clips, clip] };
         });

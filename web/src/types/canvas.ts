@@ -171,6 +171,7 @@ export type StoryboardRow = {
     assetBindings: StoryboardAssetBinding[];
     imageNodeId?: string;
     videoNodeId?: string;
+    continuityRange?: { startFrame: number; endFrame: number; totalFrames: number };
     status?: CanvasNodeStatus;
     errorDetails?: string;
 };
@@ -241,6 +242,8 @@ export type CanvasImageHistoryItem = {
 };
 
 export type CanvasNodeMetadata = {
+    continuityRange?: StoryboardRow["continuityRange"];
+    continuityJob?: {scriptId: string; outputIds: string[]; timeline: import("@/mujiang/storyboard/continuity").ContinuityPlan; delivered?: boolean};
     /** Deterministic canvas processing recipe, without runtime state or credentials. */
     workflowOperation?: { id: string; version: number; config: Record<string, string | number | boolean>; inputs: Array<{ nodeId: string; port: string; order?: number }> };
     reusableWorkflow?: {
