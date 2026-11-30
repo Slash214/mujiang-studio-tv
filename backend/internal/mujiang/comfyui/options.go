@@ -34,7 +34,7 @@ func Options(dir string) func(string, string) (any, error) {
 			keys = append(keys, "workflowJson", "fields")
 		}
 		result := []map[string]any{}
-		for _, item := range workspace.MujiangVideoWorkflows(config.ComfyUI.Workflows) {
+		for _, item := range workspace.MujiangWorkflows(config.ComfyUI.Workflows) {
 			if method != "models" && item["workflowId"] != model {
 				continue
 			}

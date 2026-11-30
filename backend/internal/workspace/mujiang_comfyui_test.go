@@ -183,3 +183,42 @@ func TestMujiangAudioUsesFirstEligibleVideoWorkflow(t *testing.T) {
 		})
 	}
 }
+
+func TestMujiangComfyUIImageWorkflows(t *testing.T) {
+	ids := []string{"h3-image-t2i", "h3-image-edit", "moss-image-t2i-bbox"}
+	workflows := []any{map[string]any{"workflowId": ids[0], "capability": "video"}}
+	for _, id := range ids {
+		workflows = append(workflows, map[string]any{"workflowId": id, "capability": "image"})
+	}
+	channel := MujiangComfyUIChannel(map[string]any{"comfyUI": map[string]any{"enabled": true, "baseUrl": "http://localhost:8188", "workflows": workflows}})
+	profiles := channel["modelProfiles"].([]any)
+	if len(profiles) != len(ids) {
+		t.Fatalf("profiles = %v", profiles)
+	}
+	for i, raw := range profiles {
+		profile := raw.(map[string]any)
+		if profile["model"] != ids[i] || profile["capability"] != "image" {
+			t.Fatalf("profile = %v", profile)
+		}
+	}
+}
+
+func TestNewImageWorkflowAddedToCustomizedManagedProfiles(t *testing.T) {
+	makeConfig := func(withImage bool) map[string]any {
+		workflows := []any{map[string]any{"workflowId": "IV2-图生视频"}}
+		if withImage {
+			workflows = append(workflows, map[string]any{"workflowId": "h3-image-t2i", "capability": "image"})
+		}
+		return map[string]any{"comfyUI": map[string]any{"enabled": true, "baseUrl": "http://localhost:8188", "workflows": workflows}}
+	}
+	previous, incoming := makeConfig(false), makeConfig(true)
+	generated := MujiangComfyUIChannel(previous)
+	generated["modelProfiles"].([]any)[0].(map[string]any)["displayName"] = "我的图生视频"
+	incoming["channels"] = []any{generated}
+	provisionMujiangComfyUIChannel(incoming, previous)
+	profiles := generated["modelProfiles"].([]any)
+	if len(profiles) != 2 || profiles[1].(map[string]any)["model"] != "h3-image-t2i" ||
+		profiles[0].(map[string]any)["displayName"] != "我的图生视频" {
+		t.Fatal("new workflow missing or old customization overwritten")
+	}
+}

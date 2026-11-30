@@ -105,9 +105,11 @@ func restrictMujiangAudioToWorkflow(config map[string]any) {
 	comfy, _ := config["comfyUI"].(map[string]any)
 	workflows, _ := comfy["workflows"].([]any)
 	silent := map[string]bool{}
-	for _, wf := range MujiangVideoWorkflows(workflows) {
+	for _, wf := range MujiangWorkflows(workflows) {
 		id, _ := wf["workflowId"].(string)
-		silent[id] = !mujiangWorkflowHasAudio(wf["workflowJson"])
+		if mujiangWorkflowCapability(id) == "video" {
+			silent[id] = !mujiangWorkflowHasAudio(wf["workflowJson"])
+		}
 	}
 	channels, _ := config["channels"].([]any)
 	for _, raw := range channels {

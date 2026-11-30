@@ -122,8 +122,12 @@ export function buildNodeGenerationContext(
     prompt: string,
     assets: Asset[],
     promptOnly = false,
-    options: { preserveMediaBindings?: boolean } = {},
+    options: { preserveMediaBindings?: boolean; textOnlyImage?: boolean } = {},
 ): NodeGenerationContext {
+    if (options.textOnlyImage) {
+        return { prompt, referenceImages: [], referenceVideos: [], referenceAudios: [], characterReferences: [],
+            resolvedCharacterVersions: [], resolvedCharacterVoices: [], imageCount: 0, audioCount: 0, videoCount: 0, textCount: 0 };
+    }
     const pendingError = formatPendingMediaConversionError(nodeId, nodes, connections);
     if (pendingError) throw new Error(pendingError);
     const { context, mentionInputs, tableReferences, sourceNode, skipAssertions } = computeNodeGenerationContext(

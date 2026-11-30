@@ -1,3 +1,4 @@
+import { localTextToImage } from "@/mujiang/comfyui/image-workflows";
 import { isCanvasNodeGenerating } from "@/lib/canvas/canvas-node-task-state";
 import { createClientId } from "@/lib/client-id";
 import { useCallback, useRef, type Dispatch, type SetStateAction } from "react";
@@ -306,7 +307,7 @@ export function useCanvasGenerationExecutor({
                                 editingTextNode ? buildTextRewritePrompt(sourceTextContent, prompt) : generationPrompt,
                                 inputAssets,
                                 promptOnly,
-                                { preserveMediaBindings: mode === "video" },
+                                { preserveMediaBindings: mode === "video", textOnlyImage: mode === "image" && localTextToImage(generationConfig.model) },
                             );
                             const requirements = generationModelRequirements(mode, baseContext, sourceNode, generationConfig, preferredReferenceMode, true);
                             if (requirements?.input) {

@@ -109,6 +109,7 @@ export function CanvasScriptNodeContent({
 }) {
     const theme = canvasThemes[useActiveTheme()];
     const effectiveConfig = useEffectiveConfig();
+    const imageModels = useMemo(() => selectableModelsByCapability(effectiveConfig, "image"), [effectiveConfig]);
     const videoModels = useMemo(() => selectableModelsByCapability(effectiveConfig, "video"), [effectiveConfig]);
     const generationConfig = buildGenerationConfig(effectiveConfig, node, "text");
     const simpleMode = workspaceMode === "simple";
@@ -347,7 +348,14 @@ export function CanvasScriptNodeContent({
                                     <span className="text-sm">{row.shotNumber}</span>
                                     <Dropdown
                                         trigger={["click"]}
-                                        menu={{ items: [{ key: "video-model", label: "视频模型", disabled: readOnly || !videoModels.length,
+                                        menu={{ items: [{ key: "image-model", label: "生图模型", disabled: readOnly || !imageModels.length,
+                                            children: imageModels.map(model => ({ key: "image-" + model, label: modelDisplayName(effectiveConfig, model),
+                                                onClick: () => onUpdateRow(row.id, { imageModel: model }) })),
+                                        }, {key:"image-ratio",label:"生图画幅",disabled:readOnly,children:[
+                                            {key:"ratio-default",label:"跟随项目",onClick:()=>onUpdateRow(row.id,{imageOutputSize:undefined,imageAspectRatio:undefined})},
+                                            {key:"ratio-wide",label:"16:9 横屏",onClick:()=>onUpdateRow(row.id,{imageOutputSize:undefined,imageAspectRatio:"16:9"})},
+                                            {key:"ratio-tall",label:"9:16 竖屏",onClick:()=>onUpdateRow(row.id,{imageOutputSize:undefined,imageAspectRatio:"9:16"})},
+                                        ]}, { key: "video-model", label: "视频模型", disabled: readOnly || !videoModels.length,
                                             children: videoModels.map(model => ({ key: model, label: modelDisplayName(effectiveConfig, model),
                                                 onClick: () => onUpdateRow(row.id, { videoModel: model }) })),
                                         }, { key: "delete", label: "删除镜头", icon: <Trash2 className="size-3.5" />, danger: true, disabled: rows.length <= 1, onClick: () => onRemoveRow(row.id) }] }}

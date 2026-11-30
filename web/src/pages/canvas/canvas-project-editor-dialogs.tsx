@@ -256,6 +256,7 @@ export function CanvasProjectEditorDialogs({
                 </Suspense>
             ) : null}
             <CanvasScriptEditor
+                projectDefaults={generation.storyboardProjectDefaults}
                 node={activeScriptNode}
                 nodes={nodes}
                 selectedCanvasNodeIds={renderModel.selectedNodeIds}

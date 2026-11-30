@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { getProjectCore } from "@/services/api/projects";
+import { localTextToImage, storyboardImageSettings } from "@/mujiang/comfyui/image-workflows";
 import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
 import { nanoid } from "nanoid";
@@ -49,6 +52,7 @@ import {
 type UseCanvasStoryboardOptions = {
     pageUi: CanvasPageUiStoreHook;
     projectId: string;
+    domainProjectId?: string;
     addedSkills: Skill[];
     nodesRef: { current: CanvasNodeData[] };
     connectionsRef: { current: CanvasConnection[] };
@@ -67,6 +71,7 @@ const NODE_STATUS_ERROR = "error" as const;
 export function useCanvasStoryboard({
     pageUi,
     projectId,
+    domainProjectId,
     addedSkills,
     nodesRef,
     connectionsRef,
@@ -78,6 +83,8 @@ export function useCanvasStoryboard({
 }: UseCanvasStoryboardOptions) {
     const { message, modal } = App.useApp();
     const effectiveConfig = useEffectiveConfig();
+    const projectDefaults = useQuery({ queryKey: ["project-core", domainProjectId],
+        queryFn: () => getProjectCore(domainProjectId!), enabled: Boolean(domainProjectId) });
     const localMode = workspaceCapabilities().local;
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const storyboardRequests = useRef(new Set<string>());
@@ -322,6 +329,10 @@ export function useCanvasStoryboard({
         const scriptNode = nodesRef.current.find((node) => node.id === nodeId && node.type === CanvasNodeType.Script);
         const rows = (scriptNode?.metadata?.storyboard?.rows || []).filter((row) => rowIds.includes(row.id));
         if (!scriptNode || !rows.length) return [];
+        if (domainProjectId && !projectDefaults.data) {
+            message.warning("尚未读取项目画幅，请稍后重试");
+            return [];
+        }
         const imageSpec = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
         const startX = scriptNode.position.x + scriptNode.width + 120;
         const nextNodes = [...nodesRef.current];
@@ -332,10 +343,11 @@ export function useCanvasStoryboard({
             const existing = row.imageNodeId ? nextNodes.find((node) => node.id === row.imageNodeId && node.type === CanvasNodeType.Image) : undefined;
             const existingMetadata = existing?.metadata?.content ? existing.metadata : resetGenerationTaskMetadata(existing?.metadata);
             const referenceIds = storyboardRowReferenceNodeIds(scriptNode, row, nextNodes, nextConnections, false, existing?.id, CanvasNodeType.Image);
-            const composerContent = storyboardComposerContent(prompt, referenceIds, nextNodes);
+            const settings = storyboardImageSettings(row, existing?.metadata, effectiveConfig, projectDefaults.data?.project);
+            const composerContent = localTextToImage(settings.model) ? prompt : storyboardComposerContent(prompt, referenceIds, nextNodes);
             const imageNode = existing
-                ? { ...existing, metadata: { ...existingMetadata, prompt, composerContent, ...storyboardPromptTemplateMetadata(row, "image"), workflowKind: "shot" as const, workflowTitle: `镜头 ${row.shotNumber} 分镜图`, shotIndex: row.shotNumber } }
-                : createCanvasNode(CanvasNodeType.Image, { x: startX + imageSpec.width / 2, y: scriptNode.position.y + index * (imageSpec.height + 36) + imageSpec.height / 2 }, { prompt, composerContent, ...storyboardPromptTemplateMetadata(row, "image"), workflowKind: "shot", workflowTitle: `镜头 ${row.shotNumber} 分镜图`, shotIndex: row.shotNumber, status: NODE_STATUS_IDLE });
+                ? { ...existing, metadata: { ...existingMetadata, prompt, composerContent, ...settings, ...storyboardPromptTemplateMetadata(row, "image"), workflowKind: "shot" as const, workflowTitle: `镜头 ${row.shotNumber} 分镜图`, shotIndex: row.shotNumber } }
+                : createCanvasNode(CanvasNodeType.Image, { x: startX + imageSpec.width / 2, y: scriptNode.position.y + index * (imageSpec.height + 36) + imageSpec.height / 2 }, { prompt, composerContent, ...settings, ...storyboardPromptTemplateMetadata(row, "image"), workflowKind: "shot", workflowTitle: `镜头 ${row.shotNumber} 分镜图`, shotIndex: row.shotNumber, status: NODE_STATUS_IDLE });
             if (!existing) {
                 imageNode.title = `镜头 ${row.shotNumber} · 分镜图`;
                 nextNodes.push(imageNode);
@@ -364,7 +376,7 @@ export function useCanvasStoryboard({
         setNodes(nextNodes);
         setConnections(nextConnections);
         return targets;
-    }, [connectionsRef, nodesRef, setConnections, setNodes]);
+    }, [connectionsRef, nodesRef, setConnections, setNodes, effectiveConfig, domainProjectId, projectDefaults.data, message]);
 
     const createScriptImageNodes = useCallback((nodeId: string, rowIds?: string[]) => {
         const scriptNode = nodesRef.current.find((node) => node.id === nodeId && node.type === CanvasNodeType.Script);
@@ -384,21 +396,24 @@ export function useCanvasStoryboard({
         if (!scriptNode || !rows.length) return;
         const missing = rows.filter((row) => !(row.imageGenerationPrompt || row.plotDescription).trim());
         if (missing.length) return message.warning(`有 ${missing.length} 个镜头缺少画面描述或图片提示词`);
-        const imageModel = buildGenerationConfig(effectiveConfig, undefined, "image").model;
-        if (!isAiConfigReady(effectiveConfig, imageModel)) {
-            navigateToSettings({ continueCreation: true });
-            return;
-        }
         const activeNodeIds = activeGenerationBatchNodeIds(scriptNode, "storyboard_image");
         const targetRows = rows.filter((row) => {
             const imageNode = row.imageNodeId ? nodesRef.current.find((node) => node.id === row.imageNodeId && node.type === CanvasNodeType.Image) : undefined;
             return !imageNode?.metadata?.content && (!imageNode || !activeNodeIds.has(imageNode.id));
         });
         if (!targetRows.length) return message.info("所选分镜图已生成或正在生成");
-        if (!await confirmGenerationSubmission(targetRows.length, imageModel, "图片生成", storyboardCostTargets(effectiveConfig, "image", scriptNode, targetRows, nodesRef.current, connectionsRef.current))) return;
+        if (domainProjectId && !projectDefaults.data) return message.warning("尚未读取项目画幅，请稍后重试");
+        const planned = targetRows.map(row => {
+            const existing = nodesRef.current.find(node => node.id === row.imageNodeId);
+            return {...row, imageModel: storyboardImageSettings(row, existing?.metadata, effectiveConfig, projectDefaults.data?.project).model};
+        });
+        const models = [...new Set(planned.map(row => row.imageModel || buildGenerationConfig(effectiveConfig, undefined, "image").model))];
+        if (models.some(model => !isAiConfigReady(effectiveConfig, model))) return navigateToSettings({ continueCreation: true });
+        if (!await confirmGenerationSubmission(planned.length, models, "图片生成",
+            storyboardCostTargets(effectiveConfig, "image", scriptNode, planned, nodesRef.current, connectionsRef.current, "", projectDefaults.data?.project))) return;
         const targets = ensureScriptImageNodes(nodeId, targetRows.map((row) => row.id));
         if (enqueueGenerationBatch(nodeId, "storyboard_image", targets.map((target) => ({ rowId: target.row.id, nodeId: target.node.id })))) message.success("分镜图已加入生成队列");
-    }, [connectionsRef, effectiveConfig, enqueueGenerationBatch, ensureScriptImageNodes, confirmGenerationSubmission, isAiConfigReady, message, nodesRef]);
+    }, [connectionsRef, effectiveConfig, enqueueGenerationBatch, ensureScriptImageNodes, confirmGenerationSubmission, isAiConfigReady, message, nodesRef, domainProjectId, projectDefaults.data]);
 
     // MUJIANG:BEGIN
     const createScriptVideoNodes = useCallback((nodeId: string, silent = false, rowIds?: string[]) => {
@@ -547,6 +562,7 @@ export function useCanvasStoryboard({
         createAndGenerateScriptVideos: generateScriptVideos,
         // MUJIANG:END
         createScriptActionBoards,
+        storyboardProjectDefaults: projectDefaults.data?.project,
         createScriptImageNodes,
         createScriptVideoNodes,
         generateScriptImages,

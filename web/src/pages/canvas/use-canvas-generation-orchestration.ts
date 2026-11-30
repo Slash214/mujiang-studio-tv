@@ -194,6 +194,7 @@ export function useCanvasGenerationOrchestration({
         addScriptRow,
         createAndGenerateScriptVideos,
         createScriptActionBoards,
+        storyboardProjectDefaults,
         createScriptImageNodes,
         createScriptVideoNodes,
         generateScriptImages,
@@ -204,6 +205,7 @@ export function useCanvasGenerationOrchestration({
         updateScriptRow,
         updateScriptRows,
     } = useCanvasStoryboard({
+        domainProjectId,
         pageUi,
         projectId,
         addedSkills,
@@ -645,6 +647,7 @@ export function useCanvasGenerationOrchestration({
         addScriptRow,
         createAndGenerateScriptVideos,
         createScriptActionBoards,
+        storyboardProjectDefaults,
         createScriptImageNodes,
         createScriptVideoNodes,
         generateScriptImages,

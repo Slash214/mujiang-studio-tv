@@ -1,3 +1,4 @@
+import { localTextToImage } from "@/mujiang/comfyui/image-workflows";
 import { useCallback, useRef, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
 
@@ -263,7 +264,7 @@ export function useCanvasGenerationRetry({
                     ? null
                     : await hydrateNodeGenerationContext(
                           buildNodeGenerationContext(sourceNode.id, nodesRef.current, connectionsRef.current, retryContextPrompt, assets, promptOnly, {
-                              preserveMediaBindings: retryMode === "video",
+                              preserveMediaBindings: retryMode === "video", textOnlyImage: retryMode === "image" && localTextToImage(generationConfig.model),
                           }),
                           projectId,
                           domainProjectId,
@@ -330,7 +331,7 @@ export function useCanvasGenerationRetry({
                 generationConfig = preparedAudio.config;
             }
 
-            const useReferenceImages = !isStructuredMaskEditRetry && (Boolean(context?.referenceImages.length) || (useStoredSource && savedImageMetadata?.generationType === "edit"));
+            const useReferenceImages = !localTextToImage(generationConfig.model) && !isStructuredMaskEditRetry && (Boolean(context?.referenceImages.length) || (useStoredSource && savedImageMetadata?.generationType === "edit"));
             const retryReferenceImages = isStructuredMaskEditRetry
                 ? []
                 : useStoredSource && savedImageMetadata
@@ -592,6 +593,7 @@ export function useCanvasGenerationRetry({
                     metadata: {
                         retry: true,
                         sourceNodeId: sourceNode.id,
+                        providerOptions: node.metadata?.providerOptions ?? sourceNode.metadata?.providerOptions,
                         resolvedCharacterVersions: context?.resolvedCharacterVersions || [],
                         promptTemplateOperation: node.metadata?.promptTemplateOperation,
                         promptTemplateVariables: node.metadata?.promptTemplateVariables,

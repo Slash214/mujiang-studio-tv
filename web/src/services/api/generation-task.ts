@@ -1,3 +1,4 @@
+import { isLocalImageId, localImageSize, mossId } from "@/mujiang/comfyui/image-workflows";
 import { allroundImageOrder, H3_ALLROUND_WORKFLOW_ID, workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
 import { createClientId } from "@/lib/client-id";
 import { getMediaBlob } from "@/services/file-storage";
@@ -393,10 +394,14 @@ function generationMetadata(config: AiConfig, metadata?: Record<string, unknown>
     const modelProfile = channel.modelProfiles?.find((item) => item.model === model);
     const protocol = modelProfile?.protocol || channel.interfaceType;
     const defaults = modelProfile?.defaultOptions;
-    if (!protocol || !defaults || !Object.keys(defaults).length) return metadata;
+    const id = workflowIdFromPluginModel(config.model);
+    const imageSize = id && isLocalImageId(id) ? localImageSize(id, config.size) : undefined;
+    if (!protocol || (!imageSize && (!defaults || !Object.keys(defaults).length))) return metadata;
     const existing = metadata?.providerOptions && typeof metadata.providerOptions === "object" && !Array.isArray(metadata.providerOptions) ? (metadata.providerOptions as Record<string, unknown>) : {};
     const namespace = existing[protocol] && typeof existing[protocol] === "object" && !Array.isArray(existing[protocol]) ? (existing[protocol] as Record<string, unknown>) : {};
-    return { ...metadata, providerOptions: { ...existing, [protocol]: { ...defaults, ...namespace } } };
+    const sizes = imageSize?.split("x").map(Number);
+    const dimensions = sizes && id === mossId ? { width: sizes[0], height: sizes[1] } : {};
+    return { ...metadata, providerOptions: { ...existing, [protocol]: { ...defaults, ...namespace, ...(imageSize ? { imageSize, ...dimensions } : {}) } } };
 }
 
 async function fetchReferenceBlob(url: string, label: string) {
