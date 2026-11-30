@@ -1,3 +1,4 @@
+import { allroundImageOrder, H3_ALLROUND_WORKFLOW_ID, workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
 import { createClientId } from "@/lib/client-id";
 import { getMediaBlob } from "@/services/file-storage";
 import { resolveReferenceMediaDuration } from "@/lib/reference-media-metadata";
@@ -116,7 +117,7 @@ export async function runBackendGenerationTask(
 ) {
     throwIfAborted(signal);
     assertBackendRuntimeConfigured(config);
-    const prepared = await prepareGenerationReferences({ config, mode, referenceImages, referenceVideos, referenceAudios, mask });
+    const prepared = await prepareGenerationReferences({ config, mode, referenceImages, referenceVideos, referenceAudios, mask, metadata });
     throwIfAborted(signal);
     return createAndWaitGenerationTask(
         { projectId, mode, prompt, config, referenceImages, referenceVideos, referenceAudios, textHistory, signal, metadata, onTaskUpdate, onTextDelta, useTextEvents, timeoutMs, streamText, enableThinking, clientOperationId, retryOf, attemptGroupId, resolveReferenceLinks },
@@ -256,11 +257,13 @@ async function prepareGenerationReferences({
     referenceImages = [],
     referenceVideos = [],
     referenceAudios = [],
-    mask,
-}: Pick<BackendGenerationTaskOptions, "config" | "mode" | "referenceImages" | "referenceVideos" | "referenceAudios" | "mask">): Promise<PreparedGenerationReferences> {
+    mask, metadata,
+}: Pick<BackendGenerationTaskOptions, "config" | "mode" | "referenceImages" | "referenceVideos" | "referenceAudios" | "mask" | "metadata">): Promise<PreparedGenerationReferences> {
     // asset:// 仅视频生成可用；Agent Plan Seedream 与 Seedance 共用 /api/plan/v3，不能按 BaseURL 误判。
     const preferArkAssetUrl = mode === "video" && usesArkVideoAssetReference(config);
-    const preparedImages = await Promise.all(referenceImages.map((image) => prepareBackendImageReference(image, preferArkAssetUrl)));
+    const orderedImages = workflowIdFromPluginModel(config.model) === H3_ALLROUND_WORKFLOW_ID
+        ? allroundImageOrder(referenceImages, metadata?.videoStartFrameNodeId) : referenceImages;
+    const preparedImages = await Promise.all(orderedImages.map((image) => prepareBackendImageReference(image, preferArkAssetUrl)));
     const preparedVideos = await Promise.all(referenceVideos.map(prepareBackendMediaReference));
     const preparedAudios = await Promise.all(referenceAudios.map(prepareBackendMediaReference));
     const preparedMask = mask ? await prepareBackendImageReference(mask, false) : undefined;

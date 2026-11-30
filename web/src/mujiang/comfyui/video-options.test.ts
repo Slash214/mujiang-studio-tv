@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { MVP_VIDEO_WORKFLOWS } from "./contract";
+import { H3_ALLROUND_WORKFLOW_ID, MVP_VIDEO_WORKFLOWS } from "./contract";
 import { nodeDuration, nodeDurationPatch } from "./video-options";
 
 const presets = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../../plugins/mujiang-comfyui/presets.json"), "utf8")) as {
@@ -30,9 +30,9 @@ describe("H3 video options", () => {
         assert.equal(nodeDuration(undefined, "20", presets)?.seconds.toFixed(2), "15.08");
     });
 
-    test("default panel uses the three preset workflows", () => {
+    test("default slots and the bundled H3 workflow cover the installed presets", () => {
         assert.deepEqual(
-            MVP_VIDEO_WORKFLOWS.map((item) => ({ usageSlot: item.usageSlot, workflowId: item.workflowId })),
+            [...MVP_VIDEO_WORKFLOWS, { usageSlot: "video_i2v", workflowId: H3_ALLROUND_WORKFLOW_ID }],
             presets.workflows.map((item) => ({ usageSlot: item.usageSlot, workflowId: item.id })),
         );
     });

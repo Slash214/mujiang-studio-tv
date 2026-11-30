@@ -5,7 +5,7 @@ import { COMFYUI_PLUGIN_CHANNEL_ID } from "./contract";
 
 type Duration = { frames: number; seconds: number };
 export type VideoPresets = { durations: Duration[]; resolutions: { id: string; width: number; height: number }[] };
-type VideoMetadata = CanvasNodeMetadata & { providerOptions?: Record<string, Record<string, unknown>> };
+
 
 export function useVideoPresets() {
     return useQuery({
@@ -24,12 +24,17 @@ export function durationForSeconds(presets: VideoPresets, seconds: string) {
     return presets.durations.find((tier) => tier.seconds >= Number(seconds)) ?? presets.durations.at(-1);
 }
 
-export function nodeDuration(metadata: VideoMetadata | undefined, seconds: string, presets: VideoPresets) {
+export function nodeDuration(metadata: CanvasNodeMetadata | undefined, seconds: string, presets: VideoPresets) {
     const frames = metadata?.providerOptions?.[COMFYUI_PLUGIN_CHANNEL_ID]?.frames;
     return presets.durations.find((tier) => tier.frames === frames) ?? durationForSeconds(presets, seconds);
 }
 
-export function nodeDurationPatch(metadata: VideoMetadata | undefined, tier: Duration) {
+export function nodeQualityPatch(metadata: CanvasNodeMetadata | undefined, qualityMode: string) {
+    const options = metadata?.providerOptions;
+    return { providerOptions: { ...options, [COMFYUI_PLUGIN_CHANNEL_ID]: { ...options?.[COMFYUI_PLUGIN_CHANNEL_ID], qualityMode } } };
+}
+
+export function nodeDurationPatch(metadata: CanvasNodeMetadata | undefined, tier: Duration) {
     const options = metadata?.providerOptions;
     return {
         seconds: String(tier.seconds),

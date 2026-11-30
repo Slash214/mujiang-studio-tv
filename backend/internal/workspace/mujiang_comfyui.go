@@ -47,7 +47,7 @@ func MujiangVideoWorkflows(workflows []any) []map[string]any {
 		workflow, _ := raw.(map[string]any)
 		id, _ := workflow["workflowId"].(string)
 		switch id {
-		case "IV2-图生视频", "T2V-文生视频", "fasth3-omni-r2v-8step":
+		case "IV2-图生视频", "T2V-文生视频", "fasth3-omni-r2v-8step", "全能 H3 · T8":
 		default:
 			continue
 		}

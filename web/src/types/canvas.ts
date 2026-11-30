@@ -140,6 +140,7 @@ export type StoryboardCharacterReference = {
 
 export type StoryboardRow = {
     id: string;
+    videoModel?: string;
     shotNumber: number;
     durationSeconds: number;
     plotDescription: string;
@@ -339,6 +340,7 @@ export type CanvasNodeMetadata = {
     seconds?: string;
     vquality?: string;
     generateAudio?: string;
+    providerOptions?: Record<string, Record<string, unknown>>;
     watermark?: string;
     draft?: string;
     audioVoice?: string;

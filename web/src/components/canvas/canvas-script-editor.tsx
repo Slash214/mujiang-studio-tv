@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { StoryboardAssetsCell } from "@/components/canvas/storyboard-assets-cell";
 import { CheckboxGroup } from "@/components/ui/base/checkbox";
+import { ModelPicker } from "@/components/model-picker";
+import { useEffectiveConfig } from "@/stores/use-config-store";
 import { createStoryboardRow } from "@/lib/canvas/canvas-project-domain";
 import { applyAssetsToStoryboardRows, collectSelectedBindableAssetNodes } from "@/lib/canvas/canvas-storyboard-assets";
 import { resolveStoryboardVisibleColumns } from "@/lib/canvas/canvas-storyboard-columns";
@@ -150,6 +152,7 @@ export function CanvasScriptEditor({
         }
     };
 
+    const modelConfig = useEffectiveConfig();
     const columns: ColumnsType<StoryboardRow> = columnOptions
         .filter((option) => visibleColumns.includes(option.value))
         .map((option) => ({
@@ -189,6 +192,11 @@ export function CanvasScriptEditor({
                     />
                 ),
         }));
+    if (!readOnly) columns.push({
+        title: "视频模型", key: "videoModel", width: 180,
+        render: (_, row) => <ModelPicker capability="video" config={modelConfig} value={row.videoModel}
+            placeholder="跟随镜头默认模型" onChange={(videoModel) => updateRow(row.id, { videoModel })} />,
+    });
     columns.push({
         title: "操作",
         key: "actions",

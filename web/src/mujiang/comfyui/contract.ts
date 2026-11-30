@@ -5,6 +5,15 @@ import { decodeChannelModel, encodeChannelModel, type AiConfig } from "@/stores/
 export const COMFYUI_PLUGIN_CHANNEL_ID = "mujiang-comfyui";
 export const COMFYUI_PLUGIN_INTERFACE = "mujiang-comfyui";
 export const COMFYUI_PLUGIN_OPTIONS_KEY = "mujiang-comfyui";
+export const H3_ALLROUND_WORKFLOW_ID = "全能 H3 · T8";
+export const H3_QUALITY_MODES = [
+    { value: "fast480", label: "480p 快速" },
+    { value: "direct720", label: "720p 直出" },
+    { value: "refine720", label: "480p→720p 二采" },
+] as const;
+export type H3QualityMode = (typeof H3_QUALITY_MODES)[number]["value"];
+export const DEFAULT_H3_QUALITY_MODE: H3QualityMode = "refine720";
+
 export const COMFYUI_DEFAULT_BASE_URL = "http://127.0.0.1:8188";
 
 export type ComfyCapability = "image" | "video" | "audio";
@@ -88,6 +97,7 @@ export type ComfyWorkflow = {
     title?: string;
     capability?: ComfyCapability;
     usageSlot?: WorkflowUsageSlot;
+    qualityMode?: H3QualityMode;
     workflowJson?: Record<string, unknown>;
     fields?: WorkflowField[];
 };
@@ -148,6 +158,13 @@ export function workflowIdFromPluginModel(model: string | undefined) {
     return decoded.model.trim() || undefined;
 }
 
+export function allroundImageOrder<T extends { id: string; sourceNodeId?: string }>(images: T[], startFrameId: unknown): T[] {
+    if (!startFrameId) return images;
+    const index = images.findIndex(image => image.id === startFrameId || image.sourceNodeId === startFrameId);
+    if (index < 0) throw new Error("全能 H3 的首帧没有连到当前节点，请重新绑定首帧");
+    return index === 0 ? images : [images[index], ...images.slice(0, index), ...images.slice(index + 1)];
+}
+
 export function isPluginModelId(model: string | undefined) {
     return Boolean(workflowIdFromPluginModel(model));
 }
@@ -178,6 +195,7 @@ function readWorkflow(value: unknown): ComfyWorkflow | undefined {
         title: typeof raw.title === "string" ? raw.title : workflowId,
         capability: capability || (usageSlot ? capabilityFromUsageSlot(usageSlot) : "image"),
         usageSlot,
+        qualityMode: H3_QUALITY_MODES.find(({ value }) => value === raw.qualityMode)?.value,
         workflowJson: asRecord(raw.workflowJson),
         fields,
     };
