@@ -1,3 +1,4 @@
+import { prepareH3Image } from "./lib/h3-image.mjs";
 import { prepareAllround } from "./lib/allround.mjs";
 import { missingNodeTypes, needsObjectInfo, prepareWorkflow } from "./lib/workflow.mjs";
 import { prepareSavedPrompt } from "./lib/saved.mjs";
@@ -138,7 +139,13 @@ function nodeErrorMessage(body) {
 async function preparePrompt(request, ctx) {
   const preset = presets.workflows.find(({id}) => id === request.model);
   const saved = preset && ctx.config.workflows?.find(item => item.workflowId === preset.id);
-  if (!saved) throw new Error("请选择已配置的幕匠 MVP 视频工作流");
+  if (!saved) throw new Error("请选择已配置的幕匠本机工作流");
+  const capability = preset.capability || "video";
+  if (request.capability && request.capability !== capability) throw new Error("所选工作流与任务媒体类型不符");
+  if (capability === "image") {
+    const compile = preset.id === "moss-image-t2i-bbox" ? (await import("./lib/moss-image.mjs")).prepareMossImage : prepareH3Image;
+    return compile(request, await objectInfo(ctx, true), (ref,name) => upload(ctx,ref,name));
+  }
   if (preset.builtinGraph) {
     return prepareAllround(request, await objectInfo(ctx, true), (ref, name) => upload(ctx, ref, name));
   }
@@ -166,7 +173,7 @@ export async function submit(request, ctx) {
       method: "POST",
       headers: { "content-type": "application/json" },
       // 要取的输出节点存在 extra_data 里，查询时从 /history 读回来，不用再读一遍工作流。
-      body: JSON.stringify({ prompt: ready.graph, client_id: "beeftv", extra_data: { beeftv: { outputs: ready.outputs } } }),
+      body: JSON.stringify({ prompt: ready.graph, client_id: "beeftv", extra_data: { beeftv: { outputs: ready.outputs, capability: request.capability || presets.workflows.find(p => p.id === request.model)?.capability || "video" } } }),
     });
   } catch (error) {
     // 400 是 ComfyUI 校验没过，任务肯定没建；别的错误说不准，交给 BeefTV 按提交结果不明处理。
@@ -194,7 +201,7 @@ const VIDEO_EXT = /\.(mp4|webm|mov|m4v|mkv)$/i;
 const AUDIO_EXT = /\.(mp3|wav|flac|ogg|opus|m4a)$/i;
 const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac", ogg: "audio/ogg", opus: "audio/opus", m4a: "audio/mp4" };
 
-function collectOutputs(ctx, entry) {
+function collectOutputs(ctx, entry, capability) {
   const wanted = entry.prompt?.[3]?.beeftv?.outputs;
   const result = { images: [], videos: [], audios: [] };
   for (const [nodeId, output] of Object.entries(entry.outputs ?? {})) {
@@ -202,13 +209,13 @@ function collectOutputs(ctx, entry) {
     for (const value of Object.values(output ?? {})) {
       if (!Array.isArray(value)) continue;
       for (const file of value) {
-        if (!file || typeof file.filename !== "string") continue;
+        if (!file || typeof file.filename !== "string" || (file.type && file.type !== "output")) continue;
         const query = new URLSearchParams({ filename: file.filename, subfolder: file.subfolder ?? "", type: file.type ?? "output" });
         const extension = file.filename.split(".").pop()?.toLowerCase() ?? "";
         const reference = { url: `${baseUrl(ctx)}/api/view?${query}`, name: file.filename, mimeType: MIME[extension] };
-        if (VIDEO_EXT.test(file.filename)) result.videos.push({ ...reference, kind: "video" });
-        else if (AUDIO_EXT.test(file.filename)) result.audios.push({ ...reference, kind: "audio" });
-        else if (MIME[extension]) result.images.push({ ...reference, kind: "image" });
+        if (capability === "video" && VIDEO_EXT.test(file.filename)) result.videos.push({ ...reference, kind: "video" });
+        else if (capability === "audio" && AUDIO_EXT.test(file.filename)) result.audios.push({ ...reference, kind: "audio" });
+        else if (capability === "image" && MIME[extension]?.startsWith("image/")) result.images.push({ ...reference, kind: "image" });
       }
     }
   }
@@ -216,14 +223,15 @@ function collectOutputs(ctx, entry) {
 }
 
 /** @type {import("@beeftv/plugin-sdk").ProviderModule["query"]} */
-export async function query(taskId, _request, ctx) {
+export async function query(taskId, request, ctx) {
   const history = await comfyJSON(ctx, `/history/${encodeURIComponent(taskId)}`);
   const entry = history?.[taskId];
   if (entry) {
     missingCounts.delete(taskId);
     if (entry.status?.status_str === "error") return { taskId, status: "failed", message: executionError(entry.status.messages) };
     if (entry.status && entry.status.completed === false) return { taskId, status: "processing" };
-    const result = collectOutputs(ctx, entry);
+    const capability = entry.prompt?.[3]?.beeftv?.capability || request?.capability || presets.workflows.find(p => p.id === request?.model)?.capability || "video";
+    const result = collectOutputs(ctx, entry, capability);
     if (result.images.length + result.videos.length + result.audios.length === 0) {
       return { taskId, status: "failed", message: "工作流跑完了，但没有产出图片、视频或音频" };
     }
@@ -242,8 +250,8 @@ export async function query(taskId, _request, ctx) {
 
 /** @type {NonNullable<import("@beeftv/plugin-sdk").ProviderModule["models"]>} */
 export async function models(ctx) {
-  return presets.workflows.flatMap(({id}) => {
+  return presets.workflows.flatMap(({id, title, capability}) => {
     const saved = ctx.config.workflows?.find(item => item.workflowId === id);
-    return saved ? [{id, displayName: saved.title || id, capability: "video"}] : [];
+    return saved ? [{id, displayName: saved.title || title || id, capability: capability || "video"}] : [];
   });
 }

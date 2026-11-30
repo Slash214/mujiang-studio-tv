@@ -99,6 +99,27 @@
       "id": "全能 H3 · T8",
       "usageSlot": "video_i2v",
       "builtinGraph": "workflows/h3-allround-t8.api.json"
+    },
+    {
+      "id": "h3-image-t2i",
+      "title": "H3-Image 文生图",
+      "capability": "image",
+      "usageSlot": "image_t2i",
+      "builtinGraph": "workflows/h3-image-t2i.api.json"
+    },
+    {
+      "id": "h3-image-edit",
+      "title": "H3-Image 多图参考编辑",
+      "capability": "image",
+      "usageSlot": "image_edit",
+      "builtinGraph": "workflows/h3-image-edit.api.json"
+    },
+    {
+      "id": "moss-image-t2i-bbox",
+      "title": "MOSS-Image · 文生图 / BBox 海报",
+      "builtinGraph": "workflows/moss-image-t2i.api.json",
+      "capability": "image",
+      "usageSlot": "image_t2i"
     }
   ]
 }
