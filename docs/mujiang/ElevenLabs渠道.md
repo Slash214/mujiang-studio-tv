@@ -2,7 +2,15 @@
 
 源码工作台首次发现启用的插件时，会登记一个初始关闭的 ElevenLabs 渠道。用户在幕匠渠道设置中填写自己的密钥、启用渠道，再选择 **ElevenLabs 角色配音** 作为默认音频模型。重启会保留已有设置。
 
-插件使用 `eleven_multilingual_v2`。画布读取角色当前版本的音色，传入该角色的 Voice ID。合成请求只发到官方 HTTPS 端点，直接接收 MP3。查看模型目录、规划绑定、应用绑定和回滚均无需调用 ElevenLabs。实际合成会产生费用。[ElevenLabs 语音合成接口](https://elevenlabs.io/docs/api-reference/text-to-speech/convert)
+插件使用 `eleven_multilingual_v2`。画布读取角色当前版本的音色，传入该角色的 Voice ID。合成请求只发到官方 HTTPS 端点，直接接收 MP3。账号音色核验只查询 ElevenLabs 的声音目录。实际合成会产生费用。[ElevenLabs 语音合成接口](https://elevenlabs.io/docs/api-reference/text-to-speech/convert)
+
+## 通过本地后端核验与建档
+
+1. 向 `POST /api/voice-profiles/elevenlabs/verify` 提交 `{"voiceIds":["<Voice ID>"]}`，每批最多 14 个。响应的 `data.verifiedVoiceIds` 仅包含请求中在当前渠道账号查到的 ID。批量迁移时先逐项比对，任何 ID 缺失或查询失败均在写入前停止。
+2. 向 `POST /api/voice-profiles/elevenlabs` 提交 `{"voiceId":"<Voice ID>","name":"<角色名>"}`。服务端使用已配置渠道重新核验，通过后返回 `data.profile`。使用返回的档案 ID 调用角色的 `PUT /api/projects/:id/characters/:assetId/voice`。
+3. 关联画布时读取最新文档，保留已有名称、节点、连线和素材绑定，通过 `PUT /api/canvas-projects/:id` 提交带原修订号的 `project`。遇到版本冲突即停止，由操作者重新核对改动。
+
+两项音色接口都由本机工作区处理，调用方只提交音色标识和档案信息。账号查询使用官方只读目录。[ElevenLabs 音色列表](https://elevenlabs.io/docs/api-reference/voices/search)
 
 ## 字符上限、预估和审批
 
