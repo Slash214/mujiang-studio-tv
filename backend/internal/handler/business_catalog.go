@@ -38,7 +38,7 @@ func externalBusiness(c *gin.Context) (externalBusinessPrincipal, bool) {
 }
 
 func businessRouteAllowed(method, p string) bool {
-	if method == http.MethodHead {
+	if method == http.MethodHead || p == "/voice-profiles/elevenlabs" || strings.HasPrefix(p, "/voice-profiles/elevenlabs/") {
 		return false
 	}
 	if p == "/resources/:id/media-ticket" || p == "/resources/:id/asset" || strings.HasPrefix(p, "/resources/:id/asset/") {

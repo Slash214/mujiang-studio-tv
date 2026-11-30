@@ -82,6 +82,14 @@ func (r *Repository) EnsureVoiceProfiles(profiles []model.VoiceProfile) error {
 	}).Create(&profiles).Error
 }
 
+func (r *Repository) VoiceProfileByProviderKey(userID, provider, key string) (*model.VoiceProfile, error) {
+	var profile model.VoiceProfile
+	if err := r.db.Where("user_id = ? AND provider = ? AND voice_key = ?", userID, provider, key).First(&profile).Error; err != nil {
+		return nil, err
+	}
+	return &profile, nil
+}
+
 func (r *Repository) CreateVoiceProfile(profile *model.VoiceProfile) error {
 	return r.db.Create(profile).Error
 }
