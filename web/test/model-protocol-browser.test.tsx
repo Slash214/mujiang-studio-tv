@@ -105,7 +105,7 @@ const VIDEO_PROTOCOLS: ModelProtocolDefinition[] = [
 ];
 
 describe("ModelProtocolBrowser grouping and endpoint guidance", () => {
-    test("groups common generic protocols before vendor-specific, partner, and workflow protocols", () => {
+    test("groups common generic protocols before vendor-specific and workflow protocols", () => {
         const html = renderToStaticMarkup(
             <ModelProtocolBrowser
                 capability="video"
@@ -130,11 +130,11 @@ describe("ModelProtocolBrowser grouping and endpoint guidance", () => {
         expect(agnesIdx).toBeGreaterThan(openaiVideoIdx);
         expect(autodlIdx).toBeGreaterThan(genericIdx);
 
-        // Should replace generic contributor boilerplate in row tags with meaningful host / partner hints.
+        // Should replace generic contributor boilerplate in row tags with meaningful protocol host hints.
         expect(html).not.toContain(">影策 / Open AI Canvas contributors<");
         expect(html).toContain("dashscope.aliyuncs.com");
         expect(html).toContain("qianfan.baidubce.com");
-        expect(html).toContain("LL2 (DMC)");
+        expect(html).toContain("百度千帆视频");
 
         // Detail pane shows suggested base URL & omits boilerplate plugin suffix description.
         expect(html).toContain("建议地址");
