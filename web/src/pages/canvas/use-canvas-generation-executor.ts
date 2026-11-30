@@ -263,6 +263,10 @@ export function useCanvasGenerationExecutor({
                                 }),
                             );
                         }
+                        if (sourceNode?.metadata?.characterSheetSourceId && !generationConfig.model) {
+                            reportError(new Error("请在模型配置中启用 gpt-image-2.5，再生成角色设定图"));
+                            return;
+                        }
                         if (!isAiConfigReady(generationConfig, generationConfig.model)) {
                             diagnostic("generation_config_missing", "warning");
                             navigateToSettings({ continueCreation: true });

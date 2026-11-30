@@ -1,3 +1,4 @@
+import { characterSheetIssue } from "@/mujiang/character-sheet/generation";
 import type { AiTextMessage } from "@/services/api/image";
 import { imageReferenceLabel } from "@/lib/image-reference-prompt";
 import { seedanceReferenceLabel } from "@/lib/seedance-video";
@@ -102,6 +103,9 @@ export function resolveCanvasNodeGenerationPreview(
         characterCount: context.characterReferences.length,
     };
     let preflightError = formatPendingMediaConversionError(node.id, graphNodes, connections);
+    if (!preflightError && sourceNode?.metadata?.characterSheetSourceId) {
+        preflightError = characterSheetIssue(prompt, context.referenceImages.length);
+    }
     if (!preflightError && !skipAssertions) {
         if (!preserveMediaBindings && (sourceNode?.type === CanvasNodeType.Image || sourceNode?.type === CanvasNodeType.Video)) {
             preflightError = findCanvasImageReferenceTableError(context.prompt, tableReferences);
@@ -124,7 +128,7 @@ export function buildNodeGenerationContext(
     promptOnly = false,
     options: { preserveMediaBindings?: boolean; textOnlyImage?: boolean } = {},
 ): NodeGenerationContext {
-    if (options.textOnlyImage) {
+    if (options.textOnlyImage && !nodes.find((node) => node.id === nodeId)?.metadata?.characterSheetSourceId) {
         return { prompt, referenceImages: [], referenceVideos: [], referenceAudios: [], characterReferences: [],
             resolvedCharacterVersions: [], resolvedCharacterVoices: [], imageCount: 0, audioCount: 0, videoCount: 0, textCount: 0 };
     }
@@ -139,6 +143,10 @@ export function buildNodeGenerationContext(
         promptOnly,
         Boolean(options.preserveMediaBindings),
     );
+    if (sourceNode?.metadata?.characterSheetSourceId) {
+        const issue = characterSheetIssue(prompt, context.referenceImages.length);
+        if (issue) throw new Error(issue);
+    }
     if (!skipAssertions) assertResolvableGenerationMentions(prompt, mentionInputs);
     if (!skipAssertions && !options.preserveMediaBindings && (sourceNode?.type === CanvasNodeType.Image || sourceNode?.type === CanvasNodeType.Video)) {
         assertCanvasImageReferenceTable(context.prompt, tableReferences);
@@ -168,6 +176,20 @@ function computeNodeGenerationContext(
 ) {
     const connectedInputs = withArkAssetReferenceInputs(buildNodeGenerationInputs(nodeId, nodes, connections), nodes, assets);
     const sourceNode = nodes.find((node) => node.id === nodeId);
+    const originId = sourceNode?.metadata?.characterSheetSourceId;
+    if (originId) {
+        const sourceIds = [...new Set(connections.filter((edge) => edge.toNodeId === nodeId).map((edge) => edge.fromNodeId))];
+        const imageFor = (id: string) => connectedInputs.find((input) => input.nodeId === id)?.image;
+        const origin = sourceIds.includes(originId) && imageFor(originId);
+        const identityImages = sourceIds.filter((id) => id !== originId).map(imageFor).filter((image): image is ReferenceImage => Boolean(image));
+        const referenceImages = origin ? [...identityImages, origin] : [];
+        return {
+            context: { prompt, referenceImages, referenceVideos: [], referenceAudios: [], characterReferences: [],
+                resolvedCharacterVersions: [], resolvedCharacterVoices: [], imageCount: referenceImages.length,
+                textCount: 0, videoCount: 0, audioCount: 0 } satisfies NodeGenerationContext,
+            mentionInputs: [] as NodeGenerationInput[], tableReferences: [] as CanvasImageTableReference[], sourceNode, skipAssertions: true,
+        };
+    }
     if (sourceNode?.metadata?.videoEditOperation === "draft_to_final" || Boolean(sourceNode?.metadata?.videoDraftTaskId?.trim())) {
         return {
             context: {

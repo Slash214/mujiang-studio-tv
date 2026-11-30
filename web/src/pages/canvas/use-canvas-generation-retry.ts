@@ -182,11 +182,14 @@ export function useCanvasGenerationRetry({
             const { batchRoot, originalSourceId, originalSource, sourceNode } = resolvedSource;
             const savedImageMetadata = node.type === CanvasNodeType.Image ? { ...batchRoot?.metadata, ...node.metadata } : undefined;
             const useStoredSource =
+                !sourceNode.metadata?.characterSheetSourceId &&
                 Boolean(savedImageMetadata?.generationType) &&
                 !connectionsRef.current.some((connection) => connection.toNodeId === sourceNode.id) &&
                 (!originalSourceId || !originalSource);
             const generationSourceNode = node.metadata?.workflowProvider === "model" ? node : sourceNode;
-            let generationConfig = resolveImageRetryConfig(
+            let generationConfig = sourceNode.metadata?.characterSheetSourceId
+                ? buildGenerationConfig(effectiveConfig, sourceNode, retryMode)
+                : resolveImageRetryConfig(
                 effectiveConfig,
                 buildGenerationConfig(effectiveConfig, generationSourceNode, retryMode),
                 savedImageMetadata,
