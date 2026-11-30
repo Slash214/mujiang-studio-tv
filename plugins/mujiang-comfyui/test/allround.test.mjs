@@ -1,0 +1,60 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {submit} from "../provider.mjs";
+
+const template = JSON.parse(readFileSync(new URL("../workflows/h3-allround-t8.api.json", import.meta.url)));
+const info = Object.fromEntries([...Object.values(template).map(n => n.class_type), "ImageScale","ImageFromBatch","ImageBatch","LoadImage"].map(k => [k,{}]));
+const model = "全能 H3 · T8";
+const ctx = {config:{baseUrl:"http://h3.test",workflows:[{workflowId:model}]}};
+
+test("built-in H3 maps all three tiers, frame counts, orientation, sound and reference roles", async t => {
+  let graph;
+  t.mock.method(globalThis,"fetch",async(url,init) => {
+    switch (new URL(url).pathname) {
+      case "/api/object_info": return Response.json(info);
+      case "/api/upload/image": return Response.json({name:init.body.get("image").name});
+      case "/api/prompt": graph = JSON.parse(init.body).prompt; return Response.json({prompt_id:"shot"});
+      default: throw Error(url);
+    }
+  });
+  for (const tier of [undefined,"fast480","direct720"]) {
+    for (const portrait of [true,false]) {
+      const multi = tier !== "fast480";
+      const images = Array(multi ? 2 : 1).fill({dataUrl:"data:image/png,x"});
+      const request = {model,images,prompt:"开门",aspectRatio:portrait ? "9:16" : "16:9",
+        extra:{generateAudio:multi,idempotencyKey:"shot"},providerOptions:{"mujiang-comfyui":{frames:141,qualityMode:tier}}};
+      const outcome = await submit(request,ctx);
+      assert.equal(outcome.status,"pending",outcome.message);
+      const director = graph[12].inputs;
+      const timeline = JSON.parse(director.timeline_data);
+      const short = tier === "direct720" ? 736 : 480, long = tier === "direct720" ? 1280 : 864;
+      assert.deepEqual([director.width,director.height],portrait ? [short,long] : [long,short]);
+      assert.equal(director.total_frames,141);
+      assert.equal(Boolean(graph[18]),tier === undefined);
+      assert.equal(Boolean(graph[6].inputs.audio),multi);
+      const shot = timeline.segments[0];
+      assert.equal(shot.prompt,"开门");
+      assert.equal(shot.taskType,multi ? "r2v" : "i2v");
+      assert.equal(shot.genImage.imageFile,"shot-image-1.png");
+      assert.deepEqual(timeline.batchWorkspaces.mixed.segments,[shot]);
+      if (multi) {
+        assert.equal(shot.refs[1].imageFile,"shot-image-2.png");
+        assert.equal(graph.opening.inputs.image,shot.genImage.imageFile);
+        assert.equal(graph.remainder.inputs.length,140);
+      }
+      const scale = graph.mujiang_final_scale_7.inputs;
+      assert.deepEqual([scale.width,scale.height],portrait ? [720,1280] : [1280,720]);
+    }
+  }
+});
+
+test("missing Director nodes fail before any upload or prompt",async t => {
+  const {MiniMaxH3Director,...partial} = info;
+  const calls = [];
+  t.mock.method(globalThis,"fetch",async url => {calls.push(new URL(url).pathname);return Response.json(partial);});
+  const outcome = await submit({model,images:[{}]},ctx);
+  assert.equal(outcome.status,"failed");
+  assert.match(outcome.message,/AIMixer\/ComfyUI_MiniMaxH3_Director/);
+  assert.deepEqual(calls,["/api/object_info"]);
+});

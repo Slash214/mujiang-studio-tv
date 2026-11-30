@@ -1,3 +1,4 @@
+import { prepareAllround } from "./lib/allround.mjs";
 import { missingNodeTypes, needsObjectInfo, prepareWorkflow } from "./lib/workflow.mjs";
 import { prepareSavedPrompt } from "./lib/saved.mjs";
 import { presets, applyVideoPreset, resolutionPreset } from "./lib/presets.mjs";
@@ -138,6 +139,9 @@ async function preparePrompt(request, ctx) {
   const preset = presets.workflows.find(({id}) => id === request.model);
   const saved = preset && ctx.config.workflows?.find(item => item.workflowId === preset.id);
   if (!saved) throw new Error("请选择已配置的幕匠 MVP 视频工作流");
+  if (preset.builtinGraph) {
+    return prepareAllround(request, await objectInfo(ctx, true), (ref, name) => upload(ctx, ref, name));
+  }
   const size = resolutionPreset(request);
   const normalized = {...request, resolution: size.resolution, aspectRatio: size.aspectRatio};
   const raw = typeof saved.workflowJson === "string" ? JSON.parse(saved.workflowJson) : saved.workflowJson;

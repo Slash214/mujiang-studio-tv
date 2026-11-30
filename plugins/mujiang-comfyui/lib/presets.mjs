@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 export const presets = JSON.parse(readFileSync(new URL("../presets.json", import.meta.url), "utf8"));
 
-function durationPreset(request) {
+export function durationPreset(request) {
   const frames = request.providerOptions?.["mujiang-comfyui"]?.frames;
   if (frames != null) {
     const preset = presets.durations.find(entry => entry.frames === frames);
@@ -50,7 +50,7 @@ function canvasDimension(pixels) {
   return 32 * (units - lower === 0.5 ? lower + lower % 2 : Math.round(units));
 }
 
-function directorPreset(inputs, duration, size, mode) {
+export function directorPreset(inputs, duration, size, mode) {
   const timeline = JSON.parse(inputs.timeline_data);
   const branches = [timeline.segments, timeline.batchWorkspaces?.[mode]?.segments];
   if (branches.some(segments => segments?.length > 1)) throw new Error("多段请在导演台里编辑");
@@ -91,7 +91,7 @@ function consumers(graph, id) {
 }
 
 // 只沿宿主实际取回的 SaveVideo 改图。共享的视频节点按分支复制。
-function setExportSize(graph, outputs, size, mode) {
+export function setExportSize(graph, outputs, size, mode) {
   const saves = outputs.filter(id => graph[id]?.class_type === "SaveVideo");
   if (saves.length !== 1) throw new Error("成片需要一个可识别的 SaveVideo 输出");
   const save = graph[saves[0]].inputs;
