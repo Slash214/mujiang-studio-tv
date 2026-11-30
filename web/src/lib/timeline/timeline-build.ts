@@ -1,3 +1,4 @@
+import { continuityClipTiming } from "@/mujiang/storyboard/continuity";
 // 从画布节点构建时间线数据：视频/音频节点自动入轨，字幕条目转成字幕片段。
 // 构建是单向快照：时间线保存后用户可自由拖拽，重新构建不覆盖已有时间线。
 
@@ -24,7 +25,7 @@ export function buildTimelineFromNodes(nodes: CanvasNodeData[]): TimelineProject
 
     let videoCursorMs = 0;
     for (const node of videoNodes) {
-        const durationMs = nodeDurationMs(node);
+        const { durationMs, sourceStartMs, sourceDurationMs } = continuityClipTiming(node, nodeDurationMs(node));
         clips.push({
             id: `clip-${node.id}`,
             kind: "video",
@@ -33,8 +34,8 @@ export function buildTimelineFromNodes(nodes: CanvasNodeData[]): TimelineProject
             startMs: videoCursorMs,
             durationMs,
             title: node.title || "视频片段",
-            sourceStartMs: 0,
-            sourceDurationMs: durationMs,
+            sourceStartMs,
+            sourceDurationMs,
         });
 
         const entries = node.metadata?.subtitleEntries || [];

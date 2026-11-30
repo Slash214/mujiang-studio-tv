@@ -25,6 +25,8 @@ import {
 import { buildNodeMentionReferences } from "@/lib/canvas/canvas-resource-references";
 import { buildStoryboardAssetCatalog } from "@/lib/canvas/canvas-storyboard-assets";
 import { resolveStoryboardGenerationContext } from "@/lib/canvas/canvas-storyboard-context";
+import { continuityPlan } from "@/mujiang/storyboard/continuity";
+import { pluginModelId } from "@/mujiang/comfyui/contract";
 import { storyboardCostTargets } from "@/lib/canvas/canvas-storyboard-cost";
 // MUJIANG:BEGIN
 import { reconcileStoryboardTargetConnections, storyboardComposerContent, storyboardRowReferenceNodeIds } from "@/lib/canvas/canvas-storyboard-materializer";
@@ -509,6 +511,37 @@ export function useCanvasStoryboard({
     }, [connectionsRef, confirmGenerationSubmission, createScriptVideoNodes, effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, nodesRef, pageUi]);
     // MUJIANG:END
 
+    const generateContinuousShots = useCallback((nodeId: string, rowIds: string[], frames: number[]) => {
+        const script = nodesRef.current.find(node => node.id === nodeId);
+        const rows = script?.metadata?.storyboard?.rows;
+        if (!script || !rows) return;
+        const timeline = continuityPlan(rows, rowIds, frames);
+        const first = rows.find(row => row.id === timeline.shots[0].id)!;
+        const firstImage = nodesRef.current.find(node => node.id === first.imageNodeId && node.type === CanvasNodeType.Image);
+        if (!firstImage?.metadata?.content && !firstImage?.metadata?.storageKey) throw new Error("请先为连续段第一镜绑定首帧图");
+        const model = pluginModelId("IV2-图生视频");
+        if (!isAiConfigReady(effectiveConfig, model)) throw new Error("请先在本机生成启用 IV2 工作流");
+        const active = activeGenerationBatchNodeIds(script, "storyboard_video");
+        if (nodesRef.current.some(node => active.has(node.id) && node.metadata?.continuityJob?.timeline.shots.some(shot => rowIds.includes(shot.id)))) throw new Error("所选分镜已有连续段正在生成");
+        const seconds = timeline.shots.at(-1)!.endFrame / 24;
+        const prompt = timeline.shots.map(shot => shot.prompt).join("\n");
+        const owner = createCanvasNode(CanvasNodeType.Video, {x:script.position.x+script.width+280,y:script.position.y+120}, {
+            model, seconds:String(seconds), size:"16:9", vquality:"720p", generateAudio:"true",
+            prompt, composerContent:prompt, videoStartFrameNodeId:firstImage.id, videoEditOperation:"image_to_video",
+            workflowKind:"shot", generationMode:"video", status:NODE_STATUS_IDLE,
+        });
+        owner.title = `连续段 · 镜头 ${first.shotNumber}–${timeline.shots.at(-1)!.shotNumber}`;
+        owner.metadata = {...owner.metadata, continuityJob:{scriptId:nodeId, timeline,outputIds:timeline.shots.map((_,i) => i ? nanoid() : owner.id)}};
+        const next = [...nodesRef.current,owner];
+        const edges = reconcileStoryboardTargetConnections(connectionsRef.current, script, first, owner.id, [firstImage.id]);
+        nodesRef.current = next;
+        connectionsRef.current = edges;
+        setNodes(next);
+        setConnections(edges);
+        enqueueGenerationBatch(nodeId,"storyboard_video",[{rowId:first.id,nodeId:owner.id}]);
+        message.success("连续段已加入生成队列");
+    }, [effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, nodesRef, connectionsRef, setNodes, setConnections]);
+
     const createScriptActionBoards = useCallback(async (nodeId: string) => {
         const scriptNode = nodesRef.current.find((node) => node.id === nodeId && node.type === CanvasNodeType.Script);
         const rows = scriptNode?.metadata?.storyboard?.rows || [];
@@ -559,6 +592,7 @@ export function useCanvasStoryboard({
     return {
         addScriptRow,
         // MUJIANG:BEGIN
+        generateContinuousShots,
         createAndGenerateScriptVideos: generateScriptVideos,
         // MUJIANG:END
         createScriptActionBoards,

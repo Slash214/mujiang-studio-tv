@@ -1,3 +1,4 @@
+import { materializeContinuity } from "@/mujiang/storyboard/continuity";
 import { hydrateBackendGeneratedOutputs } from "@/services/project-asset-sync";
 import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -190,9 +191,16 @@ export function useCanvasGenerationOrchestration({
         });
     }, [connections, nodesRef, projectLoaded, setNodes, syncRowsFromConnections]);
 
+    useEffect(() => {
+        if (!projectLoaded || nodes !== nodesRef.current) return;
+        const next = materializeContinuity(nodes);
+        if (next !== nodes) { nodesRef.current = next; setNodes(next); }
+    }, [projectLoaded, nodes, nodesRef, setNodes]);
+
     const {
         addScriptRow,
         createAndGenerateScriptVideos,
+        generateContinuousShots,
         createScriptActionBoards,
         storyboardProjectDefaults,
         createScriptImageNodes,
@@ -646,6 +654,7 @@ export function useCanvasGenerationOrchestration({
         updateBatchRow,
         addScriptRow,
         createAndGenerateScriptVideos,
+        generateContinuousShots,
         createScriptActionBoards,
         storyboardProjectDefaults,
         createScriptImageNodes,

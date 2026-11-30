@@ -161,6 +161,7 @@ export async function executeVideoGeneration({
                     promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation,
                     promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables,
                     ...videoGenerationMetadata,
+                    ...(sourceNode?.metadata?.continuityJob ? {providerOptions:{"mujiang-comfyui":{timeline:sourceNode.metadata.continuityJob.timeline}}} : {}),
                     ...styleMetadata,
                     ...skillMetadata,
                 },
