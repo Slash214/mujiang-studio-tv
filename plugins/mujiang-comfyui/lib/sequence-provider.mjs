@@ -27,7 +27,24 @@ function derivedId(key, suffix) {
   ].join("-");
 }
 
+const submissions = new Map();
+
 export async function queueSequence(request, ctx, io) {
+  const id = request.extra?.idempotencyKey;
+  if (!id) return queueOnce(request, ctx, io);
+  const owner = JSON.stringify([ctx.config?.baseUrl, id]);
+  let pending = submissions.get(owner);
+  if (pending) return pending;
+  pending = queueOnce(request, ctx, io);
+  submissions.set(owner, pending);
+  try {
+    return await pending;
+  } finally {
+    submissions.delete(owner);
+  }
+}
+
+async function queueOnce(request, ctx, io) {
   let plan;
   try {
     plan = planContinuity(
@@ -74,42 +91,82 @@ export async function queueSequence(request, ctx, io) {
       }
     }
     const prompt = compileBox(plan, sequence, uploaded.annotated, i);
-    const queued = await io.json(ctx, "/prompt", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        prompt_id: ids[i],
-        prompt,
-        client_id: "mujiang",
-        extra_data: { mujiangContinuity: { sequence, index: i + 1, ids } },
-      }),
-    });
+    let queued;
+    try {
+      queued = await io.json(ctx, "/prompt", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          prompt_id: ids[i],
+          prompt,
+          client_id: "mujiang",
+          extra_data: { mujiangContinuity: { sequence, index: i + 1, ids } },
+        }),
+      });
+    } catch (error) {
+      if (error.status === 400)
+        return {
+          status: "failed",
+          ...(i && { taskId: prefix + ids.join(",") }),
+          message:
+            "连续段镜 " + (i + 1) + " 未通过 ComfyUI 校验：" + error.message,
+        };
+      if (ctx.signal?.aborted) throw error;
+      // The remote may already have enqueued this box. Only reconcile, never
+      // send a second POST based on an ambiguous transport result.
+      const present = await locate(ctx, io, ids[i]).catch(() => null);
+      if (present && !present.missing) continue;
+      return {
+        taskId: prefix + ids.join(",") + "~" + Date.now(),
+        status: "pending",
+      };
+    }
     if (queued?.prompt_id !== ids[i])
-      throw new Error("连续段未取得预期的 ComfyUI 任务号，请检查队列");
+      return {
+        taskId: prefix + ids.join(",") + "~" + Date.now(),
+        status: "pending",
+      };
   }
   return { taskId: prefix + ids.join(","), status: "pending" };
 }
 
+async function locate(ctx, io, id) {
+  const entry = (await io.json(ctx, "/history/" + id))?.[id];
+  if (entry) return { entry };
+  const queue = await io.json(ctx, "/queue");
+  if ((queue.queue_running ?? []).some((item) => item[1] === id))
+    return { status: "processing" };
+  if ((queue.queue_pending ?? []).some((item) => item[1] === id))
+    return { status: "pending" };
+  // A job can finish between /history and /queue.
+  const finished = (await io.json(ctx, "/history/" + id))?.[id];
+  return finished ? { entry: finished } : { missing: true };
+}
+
 export async function querySequence(taskId, ctx, io) {
-  const ids = taskId.slice(prefix.length).split(",");
-  if (ids.length < 2 || ids.length > 4 || !ids.every(validId))
+  const [receipt, observed] = taskId.slice(prefix.length).split("~");
+  const ids = receipt.split(",");
+  if (
+    ids.length < 2 ||
+    ids.length > 3 ||
+    !ids.every(validId) ||
+    new Set(ids).size !== ids.length
+  )
     throw new Error("连续段任务号无效");
-  let final;
-  let sequence;
+  let final, sequence, boxes;
   for (const [i, id] of ids.entries()) {
-    const entry = (await io.json(ctx, "/history/" + id))?.[id];
+    const { entry, status } = await locate(ctx, io, id);
+    if (status) return { taskId, status: i ? "processing" : status };
     if (!entry) {
-      const queue = await io.json(ctx, "/queue");
-      if (
-        [...(queue.queue_running ?? []), ...(queue.queue_pending ?? [])].some(
-          (item) => item[1] === id,
-        )
-      )
-        return { taskId, status: i ? "processing" : "pending" };
+      if (observed && Date.now() - Number(observed) < 30000)
+        return { taskId, status: "processing" };
       return {
         taskId,
         status: "failed",
-        message: "连续段镜 " + (i + 1) + " 的任务已离开队列且缺少历史记录",
+        message:
+          "连续段镜 " +
+          (i + 1) +
+          " 在队列和历史中都没有记录。请检查该镜提交记录和已完成的片段",
       };
     }
     const meta = entry.prompt?.[3]?.mujiangContinuity;
@@ -134,6 +191,21 @@ export async function querySequence(taskId, ctx, io) {
           io.executionError(entry.status.messages),
       };
     if (!entry.status?.completed) return { taskId, status: "processing" };
+    const graph = entry.prompt[2];
+    const node = graph?.["100"];
+    const t =
+      node?.class_type === "H3C_Timeline" && JSON.parse(node.inputs.timeline);
+    if (
+      entry.prompt[1] !== id ||
+      node?.inputs?.name !== sequence ||
+      graph?.["101"]?.class_type !== "H3C_SaveSegment" ||
+      !entry.outputs?.["101"] ||
+      t?.render_box !== i + 1 ||
+      t?.boxes?.length !== ids.length ||
+      (boxes && JSON.stringify(boxes) !== JSON.stringify(t.boxes))
+    )
+      throw new Error("连续段镜 " + (i + 1) + " 的历史输出与时间线不符");
+    boxes = t.boxes;
     final = entry;
   }
   const timeline = JSON.parse(final.prompt[2]["100"].inputs.timeline);

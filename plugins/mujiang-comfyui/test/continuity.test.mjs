@@ -1,3 +1,4 @@
+import { oldSavedSegment } from "../lib/saved-segment.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -172,10 +173,109 @@ test("retry reconciles the already queued first box before appending remaining b
     images: [{}],
     providerOptions: { "mujiang-comfyui": { timeline } },
   };
-  await assert.rejects(queueSequence(req, {}, io), /network/);
-  const retry = await queueSequence(req, {}, io);
+  const uncertain = await queueSequence(req, {}, io);
+  assert.equal(uncertain.status, "pending");
+  assert.ok(uncertain.taskId.includes("~"));
+  assert.equal(queue.length, 1);
+  const [retry, simultaneous] = await Promise.all([
+    queueSequence(req, {}, io),
+    queueSequence(req, {}, io),
+  ]);
+  assert.deepEqual(retry, simultaneous);
   assert.equal(queue.length, 3);
   assert.equal(new Set(queue.map((x) => x[1])).size, 3);
   assert.deepEqual(await queueSequence(req, {}, io), retry);
   assert.equal(queue.length, 3);
+});
+
+test("terminal error, lost history, delayed manifest timeout and post-accept network loss never resubmit", async () => {
+  const history = new Map();
+  const info = Object.fromEntries(
+    Object.values(compileBox(plan, "unit", "frame", 0)).map((n) => [
+      n.class_type,
+      {},
+    ]),
+  );
+  let posts = 0;
+  const io = {
+    info: async () => info,
+    upload: async () => ({ annotated: "frame.png" }),
+    executionError: () => "OOM",
+    fetch: async () => new Response(null, { status: 404 }),
+    json: async (_ctx, path, opts) => {
+      if (path === "/queue") return {};
+      if (path.startsWith("/history/")) {
+        const id = path.slice(9);
+        return { [id]: history.get(id) };
+      }
+      const b = JSON.parse(opts.body);
+      posts++;
+      history.set(b.prompt_id, {
+        prompt: [0, b.prompt_id, b.prompt, b.extra_data],
+        outputs: { 101: { text: ["ok"] } },
+        status: {
+          completed: true,
+          status_str: "success",
+          messages: [["execution_success", { timestamp: 1 }]],
+        },
+      });
+      if (posts === 2) throw Error("lost response after acceptance");
+      return { prompt_id: b.prompt_id };
+    },
+  };
+  const created = await queueSequence(
+    { images: [{}], providerOptions: { "mujiang-comfyui": { timeline } } },
+    {},
+    io,
+  );
+  assert.equal(posts, 3);
+  assert.match((await querySequence(created.taskId, {}, io)).message, /编码/);
+  const [first] = history.keys();
+  history.get(first).status.status_str = "error";
+  assert.match((await querySequence(created.taskId, {}, io)).message, /OOM/);
+  history.delete(first);
+  assert.match(
+    (await querySequence(created.taskId, {}, io)).message,
+    /没有记录/,
+  );
+  assert.equal(posts, 3);
+});
+
+test("legacy PreviewText resolves the historical single movie and rejects a later take or traversal", async () => {
+  const now = Date.now();
+  const single = { ...plan, shots: [{ ...plan.shots[0], frames: 345 }] };
+  const graph = compileBox(single, "old-shot", "frame.png", 0);
+  const entry = {
+    prompt: [0, "job", graph, {}],
+    outputs: { 101: { text: ["saved"] } },
+    status: {
+      messages: [
+        ["execution_start", { timestamp: now - 3000 }],
+        ["execution_success", { timestamp: now }],
+      ],
+    },
+  };
+  const segment = {
+    index: 1,
+    frames: 345,
+    context_frames: 0,
+    timeline: { box: single.shots[0].id },
+    audio_sample_rate: 48000,
+    created: new Date(now - 1000).toISOString(),
+    video: { frames: 345, fps: 24, file: "seg_0001.mp4" },
+  };
+  const m = { version: 1, name: "old-shot", segments: [segment] };
+  const io = {
+    base: () => "http://comfy",
+    fetch: async () => Response.json(m),
+  };
+  assert.equal(
+    (await oldSavedSegment(entry, {}, io)).videos[0].name,
+    "seg_0001.mp4",
+  );
+  segment.created = new Date(now + 30000).toISOString();
+  assert.equal(await oldSavedSegment(entry, {}, io), null);
+  segment.created = new Date(now - 1000).toISOString();
+  segment.video.file = "../another.mp4";
+  assert.equal(await oldSavedSegment(entry, {}, io), null);
 });

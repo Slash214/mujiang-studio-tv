@@ -50,6 +50,21 @@ export async function oldSavedSegment(entry, ctx, io) {
     !segment.audio_sample_rate
   )
     return null;
+  // Legacy names can be reused. The single segment must have been written
+  // during this exact history entry, otherwise a later take could be attached.
+  const eventTime = (kind) =>
+    entry.status?.messages?.find(([type]) => type === kind)?.[1]?.timestamp;
+  const from = eventTime("execution_start"),
+    until = eventTime("execution_success");
+  const created = Date.parse(segment.created);
+  if (
+    !Number.isFinite(from) ||
+    !Number.isFinite(until) ||
+    !Number.isFinite(created) ||
+    created + 999 < from ||
+    created > until
+  )
+    return null;
   const filename =
     manifest.full_video?.sources &&
     manifest.full_video.file === name + "_full.mp4"
