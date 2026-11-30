@@ -30,3 +30,8 @@ describe("本地画布保存状态", () => {
         });
     });
 });
+
+test("主动发现外部冲突时显示刷新选择", () => {
+    const detail = "画布已在别处更新，是否刷新？";
+    expect(canvasSyncStatusView({phase:"conflict",message:detail})).toEqual({label:"等待刷新选择",tone:"failed",detail});
+});

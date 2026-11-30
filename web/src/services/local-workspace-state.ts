@@ -1,6 +1,6 @@
 import { canvasDocumentBase, canvasDurableSnapshot, flushCanvasStorePersistence, recordCanvasDocumentBase, useCanvasStore, type CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { CanvasBackendSubmitPausedError, setCanvasBackendSaveProgress } from "@/services/canvas-revision-conflict";
-import { markCanvasJournalForceHistorySnapshot, peekCanvasOperationJournal, recordConfirmedCanvasCommit } from "@/services/canvas-operation-journal";
+import { loadCanvasOperationJournal, markCanvasJournalForceHistorySnapshot, peekCanvasOperationJournal, recordConfirmedCanvasCommit } from "@/services/canvas-operation-journal";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { canvasUnconfirmedDiagnostic, canvasUnconfirmedReason, type CanvasUnconfirmedState } from "@/lib/canvas/canvas-unconfirmed-edits";
 import { traceCanvasGraph } from "@/lib/canvas/canvas-graph-trace";
@@ -44,15 +44,56 @@ export const canvasDeleting = new Set<string>();
 export const pendingForceHistorySnapshotEpochs = new Map<string, number>();
 export const pendingOverlapJournalWrites = new Map<string, Promise<void>>();
 
+type ReadEditorGraph = () => Pick<CanvasProject, "nodes" | "connections" | "chatSessions" | "activeChatId">;
+const openEditors = new Map<string, Set<{ read?: ReadEditorGraph }>>();
+const pendingRefreshChoices = new Set<string>();
+
+export function registerCanvasEditor(id: string, scope = getActiveUserScope(), read?: ReadEditorGraph) {
+    const key = saveKey(scope, id);
+    const entries = openEditors.get(key) ?? new Set<{ read?: ReadEditorGraph }>();
+    const editor = { read };
+    entries.add(editor);
+    openEditors.set(key, entries);
+    void loadCanvasOperationJournal(id, scope).then(() => {
+        if (entries.has(editor) && waitsForRefreshChoice(id, scope)) publishCanvasSaveProgress(id, scope);
+    }).catch(() => undefined);
+    return () => {
+        entries.delete(editor);
+        if (!entries.size) openEditors.delete(key);
+    };
+}
+export function isCanvasEditorOpen(id: string, scope: string) {
+    return openEditors.has(saveKey(scope, id));
+}
+export function readEditorDraft(id: string, scope: string) {
+    const stored = openLocalCanvasProject(id);
+    if (!stored) throw new Error("当前画布已关闭");
+    const readers = [...(openEditors.get(saveKey(scope, id)) ?? [])].filter(editor => editor.read);
+    if (readers.length > 1) throw new Error("当前画布有多个编辑器，请关闭其他编辑器后刷新");
+    const graph = readers[0]?.read?.();
+    return graph ? { ...stored, ...graph } : stored;
+}
+export function waitsForRefreshChoice(id: string, scope: string) {
+    return pendingRefreshChoices.has(saveKey(scope, id)) || peekCanvasOperationJournal(id, scope)?.waitingForRefreshChoice === true;
+}
+export function releaseRefreshChoice(id: string, scope: string) {
+    pendingRefreshChoices.delete(saveKey(scope, id));
+}
+
 export function markCanvasMergeOverlap(id: string, scope = getActiveUserScope()) {
     const key = saveKey(scope, id);
+    const hold = isCanvasEditorOpen(id, scope);
+    if (hold) {
+        pendingRefreshChoices.add(key);
+        setCanvasBackendSaveProgress(id, scope,"conflict");
+    }
     const journalEpoch = peekCanvasOperationJournal(id, scope)?.pendingForceHistorySnapshotEpoch ?? 0;
     const nextEpoch = Math.max(pendingForceHistorySnapshotEpochs.get(key) ?? 0, journalEpoch) + 1;
     pendingForceHistorySnapshotEpochs.set(key, nextEpoch);
     const previous = pendingOverlapJournalWrites.get(key) ?? Promise.resolve();
     const write = previous
         .catch(() => undefined)
-        .then(() => markCanvasJournalForceHistorySnapshot(id, scope, nextEpoch))
+        .then(() => markCanvasJournalForceHistorySnapshot(id, scope, nextEpoch, hold))
         .then(() => undefined, () => undefined);
     const tracked = write.finally(() => {
         if (pendingOverlapJournalWrites.get(key) === tracked) pendingOverlapJournalWrites.delete(key);
@@ -148,12 +189,14 @@ export function canvasBackendSubmitPending(id: string, scope: string) {
 /** 把保存链的真实状态发布到同步进度：排队、提交中、已被接受或失败。 */
 export function publishCanvasSaveProgress(id: string, scope: string, failed = false) {
     const key = saveKey(scope, id);
-    if (backendSaveTails.has(key)) setCanvasBackendSaveProgress(id, scope, "saving");
+    if (waitsForRefreshChoice(id, scope)) setCanvasBackendSaveProgress(id, scope,"conflict");
+    else if (backendSaveTails.has(key)) setCanvasBackendSaveProgress(id, scope, "saving");
     else if (backendSaveTimers.has(key)) setCanvasBackendSaveProgress(id, scope, "pending");
     else setCanvasBackendSaveProgress(id, scope, failed ? "error" : "done");
 }
 
 export function throwIfCanvasNotWritable(id: string, scope: string) {
+    if (waitsForRefreshChoice(id, scope)) throw new CanvasBackendSubmitPausedError("画布已在别处更新，等待选择");
     if (canvasDeleting.has(saveKey(scope, id))) {
         throw new CanvasBackendSubmitPausedError("画布正在删除，未提交");
     }

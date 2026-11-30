@@ -64,13 +64,16 @@ mock.module("@/services/api/request", () => ({
             server.projects.set(id, saved);
             return { project: { id, revision: rev, updatedAt: "2026-01-01T00:00:00.000Z" } };
         },
-        post: async (path: string, body: { opId?: string; params?: MockCanvasPatchParams & { canvasId?: string; expectedRevision?: number; document?: Record<string, unknown> } }) => {
+        post: async (path: string, body: { opId?: string; params?: MockCanvasPatchParams & { requireBaseRevision?: boolean; canvasId?: string; expectedRevision?: number; document?: Record<string, unknown> } }) => {
             const id = String(body.params?.canvasId ?? "c1");
             const current = server.projects.get(id) ?? null;
             const nextRev = ((current?.revision as number) ?? 0) + 1;
             if (path === "/ops/canvas.document.patch") {
                 server.onPatchStarted?.();
                 if (server.patchHold) await server.patchHold;
+                if (body.params?.requireBaseRevision && current?.revision !== body.params.baseRevision) {
+                    throw new ApiError("画布已更新", { status: 409, reason: "stale_revision" });
+                }
                 const { document, serverAdvanced, mediaPreserved, snapshotCaptured, noOp } = applyMockCanvasPatch(current, body.params ?? {}, nextRev);
                 const appliedRev = noOp ? ((current?.revision as number) ?? 0) : nextRev;
                 server.patches.push({ opId: body.opId, params: structuredClone(body.params ?? {}), snapshotCaptured, noOp });
@@ -107,12 +110,14 @@ mock.module("@/services/api/request", () => ({
     },
 }));
 
+const editorUpdates: CanvasProject[] = [];
 mock.module("@/services/local-workspace-sync", () => ({
-    notifyCanvasRefresh: () => {},
+    notifyCanvasRefresh: (doc:CanvasProject) => editorUpdates.push(doc),
     isLocalWorkspaceMode: () => true,
 }));
+const preservedDrafts:CanvasProject[]=[];
 mock.module("@/services/canvas-sync-drafts", () => ({
-    preserveCanvasSyncDraft: async () => 1,
+    preserveCanvasSyncDraft: async (draft:CanvasProject) => preservedDrafts.push(structuredClone(draft)),
     readCanvasSyncDrafts: async () => [],
     readAllCanvasSyncDrafts: async () => [],
 }));
@@ -133,6 +138,7 @@ const {
     hydrateLocalCanvasProjectsFromBackend,
     markCanvasMergeOverlap,
     refreshLocalCanvasProjectIfChanged,
+    resolveCanvasRefreshChoice,
     resetLocalCanvasBackendSaveState,
     syncLocalCanvasProjectToBackend,
 } = await import("@/services/local-workspace-repository");
@@ -141,6 +147,7 @@ const { loadCanvasOperationJournal, resetCanvasOperationJournalMemory, saveCanva
 const { getActiveUserScope } = await import("@/lib/user-scope");
 const { projectSyncProgress, useSyncProgressStore } = await import("@/stores/use-sync-progress-store");
 
+const { registerCanvasEditor } = await import("@/services/local-workspace-state");
 const scope = getActiveUserScope();
 
 function makeNode(id: string, title: string, extra: Partial<CanvasNodeData> = {}): CanvasNodeData {
@@ -176,6 +183,8 @@ function makeCanvas(id: string, revision: number, extra: Partial<CanvasProject> 
 }
 
 beforeEach(() => {
+    editorUpdates.length=0;
+    preservedDrafts.length=0;
     stored.clear();
     server.projects.clear();
     server.patches = [];
@@ -587,4 +596,98 @@ describe("单用户版本冲突五类根因回归测试", () => {
         expect(liveC3?.nodes.map((n) => n.id)).toEqual(["n3"]);
         expect(liveC4).toBeUndefined();
     });
+});
+
+for (const choice of ["refresh","keep"] as const) {
+    test(`已打开的画布同字段冲突暂停自动保存，显式选择 ${choice}`, async () => {
+        const id = "external-" + choice;
+        const base = makeCanvas(id, 4, { nodes:[makeNode("a","原名")] });
+        useCanvasStore.setState({projects:[base]});
+        recordCanvasDocumentBase(base, scope);
+        server.projects.set(id,structuredClone(base) as unknown as Record<string,unknown>);
+        await refreshLocalCanvasProjectIfChanged(id);
+        const close = registerCanvasEditor(id);
+        try {
+            useCanvasStore.getState().updateProject(id,{nodes:[makeNode("a","本地草稿")]});
+            server.projects.set(id,{...base,revision:5,nodes:[makeNode("a","外部改名")]});
+            await refreshLocalCanvasProjectIfChanged(id);
+            expect(useCanvasStore.getState().openProject(id)?.nodes[0].title).toBe("本地草稿");
+            expect(projectSyncProgress(id,scope)?.phase).toBe("conflict");
+            await expect(syncLocalCanvasProjectToBackend(id)).rejects.toThrow();
+            expect(server.patches).toHaveLength(0);
+            expect((await loadCanvasOperationJournal(id,scope)).waitingForRefreshChoice).toBe(true);
+            await resolveCanvasRefreshChoice(id,choice);
+            expect(useCanvasStore.getState().openProject(id)?.nodes[0].title).toBe(choice==="keep"?"本地草稿":"外部改名");
+            expect(server.patches.length).toBe(choice==="keep"?1:0);
+            if(choice==="refresh") expect(preservedDrafts[0]?.nodes[0].title).toBe("本地草稿");
+            expect((await loadCanvasOperationJournal(id,scope)).waitingForRefreshChoice).toBeUndefined();
+        } finally { close(); }
+    });
+}
+
+test("外部提交先于本机保存，CAS 拒绝旧版本后等待用户；另一已打开画布继续保存", async () => {
+    const id = "missed-event";
+    const other = makeCanvas("other",1);
+    const base = makeCanvas(id, 2, { nodes:[makeNode("a","原名")] });
+    useCanvasStore.setState({projects:[base,other]});
+    for (const doc of [base,other]) {
+        recordCanvasDocumentBase(doc,scope);
+        server.projects.set(doc.id,structuredClone(doc) as unknown as Record<string,unknown>);
+        await refreshLocalCanvasProjectIfChanged(doc.id);
+    }
+    const close = registerCanvasEditor(id);
+    const closeOther = registerCanvasEditor(other.id);
+    try {
+        useCanvasStore.getState().updateProject(id,{nodes:[makeNode("a","草稿")]});
+        server.projects.set(id,{...base,revision:3,nodes:[makeNode("a","MCP 写入")]});
+        await expect(syncLocalCanvasProjectToBackend(id)).rejects.toThrow();
+        expect(projectSyncProgress(id,scope)?.phase).toBe("conflict");
+        expect(useCanvasStore.getState().openProject(id)?.nodes[0].title).toBe("草稿");
+        expect(server.patches).toHaveLength(0);
+        useCanvasStore.getState().updateProject(other.id,{title:"另一画布的修改"});
+        await syncLocalCanvasProjectToBackend(other.id);
+        expect(server.projects.get(other.id)?.title).toBe("另一画布的修改");
+        await resolveCanvasRefreshChoice(id,"refresh");
+        expect(useCanvasStore.getState().openProject(id)?.nodes[0].title).toBe("MCP 写入");
+    } finally { close(); closeOther(); }
+});
+
+test("干净画布按外部快照刷新标题、节点并通知编辑器；忽略倒序响应", async () => {
+    const base = makeCanvas("fresh",2,{nodes:[]});
+    useCanvasStore.setState({projects:[base]});
+    recordCanvasDocumentBase(base,scope);
+
+    const close=registerCanvasEditor(base.id);
+    try {
+        server.projects.set(base.id,{...base,title:"MCP 新标题",revision:3,nodes:[makeNode("created","新节点")]});
+        await refreshLocalCanvasProjectIfChanged(base.id);
+        server.projects.set(base.id,{...base,revision:2});
+        await refreshLocalCanvasProjectIfChanged(base.id);
+        expect(editorUpdates.at(-1)?.title).toBe("MCP 新标题");
+        expect(useCanvasStore.getState().openProject(base.id)?.nodes[0].id).toBe("created");
+        expect(server.patches).toHaveLength(0);
+    } finally { close(); }
+});
+
+test("刷新读取途中编辑器有尚未写入 store 的新输入，保留冲突与完整草稿", async () => {
+    const base = makeCanvas("typing", 4, {nodes:[makeNode("a","原始值")]});
+    useCanvasStore.setState({projects:[base]});
+    recordCanvasDocumentBase(base,scope);
+    server.projects.set(base.id,structuredClone(base) as unknown as Record<string,unknown>);
+    await refreshLocalCanvasProjectIfChanged(base.id);
+    let editorGraph={...base,nodes:[makeNode("a","本地值")]};
+    const close=registerCanvasEditor(base.id,scope,()=>editorGraph);
+    try {
+        useCanvasStore.getState().updateProject(base.id,{nodes:editorGraph.nodes});
+        server.projects.set(base.id,{...base,revision:5,nodes:[makeNode("a","MCP 值")]});
+        await refreshLocalCanvasProjectIfChanged(base.id);
+        server.onGetStarted=()=>{editorGraph={...editorGraph,nodes:[makeNode("a","刚键入"),makeNode("b","未入库的独立编辑")]};};
+        await expect(resolveCanvasRefreshChoice(base.id,"refresh")).rejects.toThrow("本地修改");
+        expect(projectSyncProgress(base.id,scope)?.phase).toBe("conflict");
+        expect(preservedDrafts.length).toBe(0);
+        server.onGetStarted=null;
+        await resolveCanvasRefreshChoice(base.id,"refresh");
+        expect(preservedDrafts[0]?.nodes.map(n=>n.title)).toEqual(["刚键入","未入库的独立编辑"]);
+        expect(useCanvasStore.getState().openProject(base.id)?.nodes[0].title).toBe("MCP 值");
+    } finally {close();}
 });

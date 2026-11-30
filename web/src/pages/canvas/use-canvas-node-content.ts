@@ -76,7 +76,9 @@ export function useCanvasNodeContent({ canvasId, nodesRef, setNodesState }: UseC
         [updateNodeFromContent],
     );
 
+    const hasPendingMediaUpdates = useCallback(() => pendingMediaUpdatesRef.current.size > 0, []);
     return {
+        hasPendingMediaUpdates,
         updateNodeFromContent,
         updateMediaNodeFromContent,
         updateNodeMetadataFromContent,

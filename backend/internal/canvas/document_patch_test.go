@@ -658,3 +658,29 @@ func TestPatchUserCanvasDocumentProtectsSettledMediaAgainstReplacementUploadPlac
 		t.Fatalf("expected final settled replacement media, got %+v", finalMeta)
 	}
 }
+
+func TestEditorPatchRequiresItsConfirmedRevision(t *testing.T) {
+	svc := newCanvasHistoryTestService(t)
+	created, err := svc.UpsertUserCanvasProject("owner", []byte(`{"id":"active-editor","revision":0,"title":"外部更新","nodes":[],"connections":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.PatchUserCanvasDocument("owner", "active-editor", DocumentPatch{BaseRevision: created.Revision - 1, RequireBaseRevision: true, Fields: map[string]any{"title": "本地草稿"}})
+	if !isCanvasRevisionConflict(err) {
+		t.Fatalf("expected stale-revision rejection, got %v", err)
+	}
+	raw, err := svc.UserCanvasProject("owner", "active-editor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var updated struct {
+		Title    string
+		Revision int64
+	}
+	if err := json.Unmarshal(raw, &updated); err != nil {
+		t.Fatal(err)
+	}
+	if updated.Title != "外部更新" || updated.Revision != created.Revision {
+		t.Fatalf("unexpected write %#v", updated)
+	}
+}

@@ -1,3 +1,4 @@
+import { registerCanvasEditor } from "@/services/local-workspace-state";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { assetLibraryQueryKey, assetPickerQueryKey } from "@/components/assets/asset-view-session";
 import { appQueryClient } from "@/lib/query-client";
@@ -6,7 +7,7 @@ import { bringCanvasNodeToFront, type CanvasNodeStackOrder } from "@/lib/canvas/
 import { refreshLocalCanvasProjectIfChanged } from "@/services/local-workspace-repository";
 import { notifyExternalCanvasEvent, subscribeCanvasEventsStream } from "@/services/canvas-external-writes";
 import { isLocalWorkspaceMode } from "@/services/workspace-mode";
-import { canvasDocumentBase, useCanvasStore } from "@/stores/canvas/use-canvas-store";
+import { canvasDocumentBase } from "@/stores/canvas/use-canvas-store";
 import type { CanvasAssistantSession, CanvasConnection, CanvasNodeData } from "@/types/canvas";
 import { persistCanvasNodeFailure } from "@/lib/canvas/canvas-node-failure-state";
 import { useCanvasNodeContent } from "./use-canvas-node-content";
@@ -88,6 +89,10 @@ export function useCanvasDocumentState(projectId: string) {
     }, [nodes]);
     useEffect(() => {
         if (!projectId || !isLocalWorkspaceMode()) return;
+        const unregister = registerCanvasEditor(projectId, undefined, () => {
+            if (content.hasPendingMediaUpdates()) throw new Error("画布素材正在更新，请稍后刷新");
+            return { nodes: nodesRef.current, connections: connectionsRef.current, chatSessions: chatSessionsRef.current, activeChatId: activeChatIdRef.current };
+        });
         let disposed = false;
         let sseConnected = false;
         let debounceTimer: number | null = null;
@@ -96,9 +101,7 @@ export function useCanvasDocumentState(projectId: string) {
         let sawUnknownRevision = false;
 
         const appliedRevision = () => {
-            const baseRev = canvasDocumentBase(projectId)?.revision ?? 0;
-            const storeRev = useCanvasStore.getState().projects.find((item) => item.id === projectId)?.revision ?? 0;
-            return Math.max(baseRev, storeRev);
+            return canvasDocumentBase(projectId)?.revision ?? 0;
         };
 
         const sync = () => {
@@ -132,6 +135,7 @@ export function useCanvasDocumentState(projectId: string) {
                 return;
             }
             if (pollTimer === null) {
+                sync();
                 scheduleFallbackPoll();
             }
         };
@@ -176,6 +180,7 @@ export function useCanvasDocumentState(projectId: string) {
                 onConnectionChange(connected) {
                     if (sseConnected === connected) return;
                     sseConnected = connected;
+                    if (connected) sync();
                     scheduleFallbackPoll();
                 },
             },
@@ -188,6 +193,7 @@ export function useCanvasDocumentState(projectId: string) {
 
         return () => {
             disposed = true;
+            unregister();
             if (debounceTimer !== null) window.clearTimeout(debounceTimer);
             if (pollTimer !== null) window.clearTimeout(pollTimer);
             if (typeof document !== "undefined") {

@@ -33,6 +33,7 @@ export type CanvasDocumentPatchPayload = {
     expectedConnections?: Record<string, unknown>;
     expectedChatSessions?: Record<string, unknown>;
     expectedFields?: Record<string, unknown>;
+    requireBaseRevision?: boolean;
     forceHistorySnapshot?: boolean;
 };
 
@@ -69,6 +70,7 @@ export async function patchCanvasDocument(input: CanvasDocumentPatchInput, signa
             ...(input.expectedConnections && Object.keys(input.expectedConnections).length ? { expectedConnections: input.expectedConnections } : {}),
             ...(input.expectedChatSessions && Object.keys(input.expectedChatSessions).length ? { expectedChatSessions: input.expectedChatSessions } : {}),
             ...(input.expectedFields && Object.keys(input.expectedFields).length ? { expectedFields: input.expectedFields } : {}),
+            ...(input.requireBaseRevision ? { requireBaseRevision: true } : {}),
             ...(input.forceHistorySnapshot ? { forceHistorySnapshot: true } : {}),
         },
     }, signal);

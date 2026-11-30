@@ -18,7 +18,10 @@ export function isCanvasSubmitControlError(error: unknown) {
     return error instanceof CanvasBackendSubmitPausedError;
 }
 
+export const EXTERNAL_CANVAS_CONFLICT = "画布已在别处更新，是否刷新？";
+
 const SAVE_PROGRESS_MESSAGES = {
+    conflict: EXTERNAL_CANVAS_CONFLICT,
     pending: "正在保存",
     saving: "正在保存",
     done: "画布已保存",
