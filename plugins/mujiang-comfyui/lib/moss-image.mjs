@@ -6,17 +6,17 @@ function imageSize(options, request) {
     const { width, height } = options;
     if (
       ![width, height].every(
-        (n) => Number.isSafeInteger(n) && n >= 16 && n % 16 === 0,
+        (n) => Number.isSafeInteger(n) && n >= 16 && n <= 16384 && n % 16 === 0,
       ) ||
-      width * height > 1920 * 1088
+      width * height > 2688 * 1536
     )
-      throw new Error("MOSS 宽高须为 16 的倍数且总像素不超过 1920×1088");
+      throw new Error("MOSS 宽高须为 16 的倍数且总像素不超过 2688×1536");
     return { width, height };
   }
   const aspect = request.aspectRatio || "16:9";
   const sizes = {
-    "16:9": [1920, 1088],
-    "9:16": [1088, 1920],
+    "16:9": [2560, 1440],
+    "9:16": [1440, 2560],
     "1:1": [1024, 1024],
     "4:3": [1664, 1248],
     "3:4": [1248, 1664],

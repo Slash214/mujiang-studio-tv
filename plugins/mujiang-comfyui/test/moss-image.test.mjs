@@ -40,8 +40,8 @@ test("MOSS uses the optimized local T2I graph without an edit or prompt enhancer
   );
   assert.equal(graph["6"].inputs.text, "海报《剑破云霄》");
   assert.deepEqual(graph["9"].inputs, {
-    width: 1920,
-    height: 1088,
+    width: 2560,
+    height: 1440,
     batch_size: 1,
   });
   assert.ok(
@@ -124,7 +124,7 @@ test("pixel layout reaches conditioning with exact Chinese text and global chara
 test("MOSS rejects out-of-canvas boxes, references and absent weights or layout nodes before submission", async () => {
   const box = {
     kind: "text",
-    x: 1920,
+    x: 2560,
     y: 0,
     width: 16,
     height: 16,
@@ -167,4 +167,26 @@ test("MOSS rejects out-of-canvas boxes, references and absent weights or layout 
     },
   });
   assert.equal(graph["5"].inputs.vae_name, "Flux2/flux2-vae.safetensors");
+});
+
+test("MOSS accepts 4MP, portrait, and documented comparison sizes", async () => {
+  for (const [width, height] of [
+    [2560, 1440],
+    [1440, 2560],
+    [2688, 1536],
+    [1920, 1088],
+    [1664, 928],
+  ]) {
+    const { graph } = await prepareMossImage(req({ width, height }), info);
+    assert.deepEqual(graph["9"].inputs, { width, height, batch_size: 1 });
+  }
+  const { graph } = await prepareMossImage(
+    req({}, { aspectRatio: "9:16" }),
+    info,
+  );
+  assert.deepEqual(graph["9"].inputs, {
+    width: 1440,
+    height: 2560,
+    batch_size: 1,
+  });
 });
