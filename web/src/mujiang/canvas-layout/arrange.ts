@@ -22,8 +22,8 @@ function category(node: CanvasNodeData): Section {
     return "other";
 }
 
-// Only pair direct image outputs. A script's storyboard references can connect every
-// asset in a production, so following connected components would erase the sections.
+// One primary source per result keeps generation chains together without pulling in
+// every secondary asset referenced by a script. Ordinary image links stay independent.
 function imageOutputStacks(nodes: CanvasNodeData[], connections: readonly CanvasConnection[]) {
     const byId = new Map(nodes.map(node => [node.id, node]));
     const inputs = new Map<string, CanvasNodeData[]>();
@@ -34,32 +34,68 @@ function imageOutputStacks(nodes: CanvasNodeData[], connections: readonly Canvas
         if (refs) refs.push(source);
         else inputs.set(edge.toNodeId, [source]);
     }
-    const children = new Map<string, CanvasNodeData[]>();
-    const attached = new Set<string>();
+    const parents = new Map<string, string>();
     for (const node of nodes) {
-        if (children.has(node.id)) continue;
         if (node.type !== CanvasNodeType.Image && node.type !== CanvasNodeType.Video) continue;
-        const section = category(node);
         const refs = inputs.get(node.id) ?? [];
         const meta = node.metadata;
-        const sourceId = meta && "characterSheetSourceId" in meta ? meta.characterSheetSourceId : undefined;
-        const candidates = refs.filter(ref => !attached.has(ref.id));
-        const origin = byId.get(meta?.generatedFromNodeId ?? "");
-        let source = origin?.type === CanvasNodeType.Image && origin.id !== node.id && !attached.has(origin.id) ? origin : undefined;
-        if (!source && section === "sheet") {
-            source = candidates.find(ref => ref.id === sourceId) || candidates.find(ref => category(ref) === "character") || candidates[0];
-        } else if (!source && section === "video") {
-            source = candidates.find(ref => category(ref) === "shot") || candidates.find(ref => category(ref) === "other");
-        } else if (!source && (meta?.resultOrigin === "generated" || meta?.resultOrigin === "derived" || meta?.generationType === "edit" || meta?.taskId)) {
-            source = candidates[0];
+        const sheetSource = meta && "characterSheetSourceId" in meta ? meta.characterSheetSourceId : undefined;
+        const explicitId = typeof sheetSource === "string" ? sheetSource : meta?.generatedFromNodeId;
+        const origin = byId.get(explicitId ?? "");
+        let source = origin?.id !== node.id && (origin?.type === CanvasNodeType.Image || origin?.type === CanvasNodeType.Video) ? origin : undefined;
+        if (!source && category(node) === "sheet") {
+            source = refs.find(ref => category(ref) === "character") || refs[0];
+        } else if (!source && node.type === CanvasNodeType.Video) {
+            source = refs.find(ref => category(ref) === "shot");
         }
-        if (!source) continue;
-        const outputs = children.get(source.id);
-        if (outputs) outputs.push(node);
-        else children.set(source.id, [node]);
-        attached.add(node.id);
+        if (!source && (meta?.resultOrigin === "generated" || meta?.resultOrigin === "derived" || meta?.generationType === "edit")) {
+            source = refs[0];
+        }
+        if (source) parents.set(node.id, source.id);
     }
-    return nodes.filter(node => !attached.has(node.id)).map(root => [root, ...(children.get(root.id) ?? [])]);
+
+    // Break corrupted cycles at a stable ID before traversing the resulting forest.
+    const settled = new Set<string>();
+    for (const { id } of nodes) {
+        const path = new Set<string>();
+        let cursor: string | undefined = id;
+        while (cursor !== undefined && !settled.has(cursor)) {
+            if (path.has(cursor)) {
+                const cycleStart = cursor;
+                let root = cursor;
+                do {
+                    cursor = parents.get(cursor)!;
+                    if (cursor < root) root = cursor;
+                } while (cursor !== cycleStart);
+                parents.delete(root);
+                break;
+            }
+            path.add(cursor);
+            cursor = parents.get(cursor);
+        }
+        for (const visited of path) settled.add(visited);
+    }
+    const children = new Map<string, CanvasNodeData[]>();
+    for (const [childId, parentId] of parents) {
+        const child = byId.get(childId)!;
+        const siblings = children.get(parentId);
+        if (siblings) siblings.push(child);
+        else children.set(parentId, [child]);
+    }
+    for (const siblings of children.values()) {
+        siblings.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    }
+    return nodes.filter(node => !parents.has(node.id)).map(root => {
+        const stack: CanvasNodeData[] = [];
+        const pending = [root];
+        while (pending.length) {
+            const node = pending.pop()!;
+            stack.push(node);
+            const outputs = children.get(node.id) ?? [];
+            for (let i = outputs.length - 1; i >= 0; i--) pending.push(outputs[i]!);
+        }
+        return stack;
+    });
 }
 
 export function arrangeCanvasLayout(nodes: readonly CanvasNodeData[], connections: readonly CanvasConnection[], viewportWidth: number, obstacles: readonly CanvasNodeData[] = []) {

@@ -91,3 +91,32 @@ test("named generated images and videos prefer their recorded source among multi
     expect(at(layout.nodes, image.id).position.y).toBe(at(layout.nodes,source.id).position.y + 136);
     expect(at(layout.nodes, video.id).position.y).toBe(at(layout.nodes,image.id).position.y + 136);
 });
+
+test("nested edits stay with their original source even when children arrive first", () => {
+    const source = node("角色_原图"), edit = node("绘制B"), result = node("结果C"), reference = node("道具_参考");
+    edit.metadata = { generationType: "edit" };
+    result.metadata = { generatedFromNodeId: edit.id };
+    reference.metadata = { taskId: "unrelated-task" };
+    const edges = [edge(source.id, edit.id), edge(reference.id, result.id), edge(result.id, reference.id)];
+    const forward = [source, edit, result, reference];
+    for (const input of [forward, [...forward].reverse()]) {
+        const layout = arrangeCanvasLayout(input, edges, 1200);
+        expect(layout.groups.map(group => group.key)).toEqual(["character","prop"]);
+        expect(at(layout.nodes,edit.id).position.y).toBe(at(layout.nodes,source.id).position.y + 136);
+        expect(at(layout.nodes,result.id).position.y).toBe(at(layout.nodes,edit.id).position.y + 136);
+        expect(at(layout.nodes,reference.id).position.y).toBeGreaterThan(at(layout.nodes,result.id).position.y + 136);
+    }
+});
+
+test("breaks only the cycle while retaining every descendant in both input orders", () => {
+    const a = node("a"), b = node("b"), c = node("c"), d = node("d");
+    a.metadata = { generatedFromNodeId: c.id };
+    b.metadata = { generatedFromNodeId: a.id };
+    c.metadata = { generatedFromNodeId: b.id };
+    d.metadata = { generatedFromNodeId: c.id };
+    for (const input of [[d,c,b,a], [a,b,c,d]]) {
+        const layout = arrangeCanvasLayout(input, [], 1200);
+        expect(layout.groups.map(g => g.anchorId)).toEqual([a.id]);
+        expect([a,b,c,d].map(n => at(layout.nodes,n.id).position.y)).toEqual([20,156,292,428]);
+    }
+});
