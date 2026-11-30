@@ -18,7 +18,7 @@ import { generationErrorMessage, isContentModerationError } from "@/lib/generati
 import { generationTaskShowsProgress, generationTaskStageLabel } from "@/lib/generation-task-display";
 import { navigateToSettings } from "@/lib/settings-navigation";
 import { canvasThemes } from "@/lib/canvas-theme";
-import { useEffectiveConfig } from "@/stores/use-config-store";
+import { modelDisplayName, selectableModelsByCapability, useEffectiveConfig } from "@/stores/use-config-store";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { useGenerationTaskTelemetry } from "@/stores/use-generation-task-telemetry";
 import { STORYBOARD_COMPOSER_MIN_HEIGHT, STORYBOARD_HEADER_HEIGHT, STORYBOARD_ROW_HEIGHT, storyboardTableHeight } from "@/lib/canvas/canvas-storyboard-layout";
@@ -109,6 +109,7 @@ export function CanvasScriptNodeContent({
 }) {
     const theme = canvasThemes[useActiveTheme()];
     const effectiveConfig = useEffectiveConfig();
+    const videoModels = useMemo(() => selectableModelsByCapability(effectiveConfig, "video"), [effectiveConfig]);
     const generationConfig = buildGenerationConfig(effectiveConfig, node, "text");
     const simpleMode = workspaceMode === "simple";
     const rows = node.metadata?.storyboard?.rows || [];
@@ -346,7 +347,10 @@ export function CanvasScriptNodeContent({
                                     <span className="text-sm">{row.shotNumber}</span>
                                     <Dropdown
                                         trigger={["click"]}
-                                        menu={{ items: [{ key: "delete", label: "删除镜头", icon: <Trash2 className="size-3.5" />, danger: true, disabled: rows.length <= 1, onClick: () => onRemoveRow(row.id) }] }}
+                                        menu={{ items: [{ key: "video-model", label: "视频模型", disabled: readOnly || !videoModels.length,
+                                            children: videoModels.map(model => ({ key: model, label: modelDisplayName(effectiveConfig, model),
+                                                onClick: () => onUpdateRow(row.id, { videoModel: model }) })),
+                                        }, { key: "delete", label: "删除镜头", icon: <Trash2 className="size-3.5" />, danger: true, disabled: rows.length <= 1, onClick: () => onRemoveRow(row.id) }] }}
                                     >
                                         <button
                                             type="button"

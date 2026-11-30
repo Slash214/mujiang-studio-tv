@@ -2,6 +2,7 @@ import { App, Button, Input, Popconfirm, Select, Upload } from "antd";
 import { nanoid } from "nanoid";
 import { useEffect, useRef, useState } from "react";
 
+import { http } from "@/services/api/request";
 import { Switch } from "@/components/ui/base/switch";
 import { useConfigStore } from "@/stores/use-config-store";
 
@@ -10,6 +11,7 @@ import { ComfyUIFieldMappingEditor } from "./field-mapping-editor";
 import { createImportedWorkflow, editableWorkflowFields, readWorkflowJson, workflowNodeCount } from "./field-bindings";
 import {
     capabilityFromUsageSlot,
+    H3_ALLROUND_WORKFLOW_ID,
     COMFYUI_DEFAULT_BASE_URL,
     MVP_VIDEO_WORKFLOWS,
     pluginModelId,
@@ -83,6 +85,22 @@ export function ComfyUISettingsPane() {
             if (asDefault) defaultWorkflows[usageSlot] = workflow.workflowId;
             return { ...current, workflows: [...current.workflows, workflow], defaultWorkflows };
         }, asDefault ? `已导入并设为${usageSlotLabel(usageSlot)}默认` : "已导入工作流");
+    };
+
+    const enableAllround = async () => {
+        try {
+            const { data } = await http.raw<Record<string, unknown>>({
+                url: "/plugins/mujiang-comfyui/files/workflows/h3-allround-t8.api.json", method: "GET",
+            });
+            const id = H3_ALLROUND_WORKFLOW_ID;
+            const workflow: ComfyWorkflow = { kind: "workflow", workflowId: id, title: id, capability: "video", usageSlot: "video_i2v" };
+            if (!workflowNodeCount({ ...workflow, workflowJson: data })) throw new Error("全能 H3 工作流文件没有可用节点");
+            persist((current) => current.workflows.some(item => item.workflowId === id) ? current
+                : { ...current, workflows: [...current.workflows, workflow] }, "已添加全能 H3 工作流");
+            setSelectedId(id);
+        } catch (err) {
+            message.error(err instanceof Error ? err.message : "读取全能 H3 工作流失败");
+        }
     };
 
     const onSelectWorkflow = (workflowId: string) => {
@@ -160,6 +178,8 @@ export function ComfyUISettingsPane() {
                     >
                         <Button>导入工作流</Button>
                     </Upload>
+                    {!settings.workflows.some(item => item.workflowId === H3_ALLROUND_WORKFLOW_ID) &&
+                        <Button disabled={saving} onClick={() => void enableAllround()}>添加全能 H3 · T8</Button>}
                 </div>
                 <p className="text-xs text-foreground/55">请选择 ComfyUI 的 Save (API Format) JSON，不要选编辑器格式。</p>
             </section>
@@ -173,7 +193,7 @@ export function ComfyUISettingsPane() {
                         <div key={workflow.workflowId} className="settings-section flex flex-wrap items-center justify-between gap-2">
                             <button type="button" className="min-w-0 flex-1 text-left" aria-pressed={selected?.workflowId === workflow.workflowId} onClick={() => setSelectedId(workflow.workflowId)}>
                                 <div className="truncate text-sm">{workflow.title || workflow.workflowId}</div>
-                                <div className="truncate text-xs text-foreground/55">{usageSlotLabel(slot) || "未指定用途"} · {workflowNodeCount(workflow)} 个节点 · {pluginModelId(workflow.workflowId)}</div>
+                                <div className="truncate text-xs text-foreground/55">{usageSlotLabel(slot) || "未指定用途"} · {workflow.workflowId === H3_ALLROUND_WORKFLOW_ID ? "内置工作流" : `${workflowNodeCount(workflow)} 个节点`} · {pluginModelId(workflow.workflowId)}</div>
                             </button>
                             <Button type="text" disabled={!slot || isDefault} onClick={() => slot && persist((current) => ({ ...current, defaultWorkflows: { ...current.defaultWorkflows, [slot]: workflow.workflowId } }), "已设为默认")}>{isDefault ? "当前默认" : "设为默认"}</Button>
                             <Popconfirm title="删除这个工作流？" description="删除后需要重新导入才能再用。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => {
@@ -199,7 +219,10 @@ export function ComfyUISettingsPane() {
             </section>
             <section className="space-y-3">
                 <h3 className="text-sm">默认工作流</h3>
-                <ComfyUIVideoDefaults settings={settings} onSelectWorkflow={onSelectWorkflow} />
+                <ComfyUIVideoDefaults settings={settings} onSelectWorkflow={onSelectWorkflow}
+                    onQualityMode={(qualityMode) => persist(current => ({
+                        ...current, workflows: current.workflows.map(item => item.workflowId === H3_ALLROUND_WORKFLOW_ID ? { ...item, qualityMode } : item),
+                    }), "已更新全能 H3 档位")} />
                 <div className="grid gap-3 md:grid-cols-2">
                     {MVP_VIDEO_WORKFLOWS.map((slot) => {
                         const option = WORKFLOW_USAGE_SLOT_OPTIONS.find((item) => item.value === slot.usageSlot);
@@ -232,7 +255,9 @@ export function ComfyUISettingsPane() {
             </section>
             <section className="space-y-3">
                 <h3 className="text-sm">字段映射{selected ? ` · ${selected.title || selected.workflowId}` : ""}</h3>
-                {selected ? (
+                {selected?.workflowId === H3_ALLROUND_WORKFLOW_ID ? (
+                    <p className="text-xs text-foreground/70">首张图片用作首帧，其余图片用作角色参考（最多 8 张）。提示词、帧数、画幅和声音随视频节点设置提交。</p>
+                ) : selected ? (
                     <ComfyUIFieldMappingEditor
                         fields={editableWorkflowFields(selected)}
                         disabled={saving}

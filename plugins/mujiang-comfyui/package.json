@@ -1,7 +1,7 @@
 {
   "name": "mujiang-comfyui",
   "version": "0.2.0",
-  "description": "将幕匠 IV2、T2V 与 FastH3 参考视频工作流接入 BeefTV。",
+  "description": "将幕匠 IV2、T2V、FastH3 和全能 H3 · T8 工作流接入本机生成。",
   "type": "module",
   "license": "Apache-2.0",
   "keywords": [
@@ -38,6 +38,7 @@
     }
   },
   "files": [
+    "workflows",
     "presets.json",
     "provider.mjs",
     "lib",

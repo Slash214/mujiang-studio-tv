@@ -5,6 +5,8 @@ import { createModelChannel, type AiConfig, type ModelChannel } from "@/stores/u
 
 import {
     capabilityFromUsageSlot,
+    H3_ALLROUND_WORKFLOW_ID,
+    DEFAULT_H3_QUALITY_MODE,
     COMFYUI_DEFAULT_BASE_URL,
     COMFYUI_PLUGIN_CHANNEL_ID,
     COMFYUI_PLUGIN_INTERFACE,
@@ -40,11 +42,12 @@ function capabilityConfigFor(workflow: ComfyWorkflow, previous?: ModelProfile): 
         video: {
             ...config.video,
             ...presets.videoCapability,
+            ...(workflow.workflowId === H3_ALLROUND_WORKFLOW_ID ? { resolutions: ["720p"], defaultResolution: "720p" } : {}),
             generateAudio: savedAudio?.supported && !savedAudio.default ? savedAudio : presets.videoCapability.generateAudio,
             duration: { ...presets.videoCapability.duration, selection: "range" },
             references: {
                 ...config.video.references,
-                maxImages: enabledSourceCount(workflow, "referenceImage"),
+                maxImages: workflow.workflowId === H3_ALLROUND_WORKFLOW_ID ? 9 : enabledSourceCount(workflow, "referenceImage"),
                 maxVideos: enabledSourceCount(workflow, "referenceVideo"),
                 maxAudios: enabledSourceCount(workflow, "referenceAudio"),
             },
@@ -77,6 +80,9 @@ function buildChannel(settings: ComfyUISettings, existing: ModelChannel | undefi
                 capability: workflowCapability(workflow),
                 protocol: COMFYUI_PLUGIN_INTERFACE,
                 authType: "none",
+                ...(workflow.workflowId === H3_ALLROUND_WORKFLOW_ID ? {
+                    defaultOptions: { ...previous?.defaultOptions, qualityMode: workflow.qualityMode ?? DEFAULT_H3_QUALITY_MODE },
+                } : {}),
                 capabilitySource: previous?.capabilitySource,
                 capabilityConfig: capabilityConfigFor(workflow, previous),
             };

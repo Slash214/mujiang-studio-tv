@@ -7,7 +7,7 @@ import { defaultConfig, type AiConfig } from "@/stores/use-config-store";
 import { CanvasNodeType } from "@/types/canvas";
 
 import { applyComfyChannel } from "../comfyui/channel";
-import { pluginModelId, readComfyUISettings } from "../comfyui/contract";
+import { H3_ALLROUND_WORKFLOW_ID, pluginModelId, readComfyUISettings } from "../comfyui/contract";
 import { buildCanvasGenerationRequirements, buildGenerationConfig } from "@/lib/canvas/canvas-generation-config";
 import { buildConfirmedGenerationConfig } from "@/pages/canvas/canvas-assistant-proposal-execution";
 import { prepareBackendGenerationTask } from "@/services/api/generation-task";
@@ -64,6 +64,14 @@ describe("M7 分镜表批量生成视频的模型", () => {
     test("节点已选 ComfyUI 工作流时用节点自己的工作流", () => {
         const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { model: "mujiang-comfyui::iv2" });
         assert.equal(resolveStoryboardVideoModel(jiwangConfig(), node), "mujiang-comfyui::iv2");
+    });
+
+    test("分镜行选定全能 H3 时，确认和实际生成节点使用同一模型", () => {
+        const model = pluginModelId(H3_ALLROUND_WORKFLOW_ID);
+        const row = createStoryboardRow(1, { videoModel: model, imageNodeId: "frame" });
+        const node = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { model: "old::video" });
+        assert.equal(storyboardVideoSettings(jiwangConfig(), node, row).model, model);
+        assert.equal(storyboardVideoNodePatch(node, row).model, model);
     });
 
     test("默认视频模型为空时不退回通用默认模型（文本模型）", () => {

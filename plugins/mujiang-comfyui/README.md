@@ -70,3 +70,12 @@ python scripts/mujiang/rebind-local-images.py rollback --workspace .local/migrat
 | `--idb-snapshot <快照目录>` | 在 `infinite-canvas/image_files` 中按节点完整的 `storageKey` 读取当前 Blob，再核对实际文件头、字节数、尺寸和摘要。 |
 
 快照必须位于仓库 `.local` 下，并与演练工作区分开。从浏览器配置中仅复制目标来源的 `http_localhost_13000.indexeddb.leveldb` 和 `http_localhost_13000.indexeddb.blob` 到 `<快照>/<浏览器或配置名称>/IndexedDB/`，保留内部层级。脚本离线读取副本，报告列出各来源尝试和匹配的数量。执行时使用同一组来源和预演返回的 `planId`；回滚只需指定演练工作区。
+
+
+### 全能 H3 · T8
+
+在本机生成设置启用「全能 H3 · T8」后，可作为默认视频模型，或者在分镜上选择。第一张图作为首帧，后续最多八张图作为角色参考。单张使用导演台 I2V，多张使用 R2V，将首帧构图作为第一张参考，并在成片中固定首帧。按 24 fps 生成，帧数可选 124 至 362，间隔 17 帧。
+
+快速档在 864×480 生成，直出档在 1280×736 生成，默认二采档由 864×480 经 H3 latent 放大并重采样。竖屏交换宽高。最终交付统一中心裁切至 1280×720 或 720×1280。关闭声音后，成片仅包含视频流。
+
+提交前插件会从当前 ComfyUI 的 `/object_info` 核对所选档位所需节点，包括 AIMixer/ComfyUI_MiniMaxH3_Director 的导演台，以及二采档使用的 refine 节点。模型文件和自定义节点须安装在运行 ComfyUI 的机器。内置 API 图随插件分发，原始编辑器的其他工作区和示例媒体已清除。

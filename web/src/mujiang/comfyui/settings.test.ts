@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import { createModelChannel, defaultConfig } from "@/stores/use-config-store";
 
 import { applyComfyChannel } from "./channel";
-import { COMFYUI_PLUGIN_CHANNEL_ID, resolveVideoUsage, readComfyUISettings, type ComfyUISettings, type ComfyWorkflow } from "./contract";
+import { COMFYUI_PLUGIN_CHANNEL_ID, H3_ALLROUND_WORKFLOW_ID, allroundImageOrder, resolveVideoUsage, readComfyUISettings, type ComfyUISettings, type ComfyWorkflow } from "./contract";
 import { ensureWorkflowFieldBindings, readWorkflowJson } from "./field-bindings";
 
 const promptAndImage = {
@@ -130,6 +130,22 @@ describe("ComfyUI 渠道", () => {
         assert.equal(readComfyUISettings(selected).defaultWorkflows.video_i2v, "vid1");
         const other = { ...defaultConfig, videoModel: "other::video" };
         assert.equal(applyComfyChannel(other, settings).videoModel, other.videoModel);
+    });
+
+    test("全能 H3 与 IV2 共存，使用明确的首帧、八张角色参考和 720p 交付", () => {
+        const id = H3_ALLROUND_WORKFLOW_ID;
+        const workflow: ComfyWorkflow = { workflowId: id, capability: "video", usageSlot: "video_i2v" };
+        const next = applyComfyChannel(defaultConfig, { ...settings, workflows: [...settings.workflows, workflow] }, id);
+        const channel = next.channels.find(item => item.id === COMFYUI_PLUGIN_CHANNEL_ID)!;
+        assert.deepEqual(channel.models, ["vid1", id]);
+        const profile = channel.modelProfiles?.find(item => item.model === id);
+        assert.deepEqual(profile?.capabilityConfig?.video?.resolutions, ["720p"]);
+        assert.equal(profile?.capabilityConfig?.video?.references.maxImages, 9);
+        assert.equal(profile?.defaultOptions?.qualityMode, "refine720");
+        assert.equal(next.videoModel, COMFYUI_PLUGIN_CHANNEL_ID + "::" + id);
+        const refs = [{ id: "actor" }, { id: "frame" }, { id: "costume" }];
+        assert.deepEqual(allroundImageOrder(refs, "frame").map(ref => ref.id), ["frame", "actor", "costume"]);
+        assert.throws(() => allroundImageOrder(refs, "missing"), /首帧/);
     });
 
     test("启用的视频工作流写入 mujiang-comfyui，模型 ID 就是工作流 ID", () => {

@@ -94,6 +94,11 @@
     {
       "id": "fasth3-omni-r2v-8step",
       "usageSlot": "video_r2v"
+    },
+    {
+      "id": "全能 H3 · T8",
+      "usageSlot": "video_i2v",
+      "builtinGraph": "workflows/h3-allround-t8.api.json"
     }
   ]
 }

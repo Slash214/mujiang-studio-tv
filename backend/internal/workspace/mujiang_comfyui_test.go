@@ -15,12 +15,13 @@ func TestMujiangComfyUIChannelUsesSavedVideoPresets(t *testing.T) {
 			map[string]any{"workflowId": "IV2-图生视频", "capability": "image"},
 			map[string]any{"workflowId": "IV2-图生视频", "capability": "video"},
 			map[string]any{"workflowId": "T2V-文生视频"},
+			map[string]any{"workflowId": "全能 H3 · T8", "usageSlot": "video_i2v"},
 			map[string]any{"workflowId": "another"},
 		},
 	}
 	config := map[string]any{"comfyUI": comfy}
 	channel := MujiangComfyUIChannel(config)
-	want := []any{"T2V-文生视频", "fasth3-omni-r2v-8step", "IV2-图生视频"}
+	want := []any{"T2V-文生视频", "fasth3-omni-r2v-8step", "IV2-图生视频", "全能 H3 · T8"}
 	if !reflect.DeepEqual(channel["models"], want) || channel["interfaceType"] != MujiangComfyUIChannelID ||
 		channel["id"] != MujiangComfyUIChannelID || channel["baseUrl"] != comfy["baseUrl"] {
 		t.Fatal("wrong channel or model identifiers")

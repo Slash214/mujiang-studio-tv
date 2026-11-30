@@ -1,3 +1,4 @@
+import { H3_ALLROUND_WORKFLOW_ID, workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
 import { type GenerationTask } from "@/services/api/task-center";
 import { resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
 import { resolveImageUrl, uploadImage } from "@/services/image-storage";
@@ -357,12 +358,13 @@ export function buildVideoGenerationMetadata(
     const middleFrame = clearMiddleFrame || !metadata?.videoMiddleFrameNodeId ? undefined : requireConnectedVideoFrame(metadata.videoMiddleFrameNodeId, "中间帧", referenceImageIds);
     return {
         ...(config ? { workflowProvider: "model" as const } : {}),
+        ...(metadata?.providerOptions ? { providerOptions: metadata.providerOptions } : {}),
         videoEditOperation,
         videoDraftTaskId: draftTaskId,
         returnLastFrame: metadata?.returnLastFrame ?? config?.videoReturnLastFrame,
         videoCameraMoveId: metadata?.videoCameraMoveId,
         videoCameraMovePrompt: metadata?.videoCameraMovePrompt,
-        videoStartFrameNodeId: startFrame,
+        videoStartFrameNodeId: workflowIdFromPluginModel(effectiveModel) === H3_ALLROUND_WORKFLOW_ID ? metadata?.videoStartFrameNodeId ?? startFrame : startFrame,
         videoEndFrameNodeId: endFrame,
         videoMiddleFrameNodeId: middleFrame,
         videoMiddleFrameTime: clearMiddleFrame ? undefined : metadata?.videoMiddleFrameTime,

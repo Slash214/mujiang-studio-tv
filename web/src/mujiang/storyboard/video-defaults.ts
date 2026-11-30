@@ -65,12 +65,13 @@ export function storyboardVideoSecondsPatch(previousRow: StoryboardRow | undefin
 
 export function storyboardVideoSettings(config: AiConfig, node: CanvasNodeData | undefined, row: StoryboardRow) {
     const patch = storyboardVideoNodePatch(node, row);
-    return { ...patch, model: resolveStoryboardVideoModel(config, node, patch.videoStartFrameNodeId) };
+    return { ...patch, model: row.videoModel || resolveStoryboardVideoModel(config, node, patch.videoStartFrameNodeId) };
 }
 
 export function storyboardVideoNodePatch(node: CanvasNodeData | undefined, row: StoryboardRow) {
     const frame = node?.metadata?.videoStartFrameNodeId || row.imageNodeId;
     return {
+        ...(row.videoModel ? { model: row.videoModel } : {}),
         videoStartFrameNodeId: frame,
         videoEditOperation: frame ? "image_to_video" as const : node?.metadata?.videoEditOperation || "text_to_video" as const,
         seconds: node?.metadata?.seconds || String(row.durationSeconds),

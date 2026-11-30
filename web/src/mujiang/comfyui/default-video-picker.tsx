@@ -5,6 +5,7 @@ import { useConfigStore } from "@/stores/use-config-store";
 
 import {
     isMvpVideoUsageSlot,
+    H3_ALLROUND_WORKFLOW_ID, DEFAULT_H3_QUALITY_MODE, H3_QUALITY_MODES, type H3QualityMode,
     pluginModelLabel,
     usageSlotLabel,
     workflowIdFromPluginModel,
@@ -32,6 +33,7 @@ function videoWorkflowLabel(workflow: VideoWorkflow) {
 export function ComfyUIVideoDefaults(props: {
     settings: ComfyUISettings;
     onSelectWorkflow: (workflowId: string) => void;
+    onQualityMode: (mode: H3QualityMode) => void;
 }): JSX.Element {
     const { settings, onSelectWorkflow } = props;
     const config = useConfigStore((state) => state.config);
@@ -77,7 +79,12 @@ export function ComfyUIVideoDefaults(props: {
                     onChange={(value) => useConfigStore.getState().updateConfig("videoSeconds", value)}
                 />
             </label>
-            <label className="block space-y-1">
+            {selectedWorkflowId === H3_ALLROUND_WORKFLOW_ID ? <label className="block space-y-1">
+                <span className="mb-1 block text-xs font-medium text-foreground/55">生成档位（720p 交付）</span>
+                <Select aria-label="生成档位" className="w-full" options={[...H3_QUALITY_MODES]}
+                    value={workflows.find(item => item.workflowId === selectedWorkflowId)?.qualityMode ?? DEFAULT_H3_QUALITY_MODE}
+                    onChange={props.onQualityMode} />
+            </label> : <label className="block space-y-1">
                 <span className="mb-1 block text-xs font-medium text-foreground/55">分辨率</span>
                 <Select
                     aria-label="分辨率"
@@ -88,7 +95,7 @@ export function ComfyUIVideoDefaults(props: {
                         useConfigStore.getState().updateConfig("vquality", value);
                     }}
                 />
-            </label>
+            </label>}
             {error && <p role="alert">{error.message}</p>}
         </section>
     );
