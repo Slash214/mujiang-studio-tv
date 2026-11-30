@@ -23,7 +23,7 @@ export function assistantStatusNotice(reason: string | undefined): AssistantStat
         case "model_protocol_unsupported":
             return { text: "还没有可用的助手模型", actionLabel: "去模型配置", action: "model-settings" };
         case "credential_missing":
-            return { text: "BeefTV 还没连接好", actionLabel: "去连接", action: "model-settings" };
+            return { text: "幕匠还没连接好", actionLabel: "去连接", action: "model-settings" };
         case "host_starting":
             return { text: "助手正在启动…", starting: true };
         case "host_busy":
@@ -34,7 +34,7 @@ export function assistantStatusNotice(reason: string | undefined): AssistantStat
         case "forbidden":
             return { text: "当前页面无法使用创作助手，请刷新或重新打开画布", actionLabel: "重试", action: "retry" };
         case "desktop_token_required":
-            return { text: "当前页面与桌面端连接已失效，请重启 BeefTV 或重新打开窗口", actionLabel: "重试", action: "retry" };
+            return { text: "当前页面与桌面端连接已失效，请重启幕匠或重新打开窗口", actionLabel: "重试", action: "retry" };
         default:
             return { text: ASSISTANT_UNAVAILABLE_FALLBACK, actionLabel: "重试", action: "retry" };
     }

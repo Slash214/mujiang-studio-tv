@@ -23,7 +23,7 @@ import type { CanvasDrawingEngine } from "@/lib/canvas/canvas-drawing-engine";
 import type { CanvasTheme } from "@/lib/canvas-theme";
 import type { ProjectDetail } from "@/services/api/projects";
 import type { AiConfig } from "@/stores/use-config-store";
-import { type CanvasConnection, type CanvasNodeData, type CanvasNodeMetadata, type ViewportTransform } from "@/types/canvas";
+import { type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
 import type { TimelineDirectMedia, TimelineProject } from "@/types/timeline";
 
 import { CanvasProjectMediaDialogs } from "./canvas-project-media-dialogs";
@@ -43,8 +43,6 @@ const CanvasTimelineDialog = lazy(() => import("@/components/canvas/canvas-timel
 const CanvasVersionCompareModal = lazy(() => import("@/components/canvas/canvas-version-compare-modal").then((module) => ({ default: module.CanvasVersionCompareModal })));
 const CanvasVideoFrameDialog = lazy(() => import("@/components/canvas/canvas-video-frame-dialog").then((module) => ({ default: module.CanvasVideoFrameDialog })));
 const CanvasVideoSubtitleEraseDialog = lazy(() => import("@/components/canvas/video-subtitle-erase-dialog").then((module) => ({ default: module.CanvasVideoSubtitleEraseDialog })));
-const LibTVImportDialog = lazy(() => import("./components/libtv-import-dialog").then((module) => ({ default: module.LibTVImportDialog })));
-const TapNowImportDialog = lazy(() => import("./components/tapnow-import-dialog").then((module) => ({ default: module.TapNowImportDialog })));
 const CanvasDirectorWorkbench = lazy(() => import("@/components/canvas/director/canvas-director-workbench").then((module) => ({ default: module.CanvasDirectorWorkbench })));
 const CanvasDrawingEditorModal = lazy(() => import("@/components/canvas/canvas-drawing-editor-modal").then((module) => ({ default: module.CanvasDrawingEditorModal })));
 
@@ -61,15 +59,9 @@ export type CanvasProjectEditorDialogsProps = {
     mediaTools: ReturnType<typeof useCanvasMediaTools>;
     styles: ReturnType<typeof useCanvasStyleWorkflow>;
     director: ReturnType<typeof useCanvasDirector>;
-    viewport: ViewportTransform;
-    viewportSize: { width: number; height: number };
     onFocusNode: (nodeId: string) => void;
     onSearchFocusNode: (nodeId: string) => void;
     onOpenNodePromptPanel?: (nodeId: string) => void;
-    imports: {
-        onApplyLibTV: (nodes: CanvasNodeData[], connections: CanvasConnection[]) => Promise<void>;
-        onApplyTapNow: (nodes: CanvasNodeData[], connections: CanvasConnection[]) => Promise<void>;
-    };
     timeline: {
         project: TimelineProject | null;
         onSave: (next: TimelineProject) => void | Promise<void>;
@@ -107,8 +99,8 @@ export type CanvasProjectEditorDialogsProps = {
 
 export function CanvasProjectEditorDialogs({
     projectId, readOnly = false, theme, config, document, dialogs, renderModel, generation,
-    nodeEditor, mediaTools, styles, director, viewport, viewportSize, onFocusNode, onSearchFocusNode, onOpenNodePromptPanel,
-    imports, timeline, directorOnboardingScope, onDeleteNodes, onAddDirectorImage,
+    nodeEditor, mediaTools, styles, director, onFocusNode, onSearchFocusNode, onOpenNodePromptPanel,
+    timeline, directorOnboardingScope, onDeleteNodes, onAddDirectorImage,
     onFlush, onClearCanvas, onSetPrimaryVersion, assets,
 }: CanvasProjectEditorDialogsProps) {
     const { message } = App.useApp();
@@ -185,16 +177,6 @@ export function CanvasProjectEditorDialogs({
             {dialogs.generationHistoryOpen ? (
                 <Suspense fallback={null}>
                     <CanvasGenerationHistoryPicker projectId={projectId} open onClose={() => dialogs.setGenerationHistoryOpen(false)} onSelect={task => void generation.insertGenerationHistoryTask(task)} />
-                </Suspense>
-            ) : null}
-            {dialogs.libTVImportOpen ? (
-                <Suspense fallback={null}>
-                    <LibTVImportDialog open projectId={projectId} viewport={viewport} viewportSize={viewportSize} onClose={() => dialogs.setLibTVImportOpen(false)} onApply={imports.onApplyLibTV} />
-                </Suspense>
-            ) : null}
-            {dialogs.tapNowImportOpen ? (
-                <Suspense fallback={null}>
-                    <TapNowImportDialog open projectId={projectId} viewport={viewport} viewportSize={viewportSize} onClose={() => dialogs.setTapNowImportOpen(false)} onApply={imports.onApplyTapNow} />
                 </Suspense>
             ) : null}
             {dialogs.stylePickerOpen ? (

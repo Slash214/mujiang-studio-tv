@@ -250,7 +250,7 @@ export function CanvasAssistantSidebar(props: Props) {
         <div className="canvas-assistant-panel" data-canvas-no-zoom>
             <header className="canvas-assistant-header" data-streaming={assistant.streaming ? "true" : undefined}>
                 <div className="canvas-assistant-heading">
-                    <h2>BeefTV Agent</h2>
+                    <h2>幕匠 Agent</h2>
                     {assistant.streaming ? (
                         <span className="canvas-assistant-live-badge" aria-hidden="true">
                             <span className="canvas-assistant-live-dot" />
@@ -572,7 +572,7 @@ export function CanvasAssistantSidebar(props: Props) {
                 closable={false}
                 onClose={() => assistant.setOpen(false)}
                 size="min(380px, 92vw)"
-                aria-label="BeefTV Agent"
+                aria-label="幕匠 Agent"
             >
                 {content}
             </AppDrawer>
@@ -580,7 +580,7 @@ export function CanvasAssistantSidebar(props: Props) {
     }
 
     return (
-        <aside ref={sidebarRef} className="canvas-assistant-sidebar" aria-label="BeefTV Agent" style={{ width: assistant.width, flexBasis: assistant.width }}>
+        <aside ref={sidebarRef} className="canvas-assistant-sidebar" aria-label="幕匠 Agent" style={{ width: assistant.width, flexBasis: assistant.width }}>
             <button
                 type="button"
                 className="canvas-assistant-resize"

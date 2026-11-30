@@ -73,13 +73,13 @@ export async function updateNetworkProxyMode(mode: NetworkProxyMode): Promise<{ 
 export function networkProxyDescription(status: NetworkProxyStatus | null, loading: boolean, failed: boolean): string {
     if (!status) {
         if (failed) return "暂时无法读取网络代理设置，请稍后重试。";
-        return loading ? "正在读取网络代理设置…" : "管理 BeefTV 与内置助手是否跟随系统代理。";
+        return loading ? "正在读取网络代理设置…" : "管理幕匠与内置助手是否跟随系统代理。";
     }
     if (status.mode === "direct") {
-        return "BeefTV 与内置助手均直连，不经过系统代理。若代理软件开启了 TUN 虚拟网卡，需在代理规则中放行 beeftv.cn / beeftv.app 或对应模型地址。";
+        return "幕匠与内置助手均直连，不经过系统代理。若代理软件开启了 TUN 虚拟网卡，需在代理规则中放行 beeftv.cn / beeftv.app 或对应模型地址。";
     }
     if (status.autoConfigOnly) {
-        return "系统当前使用自动代理脚本，BeefTV 暂按直连处理；如需明确关闭代理，可切为「不使用代理」。";
+        return "系统当前使用自动代理脚本，幕匠暂按直连处理；如需明确关闭代理，可切为「不使用代理」。";
     }
     if (status.effectiveMode === "system") {
         return "当前已跟随系统代理。若开着代理导致助手无法回复，可切为「不使用代理」。";

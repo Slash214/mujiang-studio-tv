@@ -14,6 +14,8 @@ let serverState = {
     syncCalls: 0,
 };
 
+let includeCustomChannel = false;
+
 function currentModelConfig() {
     return {
         channelMode: "remote",
@@ -21,6 +23,11 @@ function currentModelConfig() {
         apiKey: "",
         apiFormat: "openai",
         channels: [
+            ...(includeCustomChannel ? [{
+                id: "custom", name: "自定义服务", baseUrl: "https://models.example.test",
+                apiKey: "fixture-only", apiFormat: "openai", scope: "user",
+                enabled: true, models: [], modelProfiles: [],
+            }] : []),
             {
                 id: "beeftv",
                 name: "BeefTV",
@@ -101,6 +108,9 @@ beforeAll(async () => {
                         catalogSyncing: serverState.catalogSyncing,
                     },
                 });
+            }
+            if (path === "/api/ai/models" && req.method === "POST") {
+                return Response.json({ code: 0, data: { models: [{ id: "custom-text", modelType: "text" }] } });
             }
             if (path === "/api/beeftv/connection/models" && req.method === "POST") {
                 serverState.configRevision += 1;
@@ -238,6 +248,7 @@ test("启动后台同步、用户写配置不掩盖目录更新、切回前台�
 }, 30000);
 
 test("刷新全部渠道模型后不阻塞后续官方目录静默热更新（#643 回归）", async () => {
+    includeCustomChannel = true;
     serverState = {
         configRevision: 20,
         catalogConfigRevision: 20,
@@ -279,9 +290,10 @@ test("刷新全部渠道模型后不阻塞后续官方目录静默热更新（#6
             undefined,
             { timeout: 3000 },
         );
-        expect(await page.getByTestId("catalog-revision").textContent()).toBe("22");
+        expect(await page.getByTestId("catalog-revision").textContent()).toBe(String(serverState.catalogConfigRevision));
         expect(errors).toEqual([]);
     } finally {
+        includeCustomChannel = false;
         await page.close();
     }
 }, 30000);

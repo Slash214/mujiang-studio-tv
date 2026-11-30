@@ -23,7 +23,7 @@ export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = {
     seoTitle: MUJIANG_BRAND_NAME,
     seoDescription: MUJIANG_SEO_DESCRIPTION,
     seoKeywords: "",
-    footerCopyright: `© ${new Date().getFullYear()} ${MUJIANG_BRAND_NAME} · 基于 BeefTV 二次开发。`,
+    footerCopyright: `© ${new Date().getFullYear()} ${MUJIANG_BRAND_NAME}`,
     icpFilingEnabled: false,
     icpFilingNumber: "",
     logoConfigured: false,

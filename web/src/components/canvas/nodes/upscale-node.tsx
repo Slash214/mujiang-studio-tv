@@ -151,7 +151,7 @@ export function UpscaleNodePanel({ node, theme, readOnly = false }: { node: Canv
         : batchState.running ? "继续 / 查询批次" : canRetryBatch ? "重试未提交项" : "查询原批次";
     const reservation = quote.data?.reduce((sum, item) => sum + item.reservation, 0);
     const modelError = capabilities.isError || Boolean(capabilities.data && !modelAvailable);
-    const status = (!connected && !readOnly ? "请连接 BeefTV 官方算力" : "")
+    const status = (!connected && !readOnly ? "请连接幕匠官方算力" : "")
         || (!inputs.length ? "从左侧连接图片或视频" : "")
         || (resuming && !canRetryBatch ? `已完成 ${batchState.succeeded}/${batchState.total}${batchState.failed ? ` · ${batchState.failed} 项失败` : ""}` : "")
         || (modelError ? "暂时无法加载超分模型" : "")
@@ -173,7 +173,7 @@ export function UpscaleNodePanel({ node, theme, readOnly = false }: { node: Canv
                 <span style={{ color: theme.node.muted }}>模型</span>
                 <div className="flex min-w-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 font-medium" style={{ background: theme.toolbar.itemHover }}>
                     <WandSparkles aria-hidden className="size-3.5 shrink-0" />
-                    <span>BeefTV超分模型</span>
+                    <span>幕匠超分模型</span>
                 </div>
                 {showVideo && videoSupportsTargetShortEdge ? <>
                     <label htmlFor={videoResolutionId} style={{ color: theme.node.muted }}>分辨率</label>
