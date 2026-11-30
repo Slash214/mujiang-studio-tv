@@ -5,7 +5,7 @@ import type { CanvasNodeData } from "@/types/canvas";
 import type { NodeToolbarGroup } from "@/lib/canvas/tool-registry";
 import type { CanvasWorkflowContribution } from "@/lib/canvas/workflow-capability";
 
-type ImageNodeActionToolId = "copyPrompt" | "reversePrompt" | "replace" | "resize" | "annotation" | "maskEdit" | "emotion" | "portraitTexture" | "crop" | "split" | "layerSplit" | "upscale" | "superResolve" | "angle" | "lighting" | "panorama" | "view";
+type ImageNodeActionToolId = "copyPrompt" | "characterSheet" | "reversePrompt" | "replace" | "resize" | "annotation" | "maskEdit" | "emotion" | "portraitTexture" | "crop" | "split" | "layerSplit" | "upscale" | "superResolve" | "angle" | "lighting" | "panorama" | "view";
 
 type ImageToolHandlers = {
     onUpload: (node: CanvasNodeData) => void;
@@ -23,6 +23,7 @@ type ImageToolHandlers = {
     onPanorama: (node: CanvasNodeData) => void;
     onViewImage: (node: CanvasNodeData) => void;
     onCopyPrompt: (node: CanvasNodeData) => void;
+    onCharacterSheet: (node: CanvasNodeData) => void;
     onReversePrompt: (node: CanvasNodeData) => void;
 };
 
@@ -59,6 +60,16 @@ const imageToolDefinitions: ImageToolDefinition[] = [
         group: "more",
         order: 60,
         run: (node, handlers) => handlers.onReversePrompt(node),
+    },
+    {
+        id: "characterSheet",
+        section: "角色",
+        label: "出四视图角色卡",
+        icon: () => <Grid2x2 className="size-3.5" />,
+        group: "process",
+        order: 65,
+        workflow: { mode: "manual", reason: "补全角色卡模板后在画布生成" },
+        run: (node, handlers) => handlers.onCharacterSheet(node),
     },
     {
         id: "replace",

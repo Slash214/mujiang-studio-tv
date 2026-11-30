@@ -369,6 +369,7 @@ export function CanvasProjectStageOverlays(props: CanvasProjectStageOverlaysProp
                 extractingVideoFrames={toolbarNode?.id === extractingVideoFramesNodeId}
                 extractingAudio={segmentRunningMode === "audio"}
                 trimmingVideo={inlineTrimRunning}
+                onCharacterSheet={mediaTools.createCharacterSheetNode}
                 onReversePrompt={mediaTools.createImageReversePromptNodes}
                 onRetry={retryCanvasNode}
                 onToggleFreeResize={(node) => toggleNodeFreeResize(node.id)}

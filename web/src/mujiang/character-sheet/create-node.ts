@@ -1,0 +1,26 @@
+import { nanoid } from "nanoid";
+import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
+import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
+import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
+
+export function buildCharacterSheetDraft(source: CanvasNodeData, model: string, prompt: string) {
+    const { height } = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
+    const child = createCanvasNode(CanvasNodeType.Image, {
+        x: source.position.x + source.width / 2,
+        y: source.position.y + source.height + 96 + height / 2,
+    }, {
+        characterSheetSourceId: source.id,
+        generationMode: "image",
+        generationType: "edit",
+        workflowProvider: "model",
+        model,
+        size: "3:2",
+        quality: "high",
+        count: 1,
+        prompt,
+        composerContent: prompt,
+    });
+    child.title = source.title.replace(/^角色_/, "") + "_四视图";
+    if (source.parentId) child.parentId = source.parentId;
+    return { child, connection: { id: nanoid(), fromNodeId: source.id, toNodeId: child.id } };
+}

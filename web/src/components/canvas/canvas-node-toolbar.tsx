@@ -58,6 +58,7 @@ type CanvasNodeToolbarProps = {
     extractingVideoFrames: boolean;
     extractingAudio: boolean;
     trimmingVideo: boolean;
+    onCharacterSheet: (node: CanvasNodeData) => void;
     onReversePrompt: (node: CanvasNodeData) => void;
     onRetry: (node: CanvasNodeData) => void;
     onToggleFreeResize: (node: CanvasNodeData) => void;
@@ -108,6 +109,7 @@ export function CanvasNodeToolbar({
     extractingVideoFrames,
     extractingAudio,
     trimmingVideo,
+    onCharacterSheet,
     onReversePrompt,
     onRetry,
     onToggleFreeResize,
@@ -238,6 +240,7 @@ export function CanvasNodeToolbar({
         onPanorama,
         onViewImage,
         onCopyPrompt: copyImagePrompt,
+        onCharacterSheet,
         onReversePrompt,
     });
 
@@ -317,7 +320,7 @@ export function CanvasNodeToolbar({
             onClick: () => tool.run(nodeHoverCtx),
         };
     });
-    const storageOnlyImageTools = hasStorageOnlyImage ? imageTools.filter((tool) => tool.id === "angle" || tool.id === "layerSplit") : [];
+    const storageOnlyImageTools = hasStorageOnlyImage ? imageTools.filter((tool) => ["angle", "layerSplit", "characterSheet"].includes(tool.id)) : [];
     const activeImageTools = hasImage ? imageTools : storageOnlyImageTools;
     const allTools: ToolbarTool[] = activeImageTools.length && !simpleMode ? [...registryToolbarTools, ...activeImageTools] : registryToolbarTools;
     const compact = containerWidth < 640;
@@ -349,7 +352,7 @@ export function CanvasNodeToolbar({
             ...(isImage ? allTools.filter((tool) => tool.id === "reversePrompt") : []),
         ]
         : isImage
-          ? [...inGroup("process").filter((tool) => ["crop", "annotation", "layerSplit", "split"].includes(tool.id)), ...allTools.filter((tool) => tool.id === "reversePrompt")]
+          ? [...inGroup("process").filter((tool) => ["crop", "annotation", "layerSplit", "split", "characterSheet"].includes(tool.id)), ...allTools.filter((tool) => tool.id === "reversePrompt")]
           : inGroup("process");
     const allWorkspaceTools = inGroup("workspace");
     const workspaceTools = narrow ? [] : allWorkspaceTools;
