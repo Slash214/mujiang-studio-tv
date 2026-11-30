@@ -96,9 +96,33 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Agent 运行时依赖安装失败。" }
 } finally { Pop-Location }
 $hostConfig = Join-Path $dataDir "agent_config.json"
+$hostEntry = Join-Path $repoRoot "agent-host\server.mjs"
+$writeHostConfig = $false
 if (-not (Test-Path -LiteralPath $hostConfig)) {
-    $configJSON = @{ model = ""; hostCommand = (Get-Command node).Source; hostArgs = @((Join-Path $repoRoot "agent-host\server.mjs")) } | ConvertTo-Json
-    [IO.File]::WriteAllText($hostConfig, $configJSON, (New-Object Text.UTF8Encoding($false)))
+    $config = @{ model = ""; hostCommand = (Get-Command node).Source; hostArgs = @($hostEntry) }
+    $writeHostConfig = $true
+} else {
+    $config = Get-Content -LiteralPath $hostConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+    $argsList = @($config.hostArgs)
+    if ($argsList.Count -gt 0 -and $argsList[0] -match '(^|[\\/])agent-host[\\/]server\.mjs$' -and
+        -not (Test-Path -LiteralPath $argsList[0] -PathType Leaf)) {
+        $argsList[0] = $hostEntry
+        $config.hostArgs = $argsList
+        $writeHostConfig = $true
+    }
+}
+if ($writeHostConfig) {
+    $tempConfig = Join-Path $dataDir ([IO.Path]::GetRandomFileName())
+    try {
+        [IO.File]::WriteAllText($tempConfig, ($config | ConvertTo-Json -Depth 32), [Text.UTF8Encoding]::new($false))
+        if ([IO.File]::Exists($hostConfig)) {
+            [IO.File]::Replace($tempConfig, $hostConfig, [System.Management.Automation.Language.NullString]::Value)
+        } else {
+            [IO.File]::Move($tempConfig, $hostConfig)
+        }
+    } finally {
+        if ([IO.File]::Exists($tempConfig)) { [IO.File]::Delete($tempConfig) }
+    }
 }
 if (Test-Path -LiteralPath $sessionFile) { Remove-Item -LiteralPath $sessionFile }
 
