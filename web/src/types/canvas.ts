@@ -141,6 +141,10 @@ export type StoryboardCharacterReference = {
 export type StoryboardRow = {
     id: string;
     videoModel?: string;
+    imageModel?: string;
+    imageOutputSize?: string;
+    imageAspectRatio?: "16:9" | "9:16";
+    localImageOptions?: Record<string, unknown>;
     shotNumber: number;
     durationSeconds: number;
     plotDescription: string;

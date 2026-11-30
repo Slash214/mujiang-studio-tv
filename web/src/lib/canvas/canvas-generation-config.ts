@@ -1,3 +1,5 @@
+import { isLocalImageId, localImageSize, localTextToImage } from "@/mujiang/comfyui/image-workflows";
+import { workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
 import { storyboardGenerationModel } from "@/mujiang/storyboard/video-defaults"; // MUJIANG: 分镜视频模型解析
 import { configuredModelMatchesCapability, defaultConfig, normalizeModelOptionValue, type AiConfig } from "@/stores/use-config-store";
 import { resolveAudioSpeechSettings } from "@/lib/audio-generation";
@@ -56,7 +58,8 @@ export function resolvedCanvasGenerationRequirements(config: AiConfig, node: Can
         : node?.metadata?.videoEditOperation;
     return {
         capability: mode,
-        input,
+        input: mode === "image" && localTextToImage(node?.metadata?.model || config.imageModel)
+            ? { ...input, imageCount: 0, videoCount: 0, audioCount: 0, characterCount: 0 } : input,
         videoOperation,
         videoSeconds: mode === "video" ? config.videoSeconds : undefined,
         options: modelRequestOptions(config, mode),
@@ -70,10 +73,12 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
     const storedModel = resolveCanvasGenerationModel(config, storyboardGenerationModel(config, node, mode), mode);
     const preferredModel = storedModel || resolveCanvasGenerationModel(config, defaultModel, mode) || fallbackModel;
     // 先合并节点上的实时选择，再做兼容性匹配。否则路由只看到全局默认值，节点改过的时长、分辨率或布尔能力无法参与分流。
+    const localImage = mode === "image" ? workflowIdFromPluginModel(preferredModel) : undefined;
+    const requestedSize = node?.metadata?.size ?? config.size ?? defaultConfig.size;
     const requestedConfig: AiConfig = {
         ...config,
         quality: node?.metadata?.quality ?? config.quality ?? defaultConfig.quality,
-        size: node?.metadata?.size ?? config.size ?? defaultConfig.size,
+        size: localImage && isLocalImageId(localImage) ? localImageSize(localImage, requestedSize) : requestedSize,
         transparentBackground: node?.metadata?.transparentBackground ?? config.transparentBackground ?? defaultConfig.transparentBackground,
         seedreamMode: node?.metadata?.seedreamMode ?? config.seedreamMode,
         seedreamMaxImages: node?.metadata?.seedreamMaxImages ?? config.seedreamMaxImages,
@@ -117,7 +122,7 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
         mode === "image" ? "image" : mode === "video" ? "video" : undefined,
         mode === "image"
             ? {
-                  size: node?.metadata?.size,
+                  size: isLocalImageId(localImage) ? requestedConfig.size : node?.metadata?.size,
                   quality: node?.metadata?.quality,
                   transparentBackground: node?.metadata?.transparentBackground,
                   count: requestedConfig.count,

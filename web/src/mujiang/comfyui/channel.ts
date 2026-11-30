@@ -1,3 +1,4 @@
+import { imageSizes, editId, isLocalImageId } from "./image-workflows";
 // comfyUI 不在 AiConfig 类型上，靠对象展开留给工作区模型配置。后端读 config.comfyUI。
 import presets from "../../../../plugins/mujiang-comfyui/presets.json";
 import { defaultModelCapabilityConfig, type ModelCapabilityConfig } from "@/lib/model-capabilities";
@@ -31,6 +32,15 @@ type ModelProfile = NonNullable<ModelChannel["modelProfiles"]>[number];
 function capabilityConfigFor(workflow: ComfyWorkflow, previous?: ModelProfile): ModelCapabilityConfig {
     const capability = workflowCapability(workflow);
     const config = defaultModelCapabilityConfig(COMFYUI_PLUGIN_INTERFACE, workflow.workflowId);
+    if (capability === "image" && config.image && isLocalImageId(workflow.workflowId)) {
+        const sizes = imageSizes(workflow.workflowId);
+        return { ...config, image: { ...config.image,
+            references: { ...config.image.references, maxImages: workflow.workflowId === editId ? 6 : 0, maskSupported: false },
+            size: { parameter: "size", values: sizes, default: sizes[0], allowCustom: false },
+            quality: { supported: false, values: [], default: "auto" }, transparentBackground: { supported: false, default: false },
+            maxOutputs: 1, fixedOutputs: 1,
+        } };
+    }
     if (capability !== "video" || !config.video) return config;
     if (previous?.capabilitySource === "user" && previous.capabilityConfig?.video) {
         const video = previous.capabilityConfig.video;

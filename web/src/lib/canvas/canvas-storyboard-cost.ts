@@ -1,3 +1,4 @@
+import { localTextToImage, storyboardImageSettings } from "@/mujiang/comfyui/image-workflows";
 import { buildGenerationConfig } from "@/lib/canvas/canvas-generation-config";
 import { storyboardRowReferenceNodeIds } from "@/lib/canvas/canvas-storyboard-materializer";
 import type { CostEstimateTarget } from "@/services/api/cost-estimate";
@@ -26,6 +27,7 @@ export function storyboardCostTargets(
     nodes: CanvasNodeData[],
     connections: CanvasConnection[],
     videoModel = "",
+    project?: { defaultImageModel?: string; aspectRatio?: string },
 ): CostEstimateTarget[] {
     const kind = flow === "image" || flow === "action_board" ? "image" : "video";
     const byId = new Map(nodes.map((node) => [node.id, node]));
@@ -33,13 +35,15 @@ export function storyboardCostTargets(
         const existing = submittedNode(flow, row, nodes);
         const node = kind === "video"
             ? { ...existing, type: CanvasNodeType.Video, metadata: { ...existing?.metadata, model: videoModel, seconds: String(row.durationSeconds) } } as CanvasNodeData
-            : existing;
+            : flow === "image" ? { ...existing, type: CanvasNodeType.Image, metadata: {
+                ...existing?.metadata, ...storyboardImageSettings(row, existing?.metadata, config, project),
+            } } as CanvasNodeData : existing;
         const generation = buildGenerationConfig(config, node, kind);
         // 动作板只从分镜脚本连入，不带镜头参考；其余路径按提交前写回的参考连线计。
         const references = flow === "action_board"
             ? connections.filter((connection) => existing && connection.toNodeId === existing.id).map((connection) => connection.fromNodeId)
             : storyboardRowReferenceNodeIds(scriptNode, row, nodes, connections, flow === "image_to_video", existing?.id, kind === "image" ? CanvasNodeType.Image : CanvasNodeType.Video);
-        const types = references.map((id) => byId.get(id)?.type);
+        const types = flow === "image" && localTextToImage(generation.model) ? [] : references.map((id) => byId.get(id)?.type);
         const parameters = kind === "image"
             ? { size: generation.size, quality: generation.quality, count: generation.count, seedreamMode: generation.seedreamMode, seedreamMaxImages: generation.seedreamMaxImages }
             : { vquality: generation.vquality, seconds: generation.videoSeconds, count: "1" };

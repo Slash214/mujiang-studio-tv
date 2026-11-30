@@ -33,7 +33,7 @@ describe("H3 video options", () => {
     test("default slots and the bundled H3 workflow cover the installed presets", () => {
         assert.deepEqual(
             [...MVP_VIDEO_WORKFLOWS, { usageSlot: "video_i2v", workflowId: H3_ALLROUND_WORKFLOW_ID }],
-            presets.workflows.map((item) => ({ usageSlot: item.usageSlot, workflowId: item.id })),
+            presets.workflows.filter(item => item.usageSlot.startsWith("video_")).map((item) => ({ usageSlot: item.usageSlot, workflowId: item.id })),
         );
     });
 });

@@ -1,3 +1,6 @@
+import { LocalImageControls } from "@/mujiang/comfyui/local-image-controls";
+import { isLocalImageId, namespace } from "@/mujiang/comfyui/image-workflows";
+import { workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
 import { Button, InputNumber } from "antd";
 import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { ArrowUp, LoaderCircle } from "lucide-react";
@@ -276,6 +279,10 @@ export function CanvasNodePromptFooterControls({
                 className="!w-14 !h-7 [&_.ant-input-number-input]:!text-[length:var(--canvas-composer-ui-fs)] [&_.ant-input-number-input]:!leading-[var(--canvas-composer-ui-lh)]"
             />
         </Tooltip>
+    ) : mode === "image" && isLocalImageId(workflowIdFromPluginModel(config.model)) ? (
+        <LocalImageControls model={config.model} size={node.metadata?.size ?? config.size} options={node.metadata?.providerOptions?.[namespace]}
+            onSize={size => onConfigChange(node.id, { size })}
+            onOptions={opts => onConfigChange(node.id, {providerOptions:{...node.metadata?.providerOptions,[namespace]:opts}})} />
     ) : mode === "image" ? (
         <CanvasImageSettingsPopover
             config={config}

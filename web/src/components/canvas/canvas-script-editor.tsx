@@ -1,3 +1,6 @@
+import { LocalImageControls } from "@/mujiang/comfyui/local-image-controls";
+import { isLocalImageId } from "@/mujiang/comfyui/image-workflows";
+import { workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
 import { App, Button, Input, InputNumber, Modal, Segmented, Select, Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { ChevronDown, ChevronUp, Copy, Film, Image as ImageIcon, Link2, Plus, Trash2 } from "lucide-react";
@@ -71,6 +74,7 @@ export function CanvasScriptEditor({
     node,
     nodes,
     selectedCanvasNodeIds,
+    projectDefaults,
     readOnly = false,
     open,
     onClose,
@@ -83,6 +87,7 @@ export function CanvasScriptEditor({
     node: CanvasNodeData | null;
     nodes: CanvasNodeData[];
     selectedCanvasNodeIds?: Iterable<string>;
+    projectDefaults?: { defaultImageModel?: string; aspectRatio?: string };
     readOnly?: boolean;
     open: boolean;
     onClose: () => void;
@@ -193,6 +198,21 @@ export function CanvasScriptEditor({
                 ),
         }));
     if (!readOnly) columns.push({
+        title: "生图模型 / 画幅", key: "imageModel", width: 200,
+        render: (_, row) => {
+            const model = row.imageModel || projectDefaults?.defaultImageModel || (row.imageNodeId && nodeById.get(row.imageNodeId)?.metadata?.model) || modelConfig.imageModel;
+            const id = workflowIdFromPluginModel(model);
+            return <div className="grid gap-1">
+                <ModelPicker capability="image" config={modelConfig} value={row.imageModel}
+                    placeholder="跟随项目生图模型" onChange={imageModel => updateRow(row.id, {imageModel})} />
+                <Select aria-label={`镜头 ${row.shotNumber} 画幅`} value={row.imageAspectRatio ?? ""} options={[
+                    {value:"",label:"跟随项目画幅"},{value:"16:9",label:"16:9 横屏"},{value:"9:16",label:"9:16 竖屏"},
+                ]} onChange={value => updateRow(row.id, {imageOutputSize: undefined, imageAspectRatio: value === "16:9" || value === "9:16" ? value : undefined})} />
+                {isLocalImageId(id) && <LocalImageControls model={model} size={row.imageOutputSize || row.imageAspectRatio || projectDefaults?.aspectRatio} onSize={imageOutputSize => updateRow(row.id, {imageOutputSize})}
+                    options={row.localImageOptions} onOptions={localImageOptions => updateRow(row.id, {localImageOptions})} />}
+            </div>;
+        },
+    }, {
         title: "视频模型", key: "videoModel", width: 180,
         render: (_, row) => <ModelPicker capability="video" config={modelConfig} value={row.videoModel}
             placeholder="跟随镜头默认模型" onChange={(videoModel) => updateRow(row.id, { videoModel })} />,
