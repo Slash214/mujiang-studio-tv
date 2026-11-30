@@ -1,10 +1,10 @@
 import React, { useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { App, Button, ConfigProvider } from "antd";
+import { App, ConfigProvider } from "antd";
 import { MemoryRouter } from "react-router";
 import { BeefTVConnectionProvider } from "@/components/layout/beeftv-connection-provider";
 import { WorkspaceSidebarNav } from "@/components/layout/workspace-sidebar-nav";
-import { WorkspaceSidebarAccount } from "@/components/layout/workspace-sidebar-account";
+import SettingsPage from "@/pages/settings";
 import { getAntThemeConfig, getWorkspaceAntThemeConfig } from "@/lib/app-theme";
 import { applySkinTheme, DEFAULT_CLASSIC_SKIN, duplicateSkinDefinition, type SkinModeTokens } from "@/lib/skin-themes";
 import { normalizePublicAppearance, useAppearanceStore } from "@/stores/use-appearance-store";
@@ -65,7 +65,7 @@ function Harness() {
         <ConfigProvider theme={getAntThemeConfig(dark, appearance.activeSkin)}>
             <ConfigProvider theme={workspaceTheme}>
                 <App>
-                    <MemoryRouter>
+                    <MemoryRouter initialEntries={["/settings?section=general"]}>
                         <BeefTVConnectionProvider>
                             <main className="app-user-workspace app-product-workspace" style={{ padding: 20, width: "100%", maxWidth: 960, boxSizing: "border-box" }}>
                                 {showFullSidebar ? (
@@ -73,12 +73,7 @@ function Harness() {
                                         <WorkspaceSidebarNav collapsed={collapsed} onNavigate={() => {}} onOpenSearch={() => {}} onExpand={() => setCollapsed(false)} onCollapse={() => setCollapsed(true)} />
                                     </div>
                                 ) : (
-                                    <>
-                                        <Button onClick={() => setCollapsed((value) => !value)}>切换侧栏收起</Button>
-                                        <div style={{ width: collapsed ? 56 : 240 }}>
-                                            <WorkspaceSidebarAccount collapsed={collapsed} />
-                                        </div>
-                                    </>
+                                    <SettingsPage />
                                 )}
                             </main>
                         </BeefTVConnectionProvider>

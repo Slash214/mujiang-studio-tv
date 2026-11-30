@@ -119,7 +119,7 @@ export default function AgentsPage() {
 
     return (
         <WorkspacePage className="agents-page">
-            <PageHeader title="BeefTV MCP" actions={cli?.available && !unsupported && (
+            <PageHeader title="幕匠 MCP" actions={cli?.available && !unsupported && (
                 <Button type="text" icon={<Terminal size={16} />} onClick={() => showDrawer("cli")}>命令行工具</Button>
             )} />
             {unsupported ? (
@@ -158,7 +158,7 @@ export default function AgentsPage() {
                     <AssistantMcpSection />
                     <RecentMCPCalls />
                     {cli && !cli.available && (
-                        <p role="alert" className="mt-4 text-sm">安装文件不完整，无法连接外部工具。请重新下载并完整解压 BeefTV。</p>
+                        <p role="alert" className="mt-4 text-sm">安装文件不完整，无法连接外部工具。请重新下载并完整解压幕匠。</p>
                     )}
                 </>
             )}
@@ -191,7 +191,7 @@ export default function AgentsPage() {
                                     </div>
                                     {agentIntegrationAction(integration) === "disconnect" ? (
                                         <Popconfirm title={`断开 ${integration.name}？`}
-                                            description="将移除 BeefTV 写入的连接和使用说明。" okText="断开" cancelText="取消"
+                                            description="将移除幕匠写入的连接和使用说明。" okText="断开" cancelText="取消"
                                             okButtonProps={{ danger: true }} onConfirm={() => disconnectIntegration(integration)}>
                                             <Button size="small" autoInsertSpace={false} aria-label="断开桌面接入" disabled={busy} loading={integrationBusy === integration.kind}>断开</Button>
                                         </Popconfirm>

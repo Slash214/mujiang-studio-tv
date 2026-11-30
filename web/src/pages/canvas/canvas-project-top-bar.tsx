@@ -49,8 +49,6 @@ type CanvasTopBarProps = {
     onSave: () => void | Promise<void>;
     onForceSave: () => void;
     onImportImage: () => void;
-    onImportLibTV: () => void;
-    onImportTapNow: () => void;
     onUndo: () => void;
     onRedo: () => void;
     mediaPerformanceMode: CanvasMediaPerformanceMode;

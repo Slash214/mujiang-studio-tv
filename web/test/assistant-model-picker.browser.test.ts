@@ -87,52 +87,16 @@ test("default multimodal selection and explicit off persist without changing the
     } finally { await page.close(); }
 }, 30000);
 
-test("connected account can disconnect and expose the authorization action again", async () => {
-    connectionState = "connected"; catalogReadFailures = 0; disconnectCalls = 0;
-    const page = await browser.newPage({ viewport: { width: 390, height: 700 } });
-    try {
-        await page.goto(new URL("/settings", server.url).toString());
-        await page.getByRole("button", { name: "断开连接", exact: true }).click();
-        const connect = page.locator("button:not(.ant-btn-loading)").filter({ hasText: /^连接 BeefTV$/ });
-        await connect.waitFor({ timeout: 5000 });
-        expect(disconnectCalls).toBe(1);
-        expect(connectionState).toBe("disconnected");
-        expect(await connect.isEnabled()).toBe(true);
-    } finally { await page.close(); }
-}, 30000);
-
-test("settings retries failed connected catalog read and retains authorization default intent", async () => {
-    connectionState = "disconnected"; catalogReadFailures = 0; failFirstStartCatalogRead = true;
-    const page = await browser.newPage(); await page.goto(new URL("/settings", server.url).toString());
-    await page.getByRole("button", { name: "连接 BeefTV", exact: true }).click();
-    const retry = page.getByRole("button", { name: "重试更新模型列表" });
-    await retry.waitFor(); await retry.click();
-    await retry.waitFor({ state: "hidden" });
-    await page.getByRole("combobox", { name: "助手模型" }).click();
-    expect(await page.locator('.ant-select-item-option-selected').innerText()).toContain("gpt-6-astra");
-    await page.close();
-}, 30000);
-
-test("settings channel retry button finalizes saved credential when connection_error has catalogFailed", async () => {
-    connectionState = "connection_error"; catalogReadFailures = 0;
+test("settings omits the official channel and keeps the custom service entry", async () => {
+    connectionState = "connected";
     const page = await browser.newPage();
     try {
         await page.goto(new URL("/settings", server.url).toString());
-        const retry = page.getByRole("button", { name: "重试更新模型列表" });
-        await retry.waitFor();
-        const [started] = await Promise.all([
-            page.waitForResponse((response) =>
-                new URL(response.url()).pathname === "/api/beeftv/connection/start" &&
-                response.request().method() === "POST"),
-            retry.click(),
-        ]);
-        expect(started.ok()).toBe(true);
-        await retry.waitFor({ state: "hidden" });
-        expect(startCalls).toBe(1);
-        expect(connectionState).toBe("connected");
-    } finally {
-        await page.close();
-    }
+        await page.getByRole("button", { name: "添加模型服务" }).first().waitFor();
+        expect(await page.locator("#channel-beeftv-title").count()).toBe(0);
+        expect(startCalls).toBe(0);
+        expect(disconnectCalls).toBe(0);
+    } finally { await page.close(); }
 }, 30000);
 
 test("picker keyboard selection persists, respects busy and fits both themes at 390px", async () => {

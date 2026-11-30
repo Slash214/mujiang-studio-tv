@@ -3,10 +3,11 @@ import { ArrowLeft } from "lucide-react";
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router";
 
-import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
+import { isBuiltinBeefTVChannel, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { ChannelSettingsPane, channelValidationError, focusInvalidChannelField, isChannelReady } from "./channel-settings-pane";
 import { ModelDefaultGrid } from "./model-default-grid";
+import { GeneralSettingsPane } from "./general-settings-pane";
 import DiagnosticsPanel from "./diagnostics-panel";
 import { PromptPreferencesPane } from "./prompt-preferences-pane";
 import { StorageSettingsPane } from "./storage-settings-pane";
@@ -15,11 +16,11 @@ import { PageHeader } from "@/components/layout/workspace-page";
 import { ComfyUISettingsPane } from "@/mujiang/comfyui/settings-pane";
 
 // MUJIANG: 本机生成页签类型与路由校验。
-type ConfigSectionKey = "channels" | "models" | "prompts" | "storage" | "diagnostics" | "local-gen";
+type ConfigSectionKey = "general" | "channels" | "models" | "prompts" | "storage" | "diagnostics" | "local-gen";
 
 export function isConfigSection(value: string | null): value is ConfigSectionKey {
     // MUJIANG: 接受本机生成页签的深链接。
-    return value === "channels" || value === "prompts" || value === "storage" || value === "diagnostics" || value === "local-gen";
+    return value === "general" || value === "channels" || value === "prompts" || value === "storage" || value === "diagnostics" || value === "local-gen";
 }
 
 export default function SettingsPage() {
@@ -34,7 +35,7 @@ export default function SettingsPage() {
     const effectiveConfig = useEffectiveConfig();
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const shouldPromptContinue = searchParams.get("continue") === "1";
-    const userChannels = config.channels.filter((channel) => channel.scope !== "system");
+    const userChannels = config.channels.filter((channel) => channel.scope !== "system" && !isBuiltinBeefTVChannel(channel));
     useLayoutEffect(() => {
         document.body.classList.add("app-user-overlays");
         return () => document.body.classList.remove("app-user-overlays");
@@ -69,6 +70,7 @@ export default function SettingsPage() {
     };
 
     const panes: Record<Exclude<ConfigSectionKey, "diagnostics">, ReactNode> = {
+        general: <SettingsPane><GeneralSettingsPane /></SettingsPane>,
         channels: (
             <SettingsPane>
                 <ChannelSettingsPane onOpenDiagnostics={() => selectSection("diagnostics")} />

@@ -41,7 +41,6 @@ import { useCanvasConnectedNodeVisibility } from "./use-canvas-connected-node-vi
 import { useCanvasDocumentState } from "./use-canvas-document-state";
 import { useCanvasGenerationOrchestration } from "./use-canvas-generation-orchestration";
 import { useCanvasHistory } from "./use-canvas-history";
-import { useCanvasImport } from "./use-canvas-import";
 import { useCanvasLibTvVisualFixtures } from "./use-canvas-libtv-visual-fixtures";
 import { useCanvasPreferences } from "./use-canvas-preferences";
 import { useCanvasProjectActions } from "./use-canvas-project-actions";
@@ -154,9 +153,7 @@ function InfiniteCanvasPage() {
     const dialogs = useCanvasProjectDialogs(pageUi);
     const {
         setGenerationHistoryOpen,
-        setTapNowImportOpen,
         setNodeSearchOpen,
-        setLibTVImportOpen,
         textEditorNodeId,
         setScriptEditorNodeId,
         setVersionCompareRootId,
@@ -308,7 +305,6 @@ function InfiniteCanvasPage() {
         });
     }, [forceSaveCanvasProject, modal]);
 
-    const { applyLibTVImport, applyTapNowImport } = useCanvasImport({ projectId, document, saveCanvasProject });
     const linkedProjectId = shortDramaEnabled ? currentProject?.projectId || "" : "";
     // 助手只接受属于当前画布的选中项：切画布那一帧仍可能残留旧 id，这里做硬约束，
     // 不让跨画布的 id 进入请求（后端会按画布校验并拒绝整个回合）。
@@ -634,8 +630,6 @@ function InfiniteCanvasPage() {
                                     libtvChrome={searchParams.get("libtvChrome") === "1"}
                                     libtvReadonlyChrome={searchParams.get("fixture") === "libtv-readonly-dense"}
                                     onImportImage={() => uploads.handleUploadRequest()}
-                                    onImportLibTV={() => setLibTVImportOpen(true)}
-                                    onImportTapNow={() => setTapNowImportOpen(true)}
                                     onUndo={undoCanvas}
                                     onRedo={redoCanvas}
                                     mediaPerformanceMode={mediaPerformanceMode}
@@ -707,8 +701,6 @@ function InfiniteCanvasPage() {
                                 mediaTools={mediaTools}
                                 styles={styles}
                                 director={director}
-                                viewport={viewport}
-                                viewportSize={size}
                                 onFocusNode={focusCanvasNode}
                                 onOpenNodePromptPanel={(nodeId) => {
                                     const selection = new Set([nodeId]);
@@ -728,7 +720,6 @@ function InfiniteCanvasPage() {
                                     const selection = new Set([nodeId]);
                                     selectedNodeIdsRef.current = selection; setSelectedNodeIds(selection); setSelectedConnectionId(null); focusCanvasNode(nodeId);
                                 }}
-                                imports={{ onApplyLibTV: applyLibTVImport, onApplyTapNow: applyTapNowImport }}
                                 timeline={{
                                     project: currentProject?.timeline || null,
                                     onSave: (next) => persistCanvasTimeline(projectId, next),

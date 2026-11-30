@@ -5,7 +5,6 @@ import { Link, useLocation, useSearchParams } from "react-router";
 
 import { BrandLogoFrame } from "@/components/brand/brand-logo";
 import { WorkspaceSidebarTooltip } from "./workspace-sidebar-tooltip";
-import { WorkspaceSidebarAccount } from "@/components/layout/workspace-sidebar-account";
 import { Kbd } from "@/components/ui/base/kbd";
 import { navigationTools, type NavigationToolSlug } from "@/constant/navigation-tools";
 import { aceternityMotion } from "@/lib/aceternity-motion";
@@ -18,7 +17,6 @@ import { useUserStore, type FeatureAvailability } from "@/stores/use-user-store"
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler";
-import { OnboardingEntry } from "@/components/onboarding/first-creation-guide";
 import "./workspace-sidebar-footer.css";
 
 export type WorkspaceNavItem = {
@@ -57,7 +55,8 @@ function buildNav(features: FeatureAvailability): { groups: WorkspaceNavGroup[];
                 { ...toolItem("assets", "/assets"), title: "资产" },
                 { ...toolItem("skills", "/skills"), title: "技能" },
                 ...(features.pluginCenterEnabled ? [{ ...toolItem("plugins", "/plugins"), title: "插件" }] : []),
-                { id: "agents", title: "BeefTV MCP", icon: Plug, to: "/agents" },
+                { id: "agents", title: "幕匠 MCP", icon: Plug, to: "/agents" },
+                { id: "settings:general", title: "通用设置", icon: Settings2, to: "/settings?section=general" },
                 { id: "settings:channels", title: "模型配置", icon: Settings2, to: "/settings?section=channels" },
                 { id: "settings:storage", title: "存储设置", icon: HardDrive, to: "/settings?section=storage" },
             ],
@@ -326,7 +325,6 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
             </LayoutGroup>
 
             <div className="app-workspace-sidebar-footer shrink-0 px-3 py-3">
-                <OnboardingEntry compact={collapsed} />
                 {footer.length ? (
                     <div className="flex flex-col gap-0.5">
                         {footer.map((item) => (
@@ -335,7 +333,6 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
                     </div>
                 ) : null}
                 <div className={cn("app-workspace-sidebar-utility-row", collapsed && "is-collapsed")}>
-                    <WorkspaceSidebarAccount collapsed={collapsed} />
                     <WorkspaceSidebarTooltip title={themeActionLabel}>
                         <span className="app-workspace-theme-trigger">
                             <AnimatedThemeToggler theme={theme} onThemeChange={setTheme} aria-label={themeActionLabel} className="app-workspace-theme-action">
