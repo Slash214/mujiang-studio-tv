@@ -2,6 +2,7 @@ import { Alert, App, Button, Form, Popconfirm } from "antd";
 import { Bug, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { COMFYUI_PLUGIN_CHANNEL_ID } from "@/mujiang/comfyui/contract";
 import { validateChannelHeaders } from "@/components/channel-headers-editor";
 import { WorkspaceState } from "@/components/layout/workspace-state";
 import { PageHeader } from "@/components/layout/workspace-page";
@@ -35,6 +36,10 @@ type ChannelSettingsPaneProps = {
     onOpenDiagnostics?: () => void;
     onOpenModels?: () => void;
 };
+
+export function isPluginManagedChannel(id: string) {
+    return id === COMFYUI_PLUGIN_CHANNEL_ID || id === "mujiang-elevenlabs";
+}
 
 export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: ChannelSettingsPaneProps) {
     const { message } = App.useApp();
@@ -87,6 +92,10 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
         if (deleting.current.has(id)) return;
         const latest = useConfigStore.getState().config;
         const channel = latest.channels.find((item) => item.id === id);
+        if (isPluginManagedChannel(id)) {
+            message.info("请在本机生成/插件里关闭");
+            return;
+        }
         if (channel && (channel.scope === "system" || isBuiltinBeefTVChannel(channel))) {
             message.warning("系统渠道由管理员维护");
             return;
@@ -309,6 +318,7 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
                                         >
                                             编辑
                                         </Button>
+                                        {!isPluginManagedChannel(channel.id) && (
                                             <Popconfirm classNames={{ root: "model-channel-delete-confirm" }} title="删除个人模型渠道？" description="该渠道关联的模型选择会同时移除。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onOpenChange={recordChannelDeleteConfirmOpen} onConfirm={() => deleteChannel(channel.id)}>
                                                     <Button
                                                         title="删除渠道"
@@ -320,6 +330,7 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
                                                         icon={<Trash2 className="size-3.5" />}
                                                     />
                                             </Popconfirm>
+                                        )}
                                     </div>
                                 </div>
                             </section>
