@@ -1,26 +1,36 @@
 package prompts
 
 import (
+	_ "embed"
 	"fmt"
 	"strings"
 )
 
 const (
-	OperationStoryboardPlan       = "storyboard_plan"
-	OperationStoryboardRepair     = "storyboard_repair"
-	OperationStoryboardFirstFrame = "storyboard_first_frame"
-	OperationStoryboardVideo      = "storyboard_video"
-	OperationCharacterExtract     = "character_extract"
-	OperationChapterAssetsExtract = "chapter_assets_extract"
-	OperationCharacterTurnaround  = "character_turnaround"
-	OperationShortDramaOutline    = "short_drama_outline"
-	OperationSkillDraft           = "skill_draft"
+	OperationStoryboardPlan         = "storyboard_plan"
+	OperationStoryboardRepair       = "storyboard_repair"
+	OperationStoryboardFirstFrame   = "storyboard_first_frame"
+	OperationStoryboardVideo        = "storyboard_video"
+	OperationCharacterExtract       = "character_extract"
+	OperationChapterAssetsExtract   = "chapter_assets_extract"
+	OperationCharacterFourViewSheet = "character_four_view_sheet"
+	OperationCharacterTurnaround    = "character_turnaround"
+	OperationShortDramaOutline      = "short_drama_outline"
+	OperationSkillDraft             = "skill_draft"
 )
 
 const legacyStoryboardVideoPromptPreamble = "生成单一连续镜头的视频执行提示词。一个镜头只保留一个叙事目标、一个主运镜和一条主要动作链；摄影机运动必须有起点、动机和停止点。优先保证角色身份、表演、关键动作和连续性，次要环境效果可以简化。\n\n"
 
+//go:embed presets/character_four_view_sheet.txt
+var characterFourViewSheet string
+
 func defaultPromptDefinitions() []PromptOperationDefinition {
 	return []PromptOperationDefinition{
+		{
+			Operation: OperationCharacterFourViewSheet, Label: "四视图角色卡", Category: "角色卡模板", OutputType: "text",
+			Description: "为画布上的参考图创建可编辑的四视图角色卡提示词。",
+			Variables:   []PromptTemplateVariable{}, DefaultContent: strings.TrimSpace(characterFourViewSheet),
+		},
 		{
 			Operation: OperationChapterAssetsExtract, Label: "章节角色、场景与道具提取", Category: "角色", OutputType: "json", SchemaKey: "chapter-assets/v1",
 			Description:    "从章节正文提取角色、实际发生剧情的场景和影响剧情的道具，分别进入资产待确认列表。",

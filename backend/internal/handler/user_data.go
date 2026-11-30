@@ -87,6 +87,19 @@ func registerUserDataRoutes(r *gin.RouterGroup, owners workspaceOwners, canvasDa
 		}
 		ok(c, gin.H{"preferences": preferences})
 	})
+	r.GET("/settings/prompt-templates/"+prompts.OperationCharacterFourViewSheet, func(c *gin.Context) {
+		user, err := currentUser(c, owners)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		preset, err := promptDomain.CompilePrompt(user.ID, prompts.OperationCharacterFourViewSheet, nil)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"content": preset.Content})
+	})
 	r.PATCH("/settings/prompt-templates/:operation", func(c *gin.Context) {
 		user, err := currentUser(c, owners)
 		if err != nil {

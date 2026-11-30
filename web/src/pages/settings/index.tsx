@@ -1,3 +1,4 @@
+import { CharacterSheetSettings } from "@/mujiang/comfyui/character-sheet-settings";
 import { App, Button } from "antd";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
@@ -105,6 +106,7 @@ export default function SettingsPage() {
                     <Button onClick={() => selectSection("channels")}>返回渠道</Button>
                 </div>
                 <ComfyUISettingsPane />
+                <div className="settings-section"><CharacterSheetSettings /></div>
             </SettingsPane>
         ),
         models: (

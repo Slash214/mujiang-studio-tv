@@ -1,0 +1,52 @@
+import { App, Button, Input } from "antd";
+import { useEffect, useState } from "react";
+import { getCharacterSheetPreset, resetCharacterSheetPreset, saveCharacterSheetPreset } from "@/services/api/character-sheet-preset";
+
+export function CharacterSheetSettings() {
+    const { message } = App.useApp();
+    const [saved, setSaved] = useState<string>();
+    const [draft, setDraft] = useState("");
+    const [error, setError] = useState("");
+    const [attempt, setAttempt] = useState(0);
+    const [busy, setBusy] = useState(false);
+
+    useEffect(() => {
+        let active = true;
+        setError("");
+        getCharacterSheetPreset().then(content => {
+            if (active) { setSaved(content); setDraft(content); }
+        }).catch(cause => {
+            if (active) setError(cause instanceof Error ? cause.message : "读取模板失败");
+        });
+        return () => { active = false; };
+    }, [attempt]);
+
+    async function persist(reset: boolean) {
+        setBusy(true);
+        setError("");
+        try {
+            const content = reset ? await resetCharacterSheetPreset() : await saveCharacterSheetPreset(draft);
+            setSaved(content);
+            setDraft(content);
+            message.success(reset ? "已恢复默认模板" : "已保存角色卡模板");
+        } catch (cause) {
+            setError(cause instanceof Error ? cause.message : "保存模板失败");
+        } finally { setBusy(false); }
+    }
+
+    return <section className="space-y-2" aria-label="角色卡模板">
+        <h3 className="text-sm">角色卡模板</h3>
+        <label className="block space-y-1">
+            <span>四视图角色卡</span>
+            <Input.TextArea value={draft} onChange={event => setDraft(event.target.value)} rows={6}
+                disabled={busy || saved === undefined} maxLength={12000} />
+        </label>
+        <p className="text-xs text-foreground/65">保存后，新建角色设定图会填入此模板，已有节点保留原提示词。</p>
+        {error && <p role="alert">{error}</p>}
+        {saved === undefined ? error && <Button onClick={() => setAttempt(n => n + 1)}>重试</Button> :
+            <div className="flex gap-2">
+                <Button type="primary" disabled={busy || !draft.trim() || draft.trim() === saved} onClick={() => void persist(false)}>保存模板</Button>
+                <Button disabled={busy} onClick={() => void persist(true)}>恢复默认</Button>
+            </div>}
+    </section>;
+}
