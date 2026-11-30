@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 
+import { CanvasGroupHeadings } from "@/mujiang/canvas-layout/group-headings";
 import { CanvasActiveTaskPanel } from "@/components/canvas/canvas-active-task-panel";
 import { CanvasFileDropOverlay } from "@/components/canvas/canvas-file-drop-overlay";
 import { CanvasFocusModeBar } from "@/components/canvas/canvas-focus-mode-bar";
@@ -308,6 +309,7 @@ export function CanvasProjectStage(props: CanvasProjectStageProps) {
                         onFileDragLeave={uploads.handleFileDragLeave}
                         onFileDragOver={uploads.handleFileDragOver}
                     >
+                        <CanvasGroupHeadings nodes={lodActive ? lodNodes : visibleNodes} scale={viewport.k} color={theme.node.text} />
                         <CanvasNodeActionContext.Provider value={canvasNodeActions}>
                             <CanvasNodeGraphContext.Provider value={nodeGraphContext}>
                                 <CanvasProjectWorldLayers

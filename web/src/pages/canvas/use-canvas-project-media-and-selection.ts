@@ -47,6 +47,7 @@ import type { GenerationTask } from "@/services/api/task-center";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
 type MediaAndSelectionParams = {
+    recordNodeArrangement: (before: CanvasNodeData[], after: CanvasNodeData[]) => void;
     projectId: string;
     linkedProjectId: string;
     readOnly: boolean;
@@ -87,6 +88,7 @@ type MediaAndSelectionParams = {
 };
 
 export function useCanvasProjectMediaAndSelection({
+    recordNodeArrangement,
     projectId,
     linkedProjectId,
     readOnly,
@@ -281,6 +283,8 @@ export function useCanvasProjectMediaAndSelection({
     );
 
     const nodeOperations = useCanvasNodeOperations({
+        recordNodeArrangement,
+        viewportWidth: size.width / viewport.k,
         pageUi,
         projectId,
         viewportScale: viewport.k,
