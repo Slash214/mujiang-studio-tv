@@ -1,22 +1,40 @@
 # 幕匠 ComfyUI
 
-幕匠 ComfyUI 将三个本地 H3 视频工作流接入 BeefTV。渠道 ID 与 `interfaceType` 均为 `mujiang-comfyui`，默认服务地址为 `http://127.0.0.1:8188`。
+幕匠 ComfyUI 为幕匠 Studio TV 提供本地图片和视频生成。渠道 ID 与 `interfaceType` 均为 `mujiang-comfyui`，默认服务地址为 `http://127.0.0.1:8188`。
 
 插件只读 `GET /object_info` 校验工作流用到的节点。实际生成使用 `POST /upload/image` 上传参考图、`POST /prompt` 提交任务，随后通过 `GET /history/<taskId>` 和 `GET /queue` 查询状态，并通过 `GET /view` 取回结果。
 
 ## 工作区设置
 
-用 `GET /api/workspace/model-config` 读取当前配置及版本，向同一路径 PUT `{config,expectedRevision}`。更新时保留其他配置及 `config.comfyUI` 的 `baseUrl`、`enabled`、`workflows`、`defaultWorkflows`。每条工作流使用原有 `workflowId/title/capability/usageSlot/workflowJson/fields`。目录仅列出下表中已配置的 ID，提交使用该 ID 对应的工作区图。目录为空时需先配置工作流。
+用 `GET /api/workspace/model-config` 读取当前配置及版本，向同一路径 PUT `{config,expectedRevision}`。更新时保留其他配置及 `config.comfyUI` 的 `baseUrl`、`enabled`、`workflows`、`defaultWorkflows`。每条工作流使用原有 `workflowId/title/capability/usageSlot/workflowJson/fields`。“本机生成”中启用的工作流会显示在对应的图片或视频模型目录。三个图片模型和全能 H3 · T8 使用插件随附的 API 图。IV2、T2V 与 FastH3 使用所选工作区的工作流图及字段映射。
 
 | 模型 ID（原 workflowId） | 用途 |
 | --- | --- |
 | IV2-图生视频 | video_i2v |
 | T2V-文生视频 | video_t2v |
 | fasth3-omni-r2v-8step | video_r2v |
+| 全能 H3 · T8 | video_i2v |
+| h3-image-t2i | image_t2i · H3-Image 文生图 |
+| h3-image-edit | image_edit · H3-Image 多图参考编辑 |
+| moss-image-t2i-bbox | image_t2i · MOSS-Image 文生图 / BBox 海报 |
 
 画布的 `metadata.model` 使用 `mujiang-comfyui::<workflowId>`。用途默认项保存在 `defaultWorkflows[usageSlot]`。映射字段保留 `nodeId`、`fieldName`、`enabled`、`source`、素材顺序和取值限制；节点单独设置的标量和随机开关仍放在 `metadata.providerOptions["mujiang-comfyui"].workflowParameters`。
 
-## 时长、画幅和音轨
+## 本地图片工作流
+
+图片生成参数放在 `metadata.providerOptions["mujiang-comfyui"]` 中，图片画幅也可由平台的 `size` 传入。插件只从该任务指定的最终输出节点取图。
+
+| 模型 | 输入与选项 |
+| --- | --- |
+| H3-Image 文生图 | 输入提示词，默认 2560×1440。支持 1440×2560 竖屏和 2688×1536 横屏 4MP。可用 `imageSize` 传精确尺寸，`seed` 固定随机种子。 |
+| H3-Image 多图参考编辑 | 上传 1–6 张参考图，按上传顺序以 `<Picture 1>` 至 `<Picture 6>` 引用。第一张是编辑底图。尺寸与文生图相同。默认 `anchor_layout=false`，仅让视觉编码器读取参考图。设为 `true` 时还将参考图编码成 VAE latent，适合保留构图的局部修改。 |
+| MOSS-Image 文生图 / BBox 海报 | 输入提示词，可加 `boxes` 指定角色、物体或文字的位置。默认横屏 1920×1088，`width`、`height` 可设为 16 的倍数，总像素不超过 1920×1088。可选 `seed`、`loraStrength`（0–1，默认 1）、`slg`（默认开启）。 |
+
+两个 H3-Image 模型共用 `minimax_h3_image_pruned_int8_convrot.safetensors`、`qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors` 和 `minimax_h3_image_vae_fp16.safetensors`。提示词直接进入 Qwen3-VL，采样固定使用 Euler、Simple、6 步、CFG 1。编辑时切换的是 conditioning 节点的可选 VAE 输入，最终图像始终由 FP16 VAE 解码。
+
+MOSS 的每个 BBox 使用像素坐标 `x`、`y`、`width`、`height`，需要完整落在画布内。填写 `kind`（`character`、`object` 或 `text`）和 `description`，文字框另填 `text`。例如，宽 1920、高 1088 的画布可放置 `{"kind":"text","description":"海报片名","text":"既往","x":180,"y":100,"width":720,"height":150}`。
+
+## 视频时长、画幅和音轨
 
 `GET /api/plugins/mujiang-comfyui/files/presets.json` 提供 `fps/durations/resolutions/workflows`。每个时长档返回整数 `frames` 和原始 `seconds = frames / 24`，界面显示秒数时保留两位。将选定帧数写入 `metadata.providerOptions["mujiang-comfyui"].frames`，节点 `vquality` 取 `720p` 或 `1080p`，`size` 取 `16:9` 或 `9:16`。
 

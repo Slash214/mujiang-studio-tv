@@ -1,7 +1,7 @@
 {
   "name": "mujiang-comfyui",
   "version": "0.2.0",
-  "description": "将幕匠 IV2、T2V、FastH3 和全能 H3 · T8 工作流接入本机生成。",
+  "description": "为幕匠 Studio TV 接入本机 H3-Image、MOSS-Image 生图及 H3 视频工作流。",
   "type": "module",
   "license": "Apache-2.0",
   "keywords": [
