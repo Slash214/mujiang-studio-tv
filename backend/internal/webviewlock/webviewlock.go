@@ -122,9 +122,3 @@ func LockFileForProfile(profileDir string) string {
 func PrepareAndLeaseProfile(profileDir string, sameWorkspaceActive bool, gracefulWait, reclaimWait time.Duration) (func(), error) {
 	return prepareAndLeasePlatformProfile(strings.TrimSpace(profileDir), sameWorkspaceActive, gracefulWait, reclaimWait)
 }
-
-// WaitAndReclaimUnownedProfile waits for or reclaims an orphaned WebView2 lock
-// only when no live host holds a shared lease on profileDir.
-func WaitAndReclaimUnownedProfile(profileDir string, gracefulWait, reclaimWait time.Duration) error {
-	return waitAndReclaimPlatformProfile(strings.TrimSpace(profileDir), gracefulWait, reclaimWait)
-}

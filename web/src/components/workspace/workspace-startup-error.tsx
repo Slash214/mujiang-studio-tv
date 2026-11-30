@@ -81,7 +81,6 @@ export function WorkspaceStartupError({
 
     const resolvedFailure: WorkspaceStartupFailure = liveOverride ? { ...failure, ...liveOverride } : failure;
     const desktopApp = readDesktopDiagnosticsBinding();
-    const canOpenDataDir = typeof desktopApp?.OpenUpdateLogDirectory === "function";
     const effectiveDiagnosticPath = savedPath || resolvedFailure.diagnosticPath || "";
     const canRevealBundle = Boolean(effectiveDiagnosticPath) && typeof desktopApp?.RevealDiagnosticBundle === "function";
 
@@ -159,18 +158,9 @@ export function WorkspaceStartupError({
             triggerBrowserJsonDownload("beeftv-startup-client-diagnostics.json", JSON.stringify(payload, null, 2));
             setNotice("已保存前端启动诊断快照。");
         } catch {
-            setNotice("导出诊断包未完成，请点击「打开数据目录」查看 diagnostics 文件夹。");
+            setNotice("导出诊断包未完成，请按下方数据目录路径查看 diagnostics 文件夹。");
         } finally {
             setExporting(false);
-        }
-    };
-
-    const handleOpenDataDir = async () => {
-        if (!desktopApp?.OpenUpdateLogDirectory) return;
-        try {
-            await desktopApp.OpenUpdateLogDirectory();
-        } catch {
-            setNotice("无法自动打开数据目录，请按下方路径手动前往查看。");
         }
     };
 
@@ -320,21 +310,6 @@ export function WorkspaceStartupError({
                             }}
                         >
                             在文件夹中显示
-                        </button>
-                    ) : null}
-                    {canOpenDataDir ? (
-                        <button
-                            type="button"
-                            onClick={() => void handleOpenDataDir()}
-                            className="inline-flex h-9 cursor-pointer items-center justify-center border px-3.5 text-[length:var(--typ-caption)] leading-5 font-[550] transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--ring)]"
-                            style={{
-                                borderRadius: "var(--button-radius)",
-                                borderColor: "var(--user-border-strong)",
-                                background: "var(--user-surface)",
-                                color: "var(--user-ink)",
-                            }}
-                        >
-                            打开数据目录
                         </button>
                     ) : null}
                     <button

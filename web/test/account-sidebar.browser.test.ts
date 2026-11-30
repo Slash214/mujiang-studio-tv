@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { chromium, type Browser } from "playwright";
-import { MUJIANG_BRAND_NAME, MUJIANG_GITHUB_URL } from "@/mujiang/brand";
 import { createModelChannel, defaultConfig } from "@/stores/use-config-store";
 import { readAppGlobalsSource } from "./helpers/app-styles";
 
@@ -481,91 +480,25 @@ test("stale background poll cannot overwrite a newer connection action result", 
     }
 }, 30000);
 
-test("collapsing sidebar resets expanded social links without stealing focus from the collapse button", async () => {
-    const page = await browser.newPage({ viewport: { width: 960, height: 760 } });
-    try {
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        await page.goto(server.url.toString());
-        await page.getByRole("button", { name: "联系我们" }).click();
-        await page.getByRole("button", { name: "收起联系方式" }).waitFor();
-
-        const collapseBtn = page.getByRole("button", { name: "切换侧栏收起" });
-        await collapseBtn.click();
-        expect(await collapseBtn.evaluate((el) => document.activeElement === el)).toBe(true);
-
-        await collapseBtn.click();
-        const contactBtn = page.getByRole("button", { name: "联系我们" });
-        expect(await contactBtn.getAttribute("aria-expanded")).toBe("false");
-    } finally {
-        await page.close();
-    }
-}, 30000);
-
-test("social links show matching tooltips above the icons without changing their destinations", async () => {
-    const page = await browser.newPage({ viewport: { width: 960, height: 760 } });
-    try {
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        await page.goto(new URL("?utility", server.url).toString());
-        await page.getByRole("button", { name: "联系我们" }).click();
-
-        const website = page.getByRole("link", { name: "打开 BeefTV 官网" });
-        const officialX = page.getByRole("link", { name: "打开官方X账号" });
-        const github = page.getByRole("link", { name: `打开${MUJIANG_BRAND_NAME} GitHub 仓库` });
-        for (const [link, label, href] of [
-            [website, "BeefTV 官网", "https://beeftv.cn/"],
-            [github, "点点 star", MUJIANG_GITHUB_URL],
-            [officialX, "官方X账号", "https://x.com/beefnoode"],
-        ] as const) {
-            expect(await link.getAttribute("href")).toBe(href);
-            expect(await link.getAttribute("title")).toBeNull();
-            await link.hover();
-            const tooltip = page.locator(".app-workspace-sidebar-tooltip").getByText(label, { exact: true });
-            await tooltip.waitFor({ state: "visible" });
-            const linkBounds = (await link.boundingBox())!;
-            await page.waitForFunction(({ label, linkTop }) =>
-                Array.from(document.querySelectorAll(".app-workspace-sidebar-tooltip .app-workspace-sidebar-tooltip-content")).some((hint) =>
-                    hint.textContent?.trim() === label && hint.getBoundingClientRect().bottom < linkTop,
-                ), { label, linkTop: linkBounds.y }, { timeout: 5000 });
-        }
-        await website.focus();
-        await page.locator(".app-workspace-sidebar-tooltip").getByText("BeefTV 官网", { exact: true }).waitFor({ state: "visible" });
-    } finally {
-        await page.close();
-    }
-}, 30000);
-
 test("sidebar utility icons show the shared tooltip above the control", async () => {
     const page = await browser.newPage({ viewport: { width: 960, height: 760 } });
     try {
         await page.emulateMedia({ reducedMotion: "reduce" });
-        await page.addInitScript(() => {
-            if (new URLSearchParams(location.search).has("browser")) return;
-            const update = async () => ({ status: "available", currentVersion: "v2.3.1", latestVersion: "v99.0.0" });
-            window.go = { main: { DesktopApp: { UpdateStatus: update, CheckForUpdate: update, DownloadUpdate: async () => { throw Error("Unexpected download"); }, InstallUpdate: async () => { throw Error("Unexpected install"); } } } } as typeof window.go;
-        });
         await page.goto(new URL("?utility", server.url).toString());
-        const update = page.getByRole("button", { name: /下载并安装更新/ });
         const theme = page.getByRole("button", { name: /切换到[浅深]色模式/ });
         const themeLabel = (await theme.getAttribute("aria-label"))!;
-        for (const [button, label] of [[update, "当前有可用更新"], [theme, themeLabel]] as const) {
-            expect(await button.getAttribute("title")).toBeNull();
-            await button.hover();
-            const tooltip = page.locator(".app-workspace-sidebar-tooltip").getByText(label, { exact: true });
-            await tooltip.waitFor({ state: "visible" });
-            const control = (await button.boundingBox())!;
-            await page.waitForFunction(({ label, controlTop }) =>
-                Array.from(document.querySelectorAll(".app-workspace-sidebar-tooltip .app-workspace-sidebar-tooltip-content")).some((hint) =>
-                    hint.textContent?.trim() === label && hint.getBoundingClientRect().bottom < controlTop,
-                ), { label, controlTop: control.y }, { timeout: 5000 });
-        }
+        expect(await theme.getAttribute("title")).toBeNull();
+        await theme.hover();
+        const tooltip = page.locator(".app-workspace-sidebar-tooltip").getByText(themeLabel, { exact: true });
+        await tooltip.waitFor({ state: "visible" });
+        const control = (await theme.boundingBox())!;
+        await page.waitForFunction(({ label, controlTop }) =>
+            Array.from(document.querySelectorAll(".app-workspace-sidebar-tooltip .app-workspace-sidebar-tooltip-content")).some((hint) =>
+                hint.textContent?.trim() === label && hint.getBoundingClientRect().bottom < controlTop,
+            ), { label: themeLabel, controlTop: control.y }, { timeout: 5000 });
         await theme.click();
         const switchedLabel = themeLabel === "切换到浅色模式" ? "切换到深色模式" : "切换到浅色模式";
         await page.locator(".app-workspace-sidebar-tooltip").getByText(switchedLabel, { exact: true }).waitFor({ state: "visible" });
-        await page.goto(new URL("?utility&browser", server.url).toString());
-        const unavailable = page.getByRole("button", { name: "当前环境不支持自动更新" });
-        expect(await unavailable.isDisabled()).toBe(true);
-        await page.locator(".app-workspace-update-trigger").hover();
-        await page.locator(".app-workspace-sidebar-tooltip").getByText("当前环境不支持自动更新", { exact: true }).waitFor({ state: "visible" });
     } finally {
         await page.close();
     }

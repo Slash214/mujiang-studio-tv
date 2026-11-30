@@ -141,14 +141,12 @@ func (a *DesktopApp) stop(ctx context.Context) error {
 		state: DesktopStartupState{State: "idle", DataDir: a.dataDir},
 	}
 	if runtime == nil {
-		a.clearUpdater()
 		a.mu.Unlock()
 		return nil
 	}
 	desktopRuntimeRegistryMu.Lock()
 	delete(desktopRuntimeRegistry, a)
 	desktopRuntimeRegistryMu.Unlock()
-	a.clearUpdater()
 	a.mu.Unlock()
 	err := closeDesktopRuntime(ctx, runtime)
 	a.clearCrashSentinel()
@@ -164,34 +162,6 @@ func (a *DesktopApp) RuntimeConfig() DesktopRuntimeConfig {
 		LaunchToken:      state.LaunchToken,
 		UIBootstrapToken: state.UIBootstrapToken,
 	}
-}
-
-func (a *DesktopApp) OpenBeefTVGitHub() error {
-	ctx, err := a.dialogContext()
-	if err != nil {
-		return err
-	}
-	// MUJIANG: 桌面端打开幕匠仓库 (#T1)
-	wailsruntime.BrowserOpenURL(ctx, "https://github.com/Slash214/mujiang-studio-tv")
-	return nil
-}
-
-func (a *DesktopApp) OpenBeefTVWebsite() error {
-	ctx, err := a.dialogContext()
-	if err != nil {
-		return err
-	}
-	wailsruntime.BrowserOpenURL(ctx, "https://beeftv.cn/")
-	return nil
-}
-
-func (a *DesktopApp) OpenBeefTVX() error {
-	ctx, err := a.dialogContext()
-	if err != nil {
-		return err
-	}
-	wailsruntime.BrowserOpenURL(ctx, "https://x.com/beefnoode")
-	return nil
 }
 
 func (a *DesktopApp) SaveOwnedMedia(fileName string, resourceID string) (bool, error) {

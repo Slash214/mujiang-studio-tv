@@ -32,26 +32,6 @@ export type DesktopRuntimeConfig = {
     uiBootstrapToken?: string;
 };
 
-export const DESKTOP_UPDATE_STATUSES = ["disabled", "idle", "checking", "available", "downloading", "ready", "installing", "error"] as const;
-
-export type DesktopUpdateStatus = (typeof DESKTOP_UPDATE_STATUSES)[number];
-
-export type DesktopUpdateState = {
-    phase?: "downloading" | "verifying" | "extracting" | "preparing" | "restarting";
-    completedFiles?: number;
-    totalFiles?: number;
-    installPrepared?: boolean;
-    status: DesktopUpdateStatus;
-    currentVersion: string;
-    latestVersion: string;
-    releaseNotes: string;
-    downloadedBytes: number;
-    totalBytes: number;
-    bytesPerSecond: number;
-    reconnecting: boolean;
-    error: string;
-};
-
 export type DesktopRuntimeBinding = {
     DepthComponentStatus?: (refresh: boolean) => Promise<DepthComponentState>;
     DownloadDepthComponents?: () => Promise<DepthComponentState>;
@@ -86,15 +66,6 @@ export type DesktopRuntimeBinding = {
     SaveAutoDownloadedMedia?: (fileName: string, resourceID: string, projectName: string) => Promise<DesktopAutoDownloadSaveResult>;
     SaveOwnedArtifact?: (fileName: string, data: string) => Promise<boolean>;
     SaveOwnedArchive?: (fileName: string, entries: Array<{ name: string; resourceId?: string; data?: string }>) => Promise<boolean>;
-    UpdateStatus?: () => Promise<DesktopUpdateState>;
-    OpenUpdateLogDirectory?: () => Promise<void>;
-    CheckForUpdate?: () => Promise<DesktopUpdateState>;
-    DownloadUpdate?: () => Promise<DesktopUpdateState>;
-    InstallUpdate?: () => Promise<void>;
-    ConfirmUpdateStartup?: () => Promise<void>;
-    OpenBeefTVX?: () => Promise<void>;
-    OpenBeefTVWebsite?: () => Promise<void>;
-    OpenBeefTVGitHub?: () => Promise<void>;
 };
 
 export type DesktopStorageUsage = { dataDir: string; usedBytes: number; freeBytes: number; previousDir?: string; previousBytes?: number };

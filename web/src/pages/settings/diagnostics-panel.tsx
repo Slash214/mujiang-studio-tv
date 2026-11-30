@@ -58,14 +58,11 @@ export default function DiagnosticsPanel(props: DiagnosticsPanelProps) {
     const [memoryMode, setMemoryMode] = useCanvasMemoryMode();
     const bootSnapshot = useSyncExternalStore(subscribeDesktopBootSnapshot, getDesktopBootSnapshot, getDesktopBootSnapshot);
     const desktopBinding = getDesktopAppBinding();
-    const openUpdateLogs = desktopBinding?.OpenUpdateLogDirectory;
     const revealBundle = desktopBinding?.RevealDiagnosticBundle;
-    const [updateLogError, setUpdateLogError] = useState("");
 
     useEffect(() => {
         if (!open) {
             setExportResult(null);
-            setUpdateLogError("");
             return;
         }
         let cancelled = false;
@@ -250,46 +247,6 @@ export default function DiagnosticsPanel(props: DiagnosticsPanelProps) {
             </section>
 
             {open ? <EnvironmentChecks /> : null}
-
-            {openUpdateLogs ? (
-                <div className="rounded-xl border border-border p-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <p className="text-[14px] leading-[22px] font-medium text-foreground">
-                            应用更新日志
-                        </p>
-                        <Button
-                            onClick={() => {
-                                setUpdateLogError("");
-                                void openUpdateLogs().catch(() => setUpdateLogError("无法打开日志文件夹，请在存储设置中查看当前目录。"));
-                            }}
-                        >
-                            打开日志文件夹
-                        </Button>
-                    </div>
-                    <p className="mt-1 text-[12px] leading-[18px] text-foreground/70">
-                        {preview?.updateLog?.status === "available"
-                            ? `诊断包将包含 ${preview.updateLog.lines} 条更新记录。`
-                            : preview?.updateLog?.status === "unreadable"
-                              ? "部分更新日志无法读取，其他信息仍可导出。"
-                              : preview?.updateLog?.status === "missing"
-                                ? "未找到更新日志，其他信息仍可导出。"
-                                : "诊断包会自动附带最近的应用更新记录。"}
-                    </p>
-                    {preview?.updateLog?.truncated ? (
-                        <p className="mt-1 text-[12px] leading-[18px] text-foreground/70">
-                            日志较多，仅包含最近的部分更新记录。
-                        </p>
-                    ) : null}
-                    <p className="mt-1 text-[12px] leading-[18px] text-foreground/70">
-                        日志位于当前数据目录，文件名为 update.log。
-                    </p>
-                    {updateLogError ? (
-                        <p className="mt-1 text-[12px] leading-[18px] text-destructive" role="alert">
-                            {updateLogError}
-                        </p>
-                    ) : null}
-                </div>
-            ) : null}
 
             <details className="group rounded-xl border border-border">
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-[13px] leading-5 font-medium text-foreground/75 select-none [&::-webkit-details-marker]:hidden">

@@ -238,7 +238,7 @@ func desktopApplicationMenu(app *DesktopApp) *menu.Menu {
 	})
 	troubleshoot.AddSeparator()
 	troubleshoot.AddText("打开数据与日志目录", nil, func(_ *menu.CallbackData) {
-		_ = app.OpenUpdateLogDirectory()
+		_ = app.openWorkspaceDataDirectory()
 	})
 	return root
 }

@@ -10,7 +10,6 @@ import { useAssetStore } from "@/stores/use-asset-store";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { getActiveUserScope } from "@/lib/user-scope";
-import { confirmDesktopUpdateStartup } from "@/services/desktop-update-startup";
 import { getCanvasHydrationHealth, subscribeCanvasHydrationHealth } from "@/services/canvas-hydration-health";
 import { runStartupEnvironmentCheck } from "@/services/diagnostics/environment-startup";
 import { getDesktopBootSnapshot, subscribeDesktopBootSnapshot } from "@/services/desktop-runtime";
@@ -27,7 +26,6 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
     const handledConfigParams = useRef(false);
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const localMediaCleanupScope = useRef("");
-    const updateStartupConfirmed = useRef(false);
     const environmentScope = useRef("");
 
     useEffect(() => {
@@ -51,18 +49,6 @@ export function ClientRootInit({ children }: { children: ReactNode }) {
             if (environmentScope.current === userId) environmentScope.current = "";
         };
     }, [userId, message]);
-
-    useEffect(() => {
-        const confirm = () => {
-            if (updateStartupConfirmed.current || !useAssetStore.persist.hasHydrated() || !useCanvasStore.persist.hasHydrated()) return;
-            updateStartupConfirmed.current = true;
-            void confirmDesktopUpdateStartup().catch((error) => console.warn("升级文件清理将在下次启动时重试", error));
-        };
-        const stopAssets = useAssetStore.persist.onFinishHydration(confirm);
-        const stopCanvases = useCanvasStore.persist.onFinishHydration(confirm);
-        confirm();
-        return () => { stopAssets(); stopCanvases(); };
-    }, []);
 
     useEffect(() => () => {
         usePluginStore.getState().setRuntimeStatuses({});

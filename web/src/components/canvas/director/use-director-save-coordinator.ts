@@ -4,7 +4,6 @@ import { createDirectorSaveCoordinator, type DirectorCloseDecision, type Directo
 import { directorSaveProgress, idleDirectorSaveProgress, resolveDirectorDraftStorage, type DirectorSaveProgress } from "@/lib/canvas/director/director-save-wiring";
 import { recordDirectorDiagnostic } from "@/lib/canvas/director/director-diagnostics-recorder";
 import { useUserStore } from "@/stores/use-user-store";
-import { registerDesktopUpdatePreparation } from "@/services/desktop-update-preparation";
 import type { DirectorScene } from "@/types/director";
 
 export type DirectorSaveController = {
@@ -78,10 +77,6 @@ export function useDirectorSaveCoordinator(input: { sceneId: string | null; init
             setProgress(directorSaveProgress(coordinator.getSnapshot()));
         });
 
-        const unregisterUpdate = registerDesktopUpdatePreparation(async () => {
-            if (!(await coordinator.flushLatest())) throw new Error("导演工作台尚未保存完成。");
-        }, coordinator.hasActiveSave);
-
         return () => {
             active = false;
             unsubscribe();
@@ -91,13 +86,11 @@ export function useDirectorSaveCoordinator(input: { sceneId: string | null; init
             const pending = coordinator.getSnapshot();
             if (pending.confirmedRevision < pending.revision) {
                 const flushing = coordinator.flushLatest();
-                unregisterUpdate();
                 void flushing
                     .catch(() => undefined)
                     .finally(() => coordinator.dispose());
                 return;
             }
-            unregisterUpdate();
             coordinator.dispose();
         };
     }, [sceneId, scope]);

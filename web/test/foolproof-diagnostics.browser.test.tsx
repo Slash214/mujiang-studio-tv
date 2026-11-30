@@ -61,9 +61,6 @@ document.body.className = "app-user-overlays app-spatial-overlays app-product-ov
             RevealDiagnosticBundle: async () => {
                 (window as any).__diagCalls.revealCount += 1;
             },
-            OpenUpdateLogDirectory: async () => {
-                (window as any).__diagCalls.openDirCount += 1;
-            },
             ExportStartupDiagnostics: async (payload: string) => {
                 if (nativeOfflineFail) throw new Error("wails context unavailable");
                 (window as any).__diagCalls.offlineStartupPayloads.push(JSON.parse(payload));

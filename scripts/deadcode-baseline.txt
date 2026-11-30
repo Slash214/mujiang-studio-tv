@@ -177,10 +177,6 @@ internal/canvas/capability.registryHashItems
 internal/canvasworkflow.CompileRecipes
 internal/depthruntime.extractRuntimeArchive
 internal/depthruntime.verifyFile
-internal/desktopupdate.SignEnvelope
-internal/desktopupdate.SignEnvelopeBytes
-internal/desktopupdate.copyTree
-internal/desktopupdate.idleWatch.touch
 internal/editing.DefaultOptions
 internal/generation.BeefTVAudioURL
 internal/generation.BeefTVVideoRequestBody
