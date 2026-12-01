@@ -10,7 +10,7 @@ function movement(text) {
 
 function beats(row) {
   const source = value(row.timeBeats) || value(row.motion) || value(row.videoMotionPrompt) || value(row.plotDescription);
-  return source.split(/[，、。！？；;\n]+|(?<=\.)\s+|(?:然后|接着|随后|最后|\bthen\b|\bnext\b|\bfinally\b)/iu)
+  return source.split(/[，、。！？；;\n]+|\.\s+|(?:然后|接着|随后|最后|\bthen\b|\bnext\b|\bfinally\b)/iu)
     .map(part => part.replace(/^\s*(?:\[?\d+(?:\.\d+)?\s*[-–~至]\s*\d+(?:\.\d+)?\s*(?:秒|s)?\]?\s*[:：]?)?/u, "").trim())
     .filter(Boolean);
 }
