@@ -1,3 +1,4 @@
+import { resolveSceneViews } from "./scene-views";
 import { compileT8Prompt } from "../../../../plugins/mujiang-comfyui/lib/t8-prompt.mjs";
 import { resolveT8References } from "@/mujiang/character-sheet/t8-references";
 import { resolveProjectCanvasStyle } from "@/lib/canvas/canvas-style-catalog";
@@ -13,7 +14,16 @@ export function t8RowInput(row: StoryboardRow, script: CanvasNodeData, nodes: Ca
     const nodeById = new Map(nodes.map(node => [node.id,node]));
     const refs = storyboardRowReferenceNodeIds(script,row,nodes,connections,false,row.videoNodeId,CanvasNodeType.Image)
         .filter(id => {const node = nodeById.get(id); return node?.type === CanvasNodeType.Image && (node.metadata?.content || node.metadata?.storageKey);});
-    const {images,characters} = resolveT8References(row,nodes,refs);
+    const rows=script.metadata?.storyboard?.rows ?? [];
+    const index=rows.findIndex(r=>r.id===row.id);
+    const crosses=/出门|进门|穿过|走出|走进|上楼|下楼|crosses|through the door/i.test([row.camera,row.motion,row.videoMotionPrompt,row.plotDescription].join(" "));
+    if(options.continuing && crosses && index>0) {
+        for(const binding of rows[index-1].assetBindings ?? []) {
+            if(binding.role==="environment" && !refs.includes(binding.nodeId) && nodeById.has(binding.nodeId)) refs.push(binding.nodeId);
+        }
+    }
+    const scene = resolveSceneViews(row,nodes,refs);
+    const {images,characters} = resolveT8References(row,nodes,scene.ids);
     const selected = images.filter(image => image.nodeId !== options.firstFrameId);
     const subjects = selected.map(image => {
         const bound = nodeById.get(image.originalNodeId)!;
@@ -27,7 +37,8 @@ export function t8RowInput(row: StoryboardRow, script: CanvasNodeData, nodes: Ca
         nodes.find(node => node.metadata?.workflowKind === "styleboard")?.metadata?.content || "";
     const {plotDescription,videoMotionPrompt,motion,timeBeats,dialogue,durationSeconds,audioEffects,emotion,camera} = row;
     const blocking = {positions:row.performanceBlocking, exit:row.continuityOut, framing:row.shotSize};
-    const input = {blocking,row:{plotDescription,videoMotionPrompt,motion,timeBeats,dialogue,durationSeconds:options.seconds ?? durationSeconds,audioEffects,emotion,camera},
+    const backgrounds=scene.backgrounds.map(id=>selected.findIndex(n=>n.nodeId===id)).filter(index=>index>=0).map(index=>"background matches <Picture "+(index+1+(options.firstFrameId?1:0))+">");
+    const input = {blocking,backgrounds,layoutGuides:scene.layouts,row:{plotDescription,videoMotionPrompt,motion,timeBeats,dialogue,durationSeconds:options.seconds ?? durationSeconds,audioEffects,emotion,camera},
         subjects,style:style || "Semi-realistic 3D animation, refined cinematic render",aspectRatio:options.aspectRatio || project?.aspectRatio || "16:9",continuing:Boolean(options.continuing),
         openingFrame:Boolean(options.firstFrameId),override:row.t8PromptOverride};
     return {input, referenceIds:selected.map(image=>image.nodeId),firstPanelNodeIds:selected.filter(image=>image.firstPanel).map(image=>image.nodeId)};

@@ -327,6 +327,8 @@ export type CanvasNodeMetadata = {
     generationMode?: CanvasGenerationMode;
     generationType?: CanvasImageGenerationType;
     t8StoryboardPrompt?: string;
+    sceneMasterId?: string;
+    sceneDirection?: "reverse"|"left"|"right"|"overhead";
     characterSheetSourceId?: string;
     characterSheetTemplate?: string;
     characterTraits?: import("@/mujiang/character-sheet/traits").CharacterTraits;

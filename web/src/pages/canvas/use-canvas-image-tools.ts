@@ -23,6 +23,7 @@ import { fitNodeSize } from "@/lib/canvas/canvas-node-size";
 import { buildFullImageEmotionEdit } from "@/lib/canvas/canvas-emotion";
 import { DEFAULT_PORTRAIT_TEXTURE_SETTINGS } from "@/lib/canvas/canvas-portrait-texture";
 import { buildCharacterSheetDraft } from "@/mujiang/character-sheet/create-node";
+import { sceneViews, sceneViewPrompt, type SceneDirection } from "@/mujiang/storyboard/scene-views";
 import { characterSheetModel } from "@/mujiang/character-sheet/generation";
 import { getCharacterSheetPreset } from "@/services/api/character-sheet-preset";
 import { getEffectiveReversePrompt } from "@/lib/reverse-prompt-preference";
@@ -504,6 +505,14 @@ export function useCanvasImageTools({
         }
     }, [beginMediaOperation, pageUi, projectId, persistMediaNodes, setConnections, setNodes]);
 
+    const generateSceneViews = useCallback(async (node:CanvasNodeData) => {
+        for(const direction of Object.keys(sceneViews) as SceneDirection[]) {
+            if(nodesRef.current.some(n=>n.metadata?.sceneMasterId===node.id && n.metadata.sceneDirection===direction && (n.metadata.storageKey || n.metadata.status==="loading"))) continue;
+            if(!await generateImageEditNode(node,{prompt:sceneViewPrompt(node,direction),title:node.title+"_"+sceneViews[direction],
+                nodeMetadata:{sceneMasterId:node.id,sceneDirection:direction}, generationConfig:{count:"1",size:"16:9"}})) break;
+        }
+    },[generateImageEditNode,nodesRef]);
+
     const generateAngleNode = useCallback(async (node: CanvasNodeData, params: CanvasImageAngleParams) => {
         return generateImageEditNode(node, {
             prompt: buildAnglePrompt(params),
@@ -563,7 +572,7 @@ export function useCanvasImageTools({
     return {
         clearDeletedImageNodes, angleNodeId, lightingNodeId, emotionNodeId, annotationNodeId,
         createCharacterSheetNode, createImageReversePromptNodes, openPortraitTextureEditor, cropImageNode, cropNodeId,
-        generateAngleNode, generateLightingNode, maskEditImageNode: generateImageEditNode, maskEditNodeId, saveAnnotatedImageNode,
+        generateSceneViews, generateAngleNode, generateLightingNode, maskEditImageNode: generateImageEditNode, maskEditNodeId, saveAnnotatedImageNode,
         setAngleNodeId, setLightingNodeId, generateEmotionNode, setEmotionNodeId, setAnnotationNodeId,
         setCropNodeId, setMaskEditNodeId, setUpscaleNodeId, splitImageNode, upscaleImageNode, upscaleNodeId,
     };

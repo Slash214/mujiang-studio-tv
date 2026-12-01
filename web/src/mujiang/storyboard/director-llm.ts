@@ -9,9 +9,21 @@ export function directorConfig() {
         useUserStore.getState().features.customChannelsEnabled);
 }
 
-export async function directShot(input:unknown, previousLedger:string, config:ReturnType<typeof directorConfig>) {
+async function layoutDataUrl(url:string) {
+    if(url.startsWith("data:image/")) return url;
+    const local=new URL(url,location.origin);
+    if(local.origin!==location.origin || !local.pathname.startsWith("/api/resources/")) throw new Error("请先把俯视布局图保存到平台");
+    const response=await fetch(local,{credentials:"same-origin"});
+    if(!response.ok) throw new Error("无法读取俯视布局图");
+    const blob=await response.blob();
+    return new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error("布局图读取失败"));reader.readAsDataURL(blob);});
+}
+
+export async function directShot(input:{layoutGuides:string[]}, previousLedger:string, config:ReturnType<typeof directorConfig>) {
+    const {layoutGuides,...shot}=input;
+    const guides=await Promise.all(layoutGuides.map(layoutDataUrl));
     const raw = await requestImageQuestion({...config,model:config.textModel,systemPrompt:method+"\n\n"+currentRules},
-        [{role:"user",content:JSON.stringify({shot:input,previousLedger})}],()=>{});
+        [{role:"user",content:[{type:"text",text:JSON.stringify({shot,previousLedger})},...guides.map(url=>({type:"image_url" as const,image_url:{url}}))]}],()=>{});
     const parsed = JSON.parse(raw.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,"").replace(/\s*\x60\x60\x60$/,""));
     const fields=["subject_definitions","summary","retention_analysis","detailed_description","overall_soundscape","non_diegetic_music"];
     if (typeof parsed.prompt!=="string" || fields.some(field=>!parsed.prompt.includes(field+":")) ||

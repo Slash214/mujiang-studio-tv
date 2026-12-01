@@ -58,6 +58,7 @@ type CanvasNodeToolbarProps = {
     extractingVideoFrames: boolean;
     extractingAudio: boolean;
     trimmingVideo: boolean;
+    onSceneViews?: (node:CanvasNodeData)=>void;
     onCharacterSheet: (node: CanvasNodeData) => void;
     onReversePrompt: (node: CanvasNodeData) => void;
     onRetry: (node: CanvasNodeData) => void;
@@ -109,6 +110,7 @@ export function CanvasNodeToolbar({
     extractingVideoFrames,
     extractingAudio,
     trimmingVideo,
+    onSceneViews,
     onCharacterSheet,
     onReversePrompt,
     onRetry,
@@ -240,7 +242,8 @@ export function CanvasNodeToolbar({
         onPanorama,
         onViewImage,
         onCopyPrompt: copyImagePrompt,
-        onCharacterSheet,
+        onSceneViews,
+    onCharacterSheet,
         onReversePrompt,
     });
 
