@@ -1,3 +1,4 @@
+import {addTimeJumpCards} from "../lib/time-jump.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -64,4 +65,17 @@ test("repeated and concurrent Director submission finds the queued or completed 
   const [first,second]=await Promise.all([submit(request,ctx),submit(request,ctx)]);
   assert.equal(first.status,"pending"); assert.deepEqual(second,first);assert.deepEqual(await submit(request,ctx),first);
   completed=true;assert.deepEqual(await submit(request,ctx),first);assert.equal(posts,1);
+});
+
+test("time jumps insert a silent 48-frame title downstream; unrelated locations cut directly and saved plans replay",async()=>{
+  const source={video:{class_type:"CreateVideo",inputs:{images:["scaled",0],audio:["sound",0]}},scaled:{inputs:{width:720,height:1280}},"7":{inputs:{video:["video",0]}}};
+  const plan={timeJumpCards:true,shots:[{frames:124,transition:"time_jump"},{frames:141,transition:"location_change"},{frames:158,transition:"time_jump"},{frames:175,transition:"time_jump"}]};
+  const info=Object.fromEntries(["ImageFromBatch","RepeatImageBatch","LoadImage","ConcatenateVideo","GetVideoComponents","CreateVideo","TrimAudioDuration","EmptyAudio"].map(type=>[type,{}]));
+  const graph=structuredClone(source);
+  await addTimeJumpCards(graph,plan,info,async(ref,name)=>{assert.match(name,/portrait$/);assert.match(ref.dataUrl,/^data:image\/png;base64,iVBOR/);return {annotated:"card.png"};});
+  assert.deepEqual(Object.entries(graph.mj_cut.inputs).filter(([key])=>key.startsWith("videos.")).map(([,link])=>link[0]),["mj_part_0","mj_card","mj_part_2","mj_card","mj_part_4"]);
+  assert.deepEqual(graph.mj_part_frames_2.inputs,{image:["scaled",0],batch_index:265,length:158});
+  assert.equal(graph.mj_card_frames.inputs.amount,48);assert.equal(graph.mj_card_silence.inputs.duration,2);
+  assert.equal(graph.mj_part_audio_4.inputs.start_index,423/24);
+  const legacy=structuredClone(source);await addTimeJumpCards(legacy,{...plan,timeJumpCards:undefined},info,()=>assert.fail());assert.deepEqual(legacy,source);
 });

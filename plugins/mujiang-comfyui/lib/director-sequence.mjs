@@ -1,3 +1,4 @@
+import {addTimeJumpCards} from "./time-jump.mjs";
 import {createHash, randomUUID} from "node:crypto";
 import {prepareAllround} from "./allround.mjs";
 
@@ -50,5 +51,6 @@ export async function prepareDirectorSequence(request, info, upload, signal) {
   Object.assign(timeline.output,{continuityEnabled:true,continuityOverlapFrames:22,continuityMode:"guide",continuityKeepTail:false,exportMode:"all"});
   const key=createHash("sha256").update(request.extra?.idempotencyKey || randomUUID()).digest("hex").slice(0,32);
   Object.assign(director,{global_prompt:"",seed:plan.rootSeed,total_frames:cursor,cache_name:"mujiang-"+key,timeline_data:JSON.stringify(timeline)});
+  await addTimeJumpCards(graph,plan,info,upload);
   return {graph,outputs:["7"]};
 }

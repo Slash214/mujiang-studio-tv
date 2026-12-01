@@ -40,6 +40,8 @@
   },
   "files": [
     "workflows",
+    "camera-pills",
+    "prompts",
     "presets.json",
     "provider.mjs",
     "lib",
