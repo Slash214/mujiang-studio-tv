@@ -280,6 +280,37 @@ test("legacy PreviewText resolves the historical single movie and rejects a late
   assert.equal(await oldSavedSegment(entry, {}, io), null);
 });
 
+test("replay keeps the original slot mapping, seed and unaffected native H3 boxes", async () => {
+  const shots = timeline.shots.map((s,i) => ({...s,referenceNodeIds: [["a"],["b","c"],["c"]][i]}));
+  const baseline = {...timeline, rootSeed:99347, shots};
+  const replacement = {...baseline, imageSlotNodeIds:["a","new","c"], shots:shots.map((s,i)=>i===1 ? {...s,referenceNodeIds:["new","c"],prompt:"target only"} : s)};
+  async function graphs(tl) {
+    const compiled=[];
+    const io={
+      info:async()=>Object.fromEntries(Object.values(compileBox(plan,"test","first",0)).map(node=>[node.class_type,{}])),
+      upload:async(_ctx,image)=>({annotated:image.id+".png"}),
+      json:async(_ctx,path,opts)=>{
+        assert.equal(path,"/prompt");
+        const payload=JSON.parse(opts.body);
+        compiled.push(payload.prompt);
+        return {prompt_id:payload.prompt_id};
+      },
+    };
+    await queueSequence({images:["c","new","a","b"].map(id=>({id})),providerOptions:{"mujiang-comfyui":{timeline:tl}}},{},io);
+    assert.equal(compiled.length,3);
+    return compiled.map(g=>({boxes:JSON.parse(g["100"].inputs.timeline).boxes,seed:g["11"].inputs.noise_seed,inputs:g["100"].inputs,graph:g}));
+  }
+  const before=await graphs(baseline), after=await graphs(replacement);
+  for (let i=0;i<3;i++){
+    assert.equal(after[i].seed,before[i].seed);
+    assert.deepEqual(after[i].boxes[0],before[i].boxes[0]);
+    assert.deepEqual(after[i].boxes[2],before[i].boxes[2]);
+    assert.equal(after[i].boxes[1].prompt,"@image2 @image3 target only");
+    const image=after[i].inputs["images.image2"][0];
+    assert.equal(after[i].graph[image].inputs.image,"new.png");
+  }
+});
+
 test("four long shots queue in order with shot-local references, no implicit start frame", async () => {
   const refIds = [["a","b"], ["b"], ["b","c"], ["a"]];
   const shots = [362,323,323,323].map((frames,i) => ({
