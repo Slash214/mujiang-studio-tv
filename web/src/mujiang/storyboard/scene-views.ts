@@ -8,10 +8,14 @@ export function isSceneMaster(node:CanvasNodeData) {
     return !node.metadata?.sceneMasterId && (node.metadata?.assetCategory==="environment" || /^(?:场景[·_：:]|scene[ ·_:])/iu.test(node.title));
 }
 export function sceneViewPrompt(source:CanvasNodeData,direction:SceneDirection) {
-    const position = {reverse:"镜头原地转 180 度看向主图拍摄者原来的位置",left:"机位移到地点左侧，向右看",right:"机位移到地点右侧，向左看",overhead:"从正上方俯看，清楚展示通道、出入口、地面和固定物之间的关系"}[direction];
-    return ["以参考图为同一地点的空间依据。"+position+"。场景名："+source.title+"。",
-        "准确保留主图中地面、墙壁、出入口和所有固定物的相对位置与尺度。"+(source.metadata?.prompt || ""),
-        "只画空场景，无人。所有招牌、菜单和包装均无字，招牌只保留空白发光色块。无标注、无水印。"].join("\n");
+    const position = {
+        reverse: "Reverse angle, 180-degree camera turn. Place the camera on the opposite side of the set, looking back toward where the original camera stood. Reveal the wall or entrance behind the original camera. The former background is now behind the camera.",
+        left: "Left-side angle. Move the camera to the far LEFT wall and rotate it 90 degrees to face RIGHT across the set. Show side profiles of the fixed furniture and the opposite wall; the original front-to-back aisle now runs horizontally.",
+        right: "Right-side angle. Move the camera to the far RIGHT wall and rotate it 90 degrees to face LEFT across the set. Show the opposite side profiles of the furniture, with reversed depth and occlusion compared to the left view.",
+        overhead: "True top-down overhead view. Move directly above the center and aim straight at the floor. Show the footprint of the entrances, fixed furniture and walkable aisles.",
+    }[direction];
+    return [position, "Construct a new camera view of the same physical location shown in the reference image. Match its architecture, lighting, material and weather. Keep the door, windows and furniture fixed in world space while changing perspective. Empty set. Every sign and package is a blank color block without letters, symbols or numbers.",
+        "地点：" + source.title, "场景设定，仅用于识别地点、材质与气候：" + (source.metadata?.prompt || ""), position].join("\n");
 }
 export function resolveSceneViews(row:StoryboardRow, nodes:CanvasNodeData[], desired:string[]) {
     const directionText=[row.camera,row.videoMotionPrompt,row.motion,row.plotDescription].filter(Boolean).join(" ");
