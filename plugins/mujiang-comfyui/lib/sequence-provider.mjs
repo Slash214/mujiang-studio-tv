@@ -1,3 +1,4 @@
+import { firstPanelUpload } from "./character-panel.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { compileBox, planContinuity, sequenceVideo } from "./continuity.mjs";
 
@@ -76,8 +77,10 @@ async function queueOnce(request, ctx, io) {
       status: "failed",
       message: "连续段缺少 ComfyUI 节点：" + missing.join("、"),
     };
+  const options = request.providerOptions?.["mujiang-comfyui"];
+  const uploadImage = firstPanelUpload((ref,name) => io.upload(ctx,ref,name), options?.timeline?.firstPanelNodeIds ?? options?.firstPanelNodeIds, ctx.signal);
   for (const [i,image] of sources.entries()) {
-    pictures[i].file = (await io.upload(ctx,image,sequence+"-image"+(i+1))).annotated;
+    pictures[i].file = (await uploadImage(image,sequence+"-image"+(i+1))).annotated;
   }
   const ids = plan.shots.map((_, i) => derivedId(key, "box-" + i));
   for (let i = 0; i < ids.length; i++) {

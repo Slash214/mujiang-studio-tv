@@ -1,0 +1,129 @@
+const continuingLead = "Continuing directly from the previous moment.";
+const value = text => typeof text === "string" ? text.trim() : "";
+
+function movement(text) {
+  // Convert editorial changes of shot into physical camera movement before translation.
+  return value(text)
+    .replace(/(?:硬切|跳切|快切|切换|切镜头|切镜|剪接|剪辑)(?:到|至|为)?|切(?:到|至|向)|切(?=[^，。；\n]{1,12}(?:特写|近景|远景|全景|镜头))/gu, "镜头平滑移向")
+    .replace(/\b(?:hard\s+cut|jump\s+cut|smash\s+cut|cut(?:s)?|switch(?:es)?)\s+(?:to|into)\b/gi, "the camera smoothly reframes on");
+}
+
+function beats(row) {
+  const source = value(row.timeBeats) || value(row.motion) || value(row.videoMotionPrompt) || value(row.plotDescription);
+  return source.split(/[，、。！？；;\n]+|(?<=\.)\s+|(?:然后|接着|随后|最后|\bthen\b|\bnext\b|\bfinally\b)/iu)
+    .map(part => part.replace(/^\s*(?:\[?\d+(?:\.\d+)?\s*[-–~至]\s*\d+(?:\.\d+)?\s*(?:秒|s)?\]?\s*[:：]?)?/u, "").trim())
+    .filter(Boolean);
+}
+
+export function t8ActionWarning(row = {}) {
+  const seconds = Number(row.durationSeconds);
+  const count = beats(row).length;
+  if (!Number.isFinite(seconds) || seconds <= 3 || count >= Math.ceil(seconds / 3)) return "";
+  return `动作不足，建议缩短到 ${Math.max(1, count) * 3} 秒或补充动作`;
+}
+
+function speechLines(raw, subjects) {
+  const text = value(raw);
+  if (!text || /^(?:[（(]?\s*(?:无(?:人声|台词|对白|对话)?|没有(?:台词|对白|对话)|none|no (?:dialogue|voices)|n\/?a|[-—/]+)\s*[)）]?)[。.!！]?$/iu.test(text)) return [];
+  if (/^[（(]?\s*(?:无(?:对白|对话|台词|人声)|仅(?:有)?环境[声音])(?:[，,；;][^）)\n]*)?[）)]?[。.]?$/u.test(text)) return [];
+  const characters = subjects.map((s, i) => ({...s, number:i+1})).filter(s => s.role === "character");
+  return text.split(/\r?\n/).map(value).filter(Boolean).map(line => {
+    const tagged = line.match(/^([^:：]{1,60})[:：]\s*(.*)$/u);
+    const label = tagged ? tagged[1].replace(/[（(][^()（）]*[)）]/gu,"").trim() : "";
+    const tone = tagged?.[1].match(/[（(]([^()（）]+)[)）]/u)?.[1] || "";
+    const speaker = label ? characters.find(s => s.name === label || s.speakerName === label)
+      : characters.length === 1 ? characters[0] : undefined;
+    const spoken = value(tagged?.[2] ?? line).replace(/^(?:“([\s\S]*)”|「([\s\S]*)」|"([\s\S]*)")$/u, (_,a,b,c)=>a??b??c);
+    return {speaker: speaker ? `<Subject ${speaker.number}>` : label || "the scripted speaker", number:speaker?.number, tone, spoken};
+  }).filter(line=>line.spoken);
+}
+
+function lead(text, continuing) {
+  if (!continuing || text.trimStart().startsWith(continuingLead)) return text;
+  return continuingLead + "\n" + text;
+}
+
+function render(input, fields) {
+  const subjects = input.subjects ?? [];
+  const offset = input.openingFrame ? 1 : 0;
+  const definitions = subjects.map((s,i) => `<Subject ${i+1}> is ${fields.names[i] || s.name || s.role} in <Picture ${i+1+offset}>`);
+  if (offset) definitions.unshift("<Picture 1> anchors the opening composition");
+  const retention = subjects.map((s,i) => `<Subject ${i+1}> (appears in [Shot 1]): fully_preserved - ${fields.retention[i] || fields.names[i] || s.name}. ${s.role === "character" ? "Keep a single instance of this character." : ""}`.trim());
+  const ratio = value(input.aspectRatio) || "16:9";
+  const framing = ratio === "9:16" ? "Vertical 9:16." : ratio === "16:9" ? "Horizontal 16:9." : `Frame aspect ratio ${ratio}.`;
+  const sounds = fields.lines;
+  const dialogue = sounds.map(s => `${s.speaker}${s.number ? ` (S${s.number})` : ""}, on-screen${s.tone ? ", "+s.tone : ""}, says: <d>[Chinese] ${s.spoken}</d>`).join("\n");
+  const speakers = [...new Set(sounds.map(s=>s.speaker))];
+  const soundRule = !sounds.length ? "No voices, no dialogue, no whispering, no humming, no singing."
+    : sounds.length === 1 ? `Only ${speakers[0]} speaks, one line. No other voices.`
+    : `Only ${speakers.join(" and ")} may speak the ${sounds.length} scripted lines, in order. No other voices.`;
+  const prompt = [
+    "subject_definitions: " + (definitions.length ? definitions.join("; ")+ "." : "No picture references."),
+    "summary: [reference generation] " + (fields.summary || fields.action),
+    "retention_analysis: " + (retention.join("\n") || "Maintain visual continuity throughout the shot."),
+    "detailed_description: " + [fields.style,framing,"One smooth continuous take with no cuts; the camera moves slowly and fluidly.","No readable text anywhere.",
+      "[Shot 1] " + [fields.action,fields.beats,fields.camera].filter(Boolean).join(" "),dialogue].filter(Boolean).join("\n"),
+    "overall_soundscape: " + [fields.sound || "Natural ambient sound.",soundRule].join(" "),
+    "non_diegetic_music: N/A",
+  ].join("\n\n");
+  return lead(prompt, input.continuing);
+}
+
+function sourceFields(input) {
+  const row = input.row ?? {};
+  const subjects = input.subjects ?? [];
+  const action = movement(row.videoMotionPrompt || row.motion || row.plotDescription);
+  return {summary:movement(row.plotDescription) || action, action, beats:movement(row.timeBeats), camera:movement(row.camera),
+    style:value(input.style), sound:value(row.audioEffects), names:subjects.map(s=>value(s.name)), retention:subjects.map(s=>value(s.retention)),
+    lines:speechLines(row.dialogue, subjects).map(line=>({...line, tone:line.tone || value(row.emotion)}))};
+}
+
+export function compileT8Prompt(input) {
+  const manual = value(input.override) ? input.override : "";
+  return {prompt:manual ? lead(manual,input.continuing) : render(input,sourceFields(input)),warning:t8ActionWarning(input.row)};
+}
+
+export async function compileTranslatedT8Prompt(input, translate) {
+  if (value(input.override)) return compileT8Prompt(input);
+  const f = sourceFields(input);
+  const translateField = async text => {
+    if (!text || !/\p{Script=Han}/u.test(text)) return movement(text);
+    const result = value(await translate(text));
+    if (!result) throw new Error("T8 提示词翻译为空，请重试或编辑英文预览");
+    return movement(result);
+  };
+  const keys = ["summary","action","beats","camera","style","sound"];
+  const translated = await Promise.all(keys.map(key => translateField(f[key])));
+  keys.forEach((key,i)=>{ f[key]=translated[i]; });
+  f.retention = await Promise.all(f.retention.map(translateField));
+  f.names = await Promise.all(f.names.map((name,i) => input.subjects[i].role === "character" ? name : translateField(name)));
+  f.lines = await Promise.all(f.lines.map(async line => ({...line,tone:await translateField(line.tone)})));
+  return {prompt:render(input,f),warning:t8ActionWarning(input.row)};
+}
+
+// H3C resolves @imageN against wired Timeline slots, then numbers this box's
+// pictures in ascending slot order. Subject order belongs to the storyboard,
+// so bind every authored Picture mention to its actual slot before rendering.
+export function bindTimelinePictures(prompt, subjectIds, slots, openingId) {
+  const localIds = [...new Set([openingId, ...subjectIds].filter(Boolean))];
+  const lookup = id => {
+    const slot = slots.get(id);
+    if (!slot) throw new Error("连续段提示词引用的图片未连接：" + id);
+    return "@" + slot;
+  };
+  if (!/subject_definitions\s*:|<Picture\s+\d+>/i.test(prompt)) {
+    return [...subjectIds.map(lookup), prompt].join(" ");
+  }
+  const used = new Set();
+  const bound = prompt.split(/(<d>[\s\S]*?<\/d>)/i).map(part => {
+    if (/^<d>/i.test(part)) return part;
+    return part.replace(/<Picture\s+(\d+)>/gi, (_,raw) => {
+      const id = localIds[Number(raw)-1];
+      if (!id) throw new Error(`连续段提示词的 Picture ${raw} 没有对应图片，请检查参考图或编辑后的提示词`);
+      used.add(id);
+      return lookup(id);
+    });
+  }).join("");
+  const missing = subjectIds.filter(id => !used.has(id)).map(lookup);
+  return missing.length ? [bound,...missing].join(" ") : bound;
+}

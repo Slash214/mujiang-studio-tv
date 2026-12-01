@@ -149,7 +149,7 @@ async function preparePrompt(request, ctx) {
     return compile(request, await objectInfo(ctx, true), (ref,name) => upload(ctx,ref,name));
   }
   if (preset.builtinGraph) {
-    return prepareAllround(request, await objectInfo(ctx, true), (ref, name) => upload(ctx, ref, name));
+    return prepareAllround(request, await objectInfo(ctx, true), (ref, name) => upload(ctx, ref, name), ctx.signal);
   }
   const size = resolutionPreset(request);
   const normalized = {...request, resolution: size.resolution, aspectRatio: size.aspectRatio};

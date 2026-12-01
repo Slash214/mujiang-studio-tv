@@ -1,3 +1,4 @@
+import { bindTimelinePictures } from "./t8-prompt.mjs";
 import template from "../workflows/continuity-t8.json" with { type: "json" };
 
 const validFrames = (n) =>
@@ -66,7 +67,7 @@ export function compileBox(plan, sequence, pictures, index) {
   const graph = structuredClone(template);
   const boxes = plan.shots.map((s, i) => ({
     id: s.id,
-    prompt: [...(s.referenceNodeIds ?? []).map(id => "@" + slots.get(id)), s.prompt].join(" "),
+    prompt: bindTimelinePictures(s.prompt, s.referenceNodeIds ?? [], slots, !i ? firstPicture?.id : undefined),
     frames: s.frames,
     exact: true,
     seed: plan.rootSeed,
