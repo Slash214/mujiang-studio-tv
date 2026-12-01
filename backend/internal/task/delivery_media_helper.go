@@ -81,6 +81,19 @@ func PersistRemoteGenerationArtifact(deps DeliveryMediaDeps, userID, mediaType, 
 		if err != nil {
 			return localasset.RecoveredArtifact{}, err
 		}
+		if kind == "image" {
+			if trimmed, changed := localasset.TrimGenerationImage(data); changed {
+				limit, limitErr := deps.MaxBytes()
+				if limitErr != nil {
+					return localasset.RecoveredArtifact{}, limitErr
+				}
+				if limit <= 0 || int64(len(trimmed)) <= limit {
+					data, mimeType = trimmed, "image/png"
+					fileName = strings.TrimSuffix(fileName, filepath.Ext(fileName)) + ".png"
+					width, height = decodeImageDimensions(data)
+				}
+			}
+		}
 		return localasset.RecoveredArtifact{
 			Kind: kind, FileName: fileName, MimeType: mimeType,
 			Size: int64(len(data)), Width: width, Height: height, DurationMs: durationMs,
