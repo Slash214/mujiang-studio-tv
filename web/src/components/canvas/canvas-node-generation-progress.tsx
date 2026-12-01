@@ -46,7 +46,9 @@ export function CanvasNodeGenerationProgress({ node, theme, operation, onOpenTas
     const queued = displayTask.status === "queued";
     const fileMetrics = operation ? operationProgressView(operation, now) : undefined;
     const metrics = fileMetrics || delivery;
-    const title = operation?.detail || delivery?.title || (fetching ? "正在取回结果" : queued ? "排队中" : pendingStage || "生成中");
+    const stageTitle = operation?.detail || delivery?.title || (fetching ? "正在取回结果" : queued ? "排队中" : pendingStage || "生成中");
+    const shotCount = node.metadata?.continuityJob?.timeline.shots.length;
+    const title = shotCount ? "连续段 · 共 " + shotCount + " 镜 · " + stageTitle : stageTitle;
     const percent = metrics ? metrics.percent : fetching || queued || pendingStage ? null : generation.percent;
     const bar = metrics || fetching || queued || pendingStage ? percent === null ? "indeterminate" : "determinate" : generation.bar;
     const timing = metrics?.timing || (!fetching ? elapsed : "");

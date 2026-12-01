@@ -550,7 +550,7 @@ export function useCanvasStoryboard({
         setNodes(next);
         setConnections(edges);
         if (!enqueueGenerationBatch(nodeId,"storyboard_video",[{rowId:first.id,nodeId:owner.id}])) throw new Error("生成队列未接受连续段，请检查正在运行的批次");
-        message.success("连续段已加入生成队列");
+        message.success("已将 " + timeline.shots.length + " 个连续分镜加入队列");
     }, [effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, nodesRef, connectionsRef, setNodes, setConnections]);
 
     const createScriptActionBoards = useCallback(async (nodeId: string) => {
