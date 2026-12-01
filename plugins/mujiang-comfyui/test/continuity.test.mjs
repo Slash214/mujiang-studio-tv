@@ -66,9 +66,9 @@ test("345 display frames preserve exactly two 39-frame AV contexts", () => {
     () =>
       planContinuity({
         ...timeline,
-        shots: timeline.shots.map((s) => ({ ...s, frames: s.frames + 17 })),
+        shots: timeline.shots.map((s) => ({ ...s, frames: s.frames + 1 })),
       }),
-    /拆段/,
+    /档位/,
   );
   assert.throws(
     () =>
@@ -278,4 +278,45 @@ test("legacy PreviewText resolves the historical single movie and rejects a late
   segment.created = new Date(now - 1000).toISOString();
   segment.video.file = "../another.mp4";
   assert.equal(await oldSavedSegment(entry, {}, io), null);
+});
+
+test("four long shots queue in order with shot-local references, no implicit start frame", async () => {
+  const refIds = [["a","b"], ["b"], ["b","c"], ["a"]];
+  const shots = [362,323,323,323].map((frames,i) => ({
+    id: "row"+i, prompt:"镜头"+i, frames, contextFrames: i ? 39 : 0, referenceNodeIds:refIds[i],
+  }));
+  const recipe = {...timeline, shots};
+  const nodes = Object.values(compileBox(plan, "old", "first.png", 0)).map(n => [n.class_type,{}]);
+  const posts = [], uploads = [];
+  const receipt = await queueSequence({
+    providerOptions: {"mujiang-comfyui":{timeline:recipe}},
+    images: ["c","b","a"].map(id => ({id})),
+  }, {}, {
+    info: async () => Object.fromEntries(nodes),
+    upload: async (_,image) => { uploads.push(image.id); return {annotated:image.id+".png"}; },
+    json: async (_,path,options) => {
+      assert.equal(path,"/prompt");
+      const job = JSON.parse(options.body); posts.push(job); return {prompt_id:job.prompt_id};
+    },
+  });
+  assert.equal(receipt.status,"pending");
+  assert.equal(posts.length,4);
+  assert.deepEqual(uploads,["a","b","c"]);
+  const graphs = posts.map(job => job.prompt);
+  graphs.forEach((graph,i) => {
+    const input = graph["100"].inputs;
+    const t = JSON.parse(input.timeline);
+    assert.equal(t.render_box,i+1);
+    assert.equal(input.context_frames,"39");
+    assert.equal(input.carry_audio,true);
+    assert.equal(t.boxes[0].first,undefined);
+    assert.deepEqual(t.boxes.map(s => s.prompt),["@image1 @image2 镜头0","@image2 镜头1","@image2 @image3 镜头2","@image1 镜头3"]);
+    assert.equal(graph["101"].inputs.write_full_video,i===3);
+    assert.equal(graph[input["images.image1"][0]].inputs.image,"a.png");
+  });
+  const state = await querySequence(receipt.taskId,{}, {
+    json: async (_,path) => path==="/queue" ? {queue_running:[[0,posts[0].prompt_id]],queue_pending:[]} : {},
+  });
+  assert.equal(state.status,"processing");
+  assert.ok(state.progress > 0 && state.progress < 25);
 });
