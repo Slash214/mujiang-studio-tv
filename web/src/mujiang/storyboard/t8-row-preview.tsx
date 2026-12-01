@@ -7,15 +7,16 @@ import type { CanvasConnection, CanvasNodeData, StoryboardRow } from "@/types/ca
 
 type Props = {
     row:StoryboardRow; script:CanvasNodeData; nodes:CanvasNodeData[]; connections:CanvasConnection[];
-    project?:T8ProjectStyle; segmentIndex:number; readOnly:boolean; onEdit:(value?:string)=>void;
+    project?:T8ProjectStyle; sequence:StoryboardRow[]; readOnly:boolean; onEdit:(value?:string)=>void;
 };
 
-export function T8RowPreview({row, script, nodes, connections, project, segmentIndex, readOnly, onEdit}:Props) {
+export function T8RowPreview({row, script, nodes, connections, project, sequence, readOnly, onEdit}:Props) {
     const [mode,setMode] = useState<"single"|"continuous">("continuous");
-    const [result,setResult] = useState<{key:string;prompt?:string;error?:string}>();
+    const [result,setResult] = useState<{key:string;prompt?:string;endLedger?:string;error?:string}>();
     const [requested,setRequested]=useState("");
     const [retry,setRetry] = useState(0);
     const continuous = mode === "continuous";
+    const segmentIndex = Math.max(0, sequence.findIndex(shot => shot.id === row.id));
     const video = nodes.find(node=>node.id===row.videoNodeId);
     const settings = storyboardVideoNodePatch(video,row);
     const {input} = t8RowInput(row,script,nodes,connections,project,{
@@ -24,12 +25,23 @@ export function T8RowPreview({row, script, nodes, connections, project, segmentI
         aspectRatio:continuous ? "16:9" : video?.metadata?.size,
         seconds:continuous ? nearestDisplayFrames(row.durationSeconds,segmentIndex)/24 : Number(settings.seconds),
     });
-    const key = JSON.stringify(input);
+    const prior = continuous && !input.override ? sequence.slice(0,segmentIndex).map((shot,i) =>
+        t8RowInput(shot,script,nodes,connections,project,{continuing:i>0,firstFrameId:i===0 ? shot.imageNodeId : undefined,
+            aspectRatio:"16:9",seconds:nearestDisplayFrames(shot.durationSeconds,i)/24}).input) : [];
+    const key = JSON.stringify([...prior,input]);
     useEffect(()=>{
         if (!input.override && requested!==key) return;
         let active=true;
-        compiledT8Row(JSON.parse(key)).then(({prompt})=>{
-            if(active) setResult({key,prompt});
+        async function compile() {
+            let result:Awaited<ReturnType<typeof compiledT8Row>> | undefined;
+            for (const shot of JSON.parse(key) as Array<typeof input>) {
+                if (!active) return;
+                result = await compiledT8Row(shot,result?.endLedger);
+            }
+            return result;
+        }
+        compile().then(result=>{
+            if(active && result) setResult({key,prompt:result.prompt,endLedger:result.endLedger});
         }, (e:Error)=>{ if(active) setResult({key,error:e.message}); });
         return ()=>{active=false;};
     },[key,retry,requested]);
@@ -39,7 +51,7 @@ export function T8RowPreview({row, script, nodes, connections, project, segmentI
             <Segmented options={[{label:"连续段",value:"continuous"},{label:"单镜",value:"single"}]} value={mode}
                 onChange={v=>setMode(v as typeof mode)}/>
             {row.t8PromptOverride !== undefined && <Button size="small" disabled={readOnly} onClick={()=>onEdit(undefined)}>恢复自动编译</Button>}
-            {!row.t8PromptOverride && requested!==key && <Button size="small" disabled={readOnly} onClick={()=>setRequested(key)}>用文本模型编译</Button>}
+            {!row.t8PromptOverride && requested!==key && <Button size="small" disabled={readOnly} onClick={()=>setRequested(key)}>{prior.length ? "编译至本镜（含前镜账本）" : "用文本模型编译"}</Button>}
             {current?.error && <Button size="small" onClick={()=>setRetry(x=>x+1)}>重试编译</Button>}
         </div>
         {current?.error && <div role="alert">{current.error}</div>}
@@ -47,6 +59,7 @@ export function T8RowPreview({row, script, nodes, connections, project, segmentI
             readOnly={readOnly} value={row.t8PromptOverride ?? current?.prompt ?? ""}
             placeholder={current?.error ? "可在此手动输入英文提示词" : requested===key ? "正在编译提示词…" : "可手写覆盖，或点击用文本模型编译"}
             onChange={event=>onEdit(event.target.value || undefined)}/>
+        {!row.t8PromptOverride && current?.endLedger && <details><summary>镜尾站位与落脚点</summary><p>{current.endLedger}</p></details>}
         {row.t8PromptOverride && current?.prompt && current.prompt !== row.t8PromptOverride && <details>
             <summary>查看含衔接指令的完整提示词</summary>
             <pre className="whitespace-pre-wrap">{current.prompt}</pre>

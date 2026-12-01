@@ -25,11 +25,11 @@ export function t8RowInput(row: StoryboardRow, script: CanvasNodeData, nodes: Ca
     const scene = resolveSceneViews(row,nodes,refs);
     const {images,characters} = resolveT8References(row,nodes,scene.ids);
     const selected = images.filter(image => image.nodeId !== options.firstFrameId);
-    const subjects = selected.map(image => {
+    const subjects = selected.map((image,index) => {
         const bound = nodeById.get(image.originalNodeId)!;
         const role = row.assetBindings?.find(binding => binding.nodeId === bound.id)?.role || storyboardAssetRoleForNode(bound) || "prop";
         const character = characters.find(item => item.nodeId === image.nodeId);
-        return {nodeId:image.nodeId, role:character ? "character" : role,
+        return {picture:"<Picture "+(index+1+(options.firstFrameId ? 1 : 0))+">",nodeId:image.nodeId, role:character ? "character" : role,
             name:character?.name || bound.title, speakerName:character?.name,
             retention:character ? [character.description,character.clothing,character.distinguishingMark,character.shoes].filter(Boolean).join("; ") : undefined};
     });

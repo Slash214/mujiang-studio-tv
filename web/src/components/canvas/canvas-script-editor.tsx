@@ -316,7 +316,7 @@ export function CanvasScriptEditor({
                 expandable={{expandedRowKeys:previewId ? [previewId] : [],showExpandColumn:false,
                     expandedRowRender:row=>node && <T8RowPreview row={row} nodes={nodes} script={node} connections={connections}
                         project={projectDefaults} readOnly={readOnly}
-                        segmentIndex={Math.max(0,(selectedIds.length>=2 ? rows.filter(item=>selectedIds.includes(item.id)) : rows).findIndex(item=>item.id===row.id))}
+                        sequence={selectedIds.length>=2 ? rows.filter(item=>selectedIds.includes(item.id)) : rows}
                         onEdit={value=>updateRow(row.id,{t8PromptOverride:value})}/>}}
                 dataSource={filteredRows}
                 columns={columns}
