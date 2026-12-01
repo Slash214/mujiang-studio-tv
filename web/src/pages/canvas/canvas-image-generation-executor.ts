@@ -234,6 +234,17 @@ export async function executeImageGeneration({
     let representativeFailure: GenerationFailureMetadata | undefined;
     let abandoned = false;
     let saveFailureMessage: string | undefined;
+    const taskMetadata = {
+        sourceNodeId: nodeId,
+        providerOptions: sourceNode?.metadata?.providerOptions,
+        ...taskContext,
+        resolvedCharacterVersions: generationContext.resolvedCharacterVersions,
+        promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation,
+        promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables,
+        ...styleMetadata,
+        ...skillMetadata,
+        trimBorders: sourceNode?.metadata?.trimBorders === true || undefined,
+    };
     const nativeTasks = new Map<number, Promise<GenerationTask>>();
     let nativeBindTail = Promise.resolve();
     await Promise.all(
@@ -254,7 +265,7 @@ export async function executeImageGeneration({
                                 mode: "image", resolveReferenceLinks, prompt: effectivePrompt,
                                 config: { ...generationConfig, count: String(nativeOutputCount) }, referenceImages,
                                 signal: controller.signal,
-                                metadata: { sourceNodeId: nodeId, providerOptions: sourceNode?.metadata?.providerOptions, ...taskContext, outputNodeIds: batchTargets, resolvedCharacterVersions: generationContext.resolvedCharacterVersions, promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation, promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables, ...styleMetadata, ...skillMetadata },
+                                metadata: { ...taskMetadata, outputNodeIds: batchTargets },
                             },
                             {
                                 bindTask: (task) => [...(batchIndex === 0 ? [rootId] : []), ...batchTargets].forEach((id) => bindGenerationTask(id, task)),
@@ -288,16 +299,7 @@ export async function executeImageGeneration({
                             config: { ...generationConfig, count: "1" },
                             referenceImages,
                             signal: controller.signal,
-                            metadata: {
-                                sourceNodeId: nodeId,
-                                providerOptions: sourceNode?.metadata?.providerOptions,
-                                ...taskContext,
-                                resolvedCharacterVersions: generationContext.resolvedCharacterVersions,
-                                promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation,
-                                promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables,
-                                ...styleMetadata,
-                                ...skillMetadata,
-                            },
+                            metadata: taskMetadata,
                         },
                         {
                             onSubmission: (metadata) => {

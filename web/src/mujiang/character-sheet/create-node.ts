@@ -11,6 +11,7 @@ export function buildCharacterSheetDraft(source: CanvasNodeData, model: string, 
         y: source.position.y + source.height + 96 + height / 2,
     }, {
         characterSheetSourceId: source.id,
+        trimBorders: true,
         generationMode: "image",
         generationType: "edit",
         workflowProvider: "model",
