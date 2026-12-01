@@ -355,7 +355,7 @@ export function CanvasNodeToolbar({
             ...(isImage ? allTools.filter((tool) => tool.id === "reversePrompt") : []),
         ]
         : isImage
-          ? [...inGroup("process").filter((tool) => ["crop", "annotation", "layerSplit", "split", "characterSheet"].includes(tool.id)), ...allTools.filter((tool) => tool.id === "reversePrompt")]
+          ? [...inGroup("process").filter((tool) => ["crop", "annotation", "layerSplit", "split", "characterSheet", "sceneViews"].includes(tool.id)), ...allTools.filter((tool) => tool.id === "reversePrompt")]
           : inGroup("process");
     const allWorkspaceTools = inGroup("workspace");
     const workspaceTools = narrow ? [] : allWorkspaceTools;
