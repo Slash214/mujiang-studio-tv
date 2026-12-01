@@ -1,6 +1,8 @@
 import { LocalImageControls } from "@/mujiang/comfyui/local-image-controls";
 import { isLocalImageId } from "@/mujiang/comfyui/image-workflows";
 import { workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
+import { ContinuityReplayButton } from "@/mujiang/storyboard/continuity-replay-button";
+import type { ShotRevision } from "@/mujiang/storyboard/continuity-replay";
 import { ContinuityButton } from "@/mujiang/storyboard/continuity-button";
 import { App, Button, Input, InputNumber, Modal, Segmented, Select, Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
@@ -83,7 +85,7 @@ export function CanvasScriptEditor({
     onVisibleColumnsChange,
     onGenerateImages,
     onGenerateVideos,
-    onGenerateContinuity,
+    onGenerateContinuity, onRegenerateContinuity,
     onVideoInputModeChange,
 }: {
     node: CanvasNodeData | null;
@@ -97,6 +99,7 @@ export function CanvasScriptEditor({
     onVisibleColumnsChange: (columns: StoryboardColumn[]) => void;
     onGenerateImages: (rowIds: string[]) => void;
     onGenerateVideos: (rowIds: string[]) => void;
+    onRegenerateContinuity?: (edit:ShotRevision) => void;
     onGenerateContinuity?: (rowIds:string[], frames:number[]) => void;
     onVideoInputModeChange: (mode: StoryboardVideoInputMode) => void;
 }) {
@@ -270,6 +273,7 @@ export function CanvasScriptEditor({
                     ]}
                     onChange={onVideoInputModeChange}
                 />
+                {node && onRegenerateContinuity && <ContinuityReplayButton nodes={nodes} scriptId={node.id} rowId={selectedIds.length === 1 ? selectedIds[0] : undefined} disabled={Boolean(readOnly)} onSubmit={onRegenerateContinuity}/>}
                 {onGenerateContinuity && <ContinuityButton rows={rows} selected={selectedIds} disabled={Boolean(readOnly)} onGenerate={onGenerateContinuity} />}
                 <Button type="primary" icon={<Film className="size-4" />} disabled={readOnly || !targetRowIds.length} onClick={() => onGenerateVideos(targetRowIds)}>
                     {storyboardEditorVideoButtonLabel(videoInputMode, selectedIds.length, filteredRows.length)}

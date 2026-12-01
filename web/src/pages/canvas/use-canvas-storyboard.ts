@@ -26,6 +26,7 @@ import { buildNodeMentionReferences } from "@/lib/canvas/canvas-resource-referen
 import { buildStoryboardAssetCatalog } from "@/lib/canvas/canvas-storyboard-assets";
 import { resolveStoryboardGenerationContext } from "@/lib/canvas/canvas-storyboard-context";
 import { adjacentShots, continuityPlan } from "@/mujiang/storyboard/continuity";
+import { makeRevisionNode, type ShotRevision } from "@/mujiang/storyboard/continuity-replay";
 import { continuityModel } from "@/mujiang/storyboard/continuity-model";
 import { storyboardCostTargets } from "@/lib/canvas/canvas-storyboard-cost";
 // MUJIANG:BEGIN
@@ -553,6 +554,21 @@ export function useCanvasStoryboard({
         message.success("已将 " + timeline.shots.length + " 个连续分镜加入队列");
     }, [effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, nodesRef, connectionsRef, setNodes, setConnections]);
 
+    const regenerateContinuousShot = useCallback((scriptId:string, edit:ShotRevision) => {
+        const runner = makeRevisionNode(nodesRef.current, scriptId, edit);
+        const model = runner.metadata!.model;
+        if (!model || continuityModel(effectiveConfig, model) !== model || !isAiConfigReady(effectiveConfig,model)) throw new Error("请启用原连续段所用的 ComfyUI 工作流");
+        const next = [...nodesRef.current,runner];
+        nodesRef.current = next;
+        setNodes(next);
+        if (!enqueueGenerationBatch(scriptId,"storyboard_video",[{rowId:edit.rowId,nodeId:runner.id}])) {
+            nodesRef.current = nodesRef.current.filter(node => node.id !== runner.id);
+            setNodes(nodesRef.current);
+            throw new Error("重生成任务未能加入队列，请检查任务状态");
+        }
+        message.success("连续段重生成已加入队列");
+    }, [effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, nodesRef, setNodes]);
+
     const createScriptActionBoards = useCallback(async (nodeId: string) => {
         const scriptNode = nodesRef.current.find((node) => node.id === nodeId && node.type === CanvasNodeType.Script);
         const rows = scriptNode?.metadata?.storyboard?.rows || [];
@@ -603,7 +619,7 @@ export function useCanvasStoryboard({
     return {
         addScriptRow,
         // MUJIANG:BEGIN
-        generateContinuousShots,
+        generateContinuousShots, regenerateContinuousShot,
         createAndGenerateScriptVideos: generateScriptVideos,
         // MUJIANG:END
         createScriptActionBoards,

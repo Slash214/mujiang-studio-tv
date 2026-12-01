@@ -244,7 +244,7 @@ export type CanvasImageHistoryItem = {
 export type CanvasNodeMetadata = {
     layoutGroupTitle?: string;
     continuityRange?: StoryboardRow["continuityRange"];
-    continuityJob?: {scriptId: string; outputIds: string[]; timeline: import("@/mujiang/storyboard/continuity").ContinuityPlan; delivered?: boolean};
+    continuityJob?: import("@/mujiang/storyboard/continuity-replay").ContinuityJob;
     /** Deterministic canvas processing recipe, without runtime state or credentials. */
     workflowOperation?: { id: string; version: number; config: Record<string, string | number | boolean>; inputs: Array<{ nodeId: string; port: string; order?: number }> };
     reusableWorkflow?: {

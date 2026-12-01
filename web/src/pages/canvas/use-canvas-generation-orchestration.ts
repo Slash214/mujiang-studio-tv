@@ -200,7 +200,7 @@ export function useCanvasGenerationOrchestration({
     const {
         addScriptRow,
         createAndGenerateScriptVideos,
-        generateContinuousShots,
+        generateContinuousShots, regenerateContinuousShot,
         createScriptActionBoards,
         storyboardProjectDefaults,
         createScriptImageNodes,
@@ -654,7 +654,7 @@ export function useCanvasGenerationOrchestration({
         updateBatchRow,
         addScriptRow,
         createAndGenerateScriptVideos,
-        generateContinuousShots,
+        generateContinuousShots, regenerateContinuousShot,
         createScriptActionBoards,
         storyboardProjectDefaults,
         createScriptImageNodes,

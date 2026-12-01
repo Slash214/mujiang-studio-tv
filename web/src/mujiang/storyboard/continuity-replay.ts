@@ -1,0 +1,104 @@
+import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
+import { CanvasNodeType, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
+import type { ReferenceImage } from "@/types/image";
+import type { ContinuityPlan } from "./continuity";
+
+import { ownedResourceStorageKey } from "@/services/api/resources";
+
+export function continuityImageSnapshot(refs: ReferenceImage[]): ReferenceImage[] {
+    return refs.map(ref => {
+        const storageKey = ownedResourceStorageKey(ref.storageKey, ref.url || ref.dataUrl);
+        // Embedded uploads have no durable resource ID before task preparation.
+        // Keep their bytes; never use a mutable canvas node as the replay source.
+        if (!storageKey) return {...ref};
+        return {id:ref.id,name:ref.name,type:ref.type,storageKey,dataUrl:"",width:ref.width,height:ref.height};
+    });
+}
+
+export type ShotRevision = { rowId: string; prompt: string; imageId?: string };
+export type ContinuityJob = {
+    scriptId: string;
+    outputIds: string[];
+    timeline: ContinuityPlan;
+    delivered?: boolean;
+    revision?: number;
+    images?: ReferenceImage[];
+    replay?: { ownerId: string; rowId: string; nodeId: string; storageKey: string; revision: number };
+};
+
+export function savedSequence(nodes: CanvasNodeData[], scriptId: string, rowId: string) {
+    const script = nodes.find(node => node.id === scriptId);
+    const row = script?.metadata?.storyboard?.rows.find(item => item.id === rowId);
+    if (!row?.videoNodeId) return;
+    const target = nodes.find(node => node.id === row.videoNodeId);
+    if (!target?.metadata?.storageKey) return;
+    for (const owner of nodes) {
+        const job = owner.metadata?.continuityJob;
+        if (!job?.delivered || job.replay || job.scriptId !== scriptId) continue;
+        const index = job.timeline.shots.findIndex(shot => shot.id === rowId);
+        if (index >= 0 && job.outputIds[index] === target.id) return { job, owner, target, index };
+    }
+}
+
+export function makeRevisionNode(nodes: CanvasNodeData[], scriptId: string, edit: ShotRevision) {
+    const saved = savedSequence(nodes, scriptId, edit.rowId);
+    if (!saved) throw new Error("此镜还没有已收回的 T8 连续段");
+    const { job, owner, target, index } = saved;
+    const prompt = edit.prompt.trim();
+    if (!prompt) throw new Error("请填写目标镜头的提示词");
+    if (nodes.some(node => node.metadata?.continuityJob?.replay?.ownerId === owner.id && !node.metadata.continuityJob.delivered &&
+        node.metadata.status !== "error" && node.metadata.taskStatus !== "cancelled")) throw new Error("同一连续段已有重生成任务，请等待完成");
+    const images = [...(job.images ?? [])];
+    if (!job.images) {
+        // Older jobs retained their original ordered resource URLs in the output node.
+        for (const url of owner.metadata?.references ?? []) {
+            const id = /^\/?api\/resources\/([a-zA-Z0-9_-]+)\/file(?:[?#].*)?$/.exec(url)?.[1];
+            if (!id) throw new Error("原任务缺少可验证的参考图快照，请先重新生成整段");
+            images.push({id, name:"原参考图", type:"image/png", dataUrl:"", storageKey:`resource:${id}`});
+        }
+        if (!images.length) throw new Error("原任务缺少参考图快照，请先重新生成整段");
+    }
+    const shot = job.timeline.shots[index]!;
+    let referenceNodeIds = shot.referenceNodeIds;
+    let firstFrameNodeId = job.timeline.firstFrameNodeId;
+    if (!firstFrameNodeId && job.timeline.shots.every(part => !part.referenceNodeIds)) firstFrameNodeId = images[0]?.id;
+    if (edit.imageId) {
+        const image = nodes.find(node => node.id === edit.imageId && node.type === CanvasNodeType.Image);
+        if (!image?.metadata?.storageKey?.startsWith("resource:")) throw new Error("请选择已保存到平台的参考图");
+        const existing = images.findIndex(ref => ref.storageKey === image.metadata!.storageKey);
+        const imageId = existing >= 0 ? images[existing]!.id : images.some(ref => ref.id === image.id) ? image.id + ":" + image.metadata.storageKey : image.id;
+        if (existing < 0) images.push({id:imageId, name:image.title, type:image.metadata.mimeType || "image/png", dataUrl:"",storageKey:image.metadata.storageKey});
+        if (images.length > 16) throw new Error("当前序列超过 H3 的 16 个图片槽位");
+        if (index === 0 && firstFrameNodeId && !referenceNodeIds?.length) firstFrameNodeId = imageId;
+        else referenceNodeIds = [imageId];
+    }
+    if (prompt === shot.prompt && !edit.imageId) throw new Error("请修改目标镜的提示词或参考图");
+    const timeline: ContinuityPlan = {...job.timeline, firstFrameNodeId, shots:job.timeline.shots.map((part,i) => i === index ? {...part,prompt,...(referenceNodeIds && {referenceNodeIds})} : part)};
+    const replay = {ownerId:owner.id,rowId:edit.rowId,nodeId:target.id,storageKey:target.metadata!.storageKey!,revision:job.revision ?? 0};
+    const {model,size,vquality,seconds,generateAudio,videoEditOperation,videoStartFrameNodeId} = owner.metadata!;
+    const allPrompts = timeline.shots.map(s => s.prompt).join("\n");
+    const runner = createCanvasNode(CanvasNodeType.Video, {x:target.position.x+target.width+240,y:target.position.y+target.height/2}, {
+        model,size,vquality,seconds,generateAudio,videoEditOperation,videoStartFrameNodeId,
+        generationMode:"video",workflowKind:"shot",prompt:allPrompts,composerContent:allPrompts,
+        continuityJob:{scriptId,outputIds:[...job.outputIds],timeline,images,replay},
+    });
+    runner.title = `T8 重生成 · 镜头 ${shot.shotNumber}`;
+    return runner;
+}
+
+export function deliverRevision(nodes: CanvasNodeData[], runner: CanvasNodeData): CanvasNodeData[] {
+    const m = runner.metadata!;
+    const job = m.continuityJob!, replay = job.replay!;
+    const saved = savedSequence(nodes,job.scriptId,replay.rowId);
+    const fresh = saved && saved.owner.id === replay.ownerId && saved.target.id === replay.nodeId &&
+        saved.target.metadata!.storageKey === replay.storageKey && (saved.job.revision ?? 0) === replay.revision;
+    return nodes.map(node => {
+        if (node.id === runner.id) return {...node, metadata:{...m, continuityJob:{...job,delivered:true}},
+            title:fresh ? runner.title : runner.title + "（镜头已变更，保留新版完整片）"};
+        if (!fresh || node.id !== saved.owner.id && node.id !== saved.target.id) return node;
+        const metadata: CanvasNodeMetadata = {...node.metadata};
+        if (node.id === saved.owner.id) metadata.continuityJob = {...saved.job, timeline:job.timeline, images:job.images, revision:replay.revision+1};
+        if (node.id === saved.target.id) Object.assign(metadata,{storageKey:m.storageKey,content:m.content,durationMs:m.durationMs,mimeType:m.mimeType,videoPreview:m.videoPreview});
+        return {...node,metadata};
+    });
+}

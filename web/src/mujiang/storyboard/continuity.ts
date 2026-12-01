@@ -1,4 +1,5 @@
 import type { CanvasNodeData, CanvasNodeMetadata, StoryboardRow } from "@/types/canvas";
+import { deliverRevision } from "./continuity-replay";
 import presets from "../../../../plugins/mujiang-comfyui/presets.json";
 
 export const continuityContext = 39;
@@ -42,7 +43,7 @@ export function continuityPlan(rows: StoryboardRow[], selected: string[], frames
     return {version: 1 as const, fps: 24 as const, rootSeed: 42001, ...(images?.firstFrameNodeId && {firstFrameNodeId: images.firstFrameNodeId}), shots};
 }
 
-export type ContinuityPlan = ReturnType<typeof continuityPlan>;
+export type ContinuityPlan = ReturnType<typeof continuityPlan> & { imageSlotNodeIds?:string[] };
 
 export function continuityClipTiming(node: CanvasNodeData, fallbackMs: number) {
     const range = node.metadata?.continuityRange;
@@ -58,6 +59,10 @@ export function materializeContinuity(nodes: CanvasNodeData[]): CanvasNodeData[]
     for (const parent of nodes) {
         const job = parent.metadata?.continuityJob;
         if (!job || job.delivered || !parent.metadata?.storageKey || !parent.metadata.content) continue;
+        if (job.replay) {
+            next = deliverRevision(next,parent);
+            continue;
+        }
         const script = next.find(n => n.id === job.scriptId);
         if (!script?.metadata?.storyboard) continue;
         const totalFrames = job.timeline.shots.at(-1)!.endFrame;

@@ -1,0 +1,64 @@
+import { describe,it } from "bun:test";
+import assert from "node:assert/strict";
+import { createCanvasNode,createStoryboardRow } from "@/lib/canvas/canvas-project-domain";
+import { buildTimelineFromNodes } from "@/lib/timeline/timeline-build";
+import { CanvasNodeType as T } from "@/types/canvas";
+import { continuityPlan,materializeContinuity } from "./continuity";
+import { makeRevisionNode } from "./continuity-replay";
+
+function scene() {
+    const rows = [1,2,3].map(i => ({...createStoryboardRow(i),videoMotionPrompt:"镜头"+i}));
+    const ids=rows.map(r=>r.id);
+    const script=createCanvasNode(T.Script,{x:0,y:0},{storyboard:{rows,referenceNodeIds:[],visibleColumns:["shotNumber"]}});
+    const image=createCanvasNode(T.Image,{x:0,y:0},{storageKey:"resource:old",content:"/api/resources/old/file"});
+    const owner=createCanvasNode(T.Video,{x:0,y:0},{model:"local:iv2",status:"success",storageKey:"resource:original",content:"old.mp4",durationMs:14375});
+    const timeline={...continuityPlan(rows,ids,[141,102,102]),rootSeed:938419,firstFrameNodeId:image.id};
+    owner.metadata!.continuityJob={scriptId:script.id,outputIds:[owner.id,"b","c"],timeline,
+        images:[{id:image.id,type:"image/png",name:"old",dataUrl:"",storageKey:"resource:old"}]};
+    return {nodes:materializeContinuity([script,image,owner]),script,ids,owner,image};
+}
+
+describe("重生成一镜",()=>{
+    it("保留原种子、帧数和未改镜的提示词，收片仅替换目标 clip，已有剪辑仍指向同一节点",()=>{
+        const {nodes,script,ids,owner}=scene();
+        const before=buildTimelineFromNodes(nodes);
+        const target=nodes.find(n=>n.id==="b")!;
+        const stage=makeRevisionNode(nodes,script.id,{rowId:ids[1],prompt:"换成跟拍"});
+        const job=stage.metadata!.continuityJob!;
+        assert.equal(job.timeline.rootSeed,938419);
+        assert.deepEqual(job.timeline.shots.map(s=>[s.prompt,s.frames,s.contextFrames]),[["镜头1",141,0],["换成跟拍",102,39],["镜头3",102,39]]);
+        const pending=[...nodes,stage];
+        assert.equal(materializeContinuity(pending),pending);
+        Object.assign(stage.metadata!,{status:"success",content:"new.mp4",storageKey:"resource:new",durationMs:14375});
+        const next=materializeContinuity(pending);
+        assert.equal(next.find(n=>n.id===target.id)?.metadata?.storageKey,"resource:new");
+        assert.equal(next.find(n=>n.id===owner.id)?.metadata?.storageKey,"resource:original");
+        assert.equal(next.find(n=>n.id==="c"),nodes.find(n=>n.id==="c"));
+        assert.deepEqual(buildTimelineFromNodes(next).clips,before.clips);
+        assert.equal(materializeContinuity(next),next);
+        const following=makeRevisionNode(next,script.id,{rowId:ids[2],prompt:"再改第三段"});
+        assert.equal(following.metadata!.continuityJob!.timeline.shots[1].prompt,"换成跟拍");
+    });
+    it("更换后镜参考图时保存其他镜头的源，包括图片节点覆盖后的旧资源",()=>{
+        const {nodes,script,ids,image}=scene();
+        image.metadata!.storageKey="resource:changed";
+        const stage=makeRevisionNode(nodes,script.id,{rowId:ids[2],prompt:"镜头3",imageId:image.id});
+        const job=stage.metadata!.continuityJob!;
+        assert.deepEqual(job.images!.map(r=>r.storageKey),["resource:old","resource:changed"]);
+        assert.equal(job.timeline.firstFrameNodeId,image.id);
+        assert.deepEqual(job.timeline.shots[2].referenceNodeIds,[job.images![1].id]);
+        assert.notEqual(job.images![1].id,image.id);
+    });
+    it("运行中的同序列禁止重复提交，目标已有新资源时不覆盖",()=>{
+        const {nodes,script,ids}=scene();
+        const edit={rowId:ids[2],prompt:"修改"};
+        const stage=makeRevisionNode(nodes,script.id,edit);
+        assert.throws(()=>makeRevisionNode([...nodes,stage],script.id,edit),/已有重生成任务/);
+        const changed=nodes.find(n=>n.id==="c")!;
+        changed.metadata!.storageKey="resource:manual";
+        Object.assign(stage.metadata!,{status:"success",content:"new",storageKey:"resource:late"});
+        const result=materializeContinuity([...nodes,stage]);
+        assert.equal(result.find(n=>n.id==="c"),changed);
+        assert.match(result.at(-1)!.title,/已变更/);
+    });
+});
