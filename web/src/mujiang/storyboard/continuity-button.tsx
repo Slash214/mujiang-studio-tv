@@ -8,7 +8,9 @@ export function ContinuityButton({rows,selected,disabled,onGenerate}: {
 }) {
     const {message} = App.useApp();
     const [plan, setPlan] = useState<{ids:string[];frames:number[]}>();
+    const [errorMessage, setErrorMessage] = useState("");
     const start = () => {
+        setErrorMessage("");
         try {
             const ordered = adjacentShots(rows,selected);
             setPlan({ids:ordered.map(r=>r.id), frames:ordered.map((r,i)=>nearestDisplayFrames(r.durationSeconds,i))});
@@ -20,7 +22,7 @@ export function ContinuityButton({rows,selected,disabled,onGenerate}: {
             continuityPlan(rows,plan.ids,plan.frames);
             onGenerate(plan.ids,plan.frames);
             setPlan(undefined);
-        } catch (error) { message.warning((error as Error).message); }
+        } catch (error) { setErrorMessage((error as Error).message); }
     };
     const total = plan?.frames.reduce((a,b)=>a+b,0) ?? 0;
     return <>
@@ -31,6 +33,7 @@ export function ContinuityButton({rows,selected,disabled,onGenerate}: {
                 <Select value={plan.frames[i]} options={displayFrameOptions(i).map(f=>({value:f,label:`${f} 帧 · ${(f/24).toFixed(3)} 秒`}))}
                     onChange={(frames:number)=>setPlan({...plan,frames:plan.frames.map((v,j)=>i===j ? frames : v)})}/>
             </label>)}
+            {errorMessage && <p role="alert" className="text-red-600">{errorMessage}</p>}
             <p>共 {total} 帧 · {(total/24).toFixed(3)} 秒 · 24 fps。续镜另取前一镜末尾 39 帧作为上下文。</p>
         </Modal>
     </>;

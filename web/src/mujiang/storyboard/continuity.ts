@@ -23,8 +23,13 @@ export function nearestDisplayFrames(seconds: number, index: number) {
         Math.abs(frames - wanted) < Math.abs(best - wanted) ? frames : best);
 }
 
-export function continuityPlan(rows: StoryboardRow[], selected: string[], frames: number[]) {
+export function continuityPlan(rows: StoryboardRow[], selected: string[], frames: number[], images?: {
+    firstFrameNodeId?: string;
+    byShot: Map<string, string[]>;
+}) {
     const ordered = adjacentShots(rows, selected);
+    if (ordered.length > 4) throw new Error("一次最多生成 4 个连续分镜，请分批提交");
+    if (frames.length !== ordered.length) throw new Error("每个分镜都需要选择帧数");
     let cursor = 0;
     const shots = ordered.map((row, index) => {
         const prompt = (row.videoMotionPrompt || row.plotDescription).trim();
@@ -32,10 +37,9 @@ export function continuityPlan(rows: StoryboardRow[], selected: string[], frames
         if (!displayFrameOptions(index).includes(frames[index])) throw new Error(`镜头 ${row.shotNumber} 的采样帧数不在 H3 档位`);
         const startFrame = cursor;
         cursor += frames[index];
-        return { id: row.id, shotNumber: row.shotNumber, prompt, frames: frames[index], contextFrames: index ? continuityContext : 0, startFrame, endFrame: cursor };
+        return { ...(images && {referenceNodeIds: images.byShot.get(row.id) ?? []}), id: row.id, shotNumber: row.shotNumber, prompt, frames: frames[index], contextFrames: index ? continuityContext : 0, startFrame, endFrame: cursor };
     });
-    if (frames.length !== ordered.length || !presets.durations.some(entry => entry.frames === cursor)) throw new Error("整段须为 124–362 帧且符合 17k+5 档位，请调整时长或拆段");
-    return {version: 1 as const, fps: 24 as const, rootSeed: 42001, shots};
+    return {version: 1 as const, fps: 24 as const, rootSeed: 42001, ...(images?.firstFrameNodeId && {firstFrameNodeId: images.firstFrameNodeId}), shots};
 }
 
 export type ContinuityPlan = ReturnType<typeof continuityPlan>;

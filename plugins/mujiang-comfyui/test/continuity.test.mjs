@@ -66,9 +66,9 @@ test("345 display frames preserve exactly two 39-frame AV contexts", () => {
     () =>
       planContinuity({
         ...timeline,
-        shots: timeline.shots.map((s) => ({ ...s, frames: s.frames + 17 })),
+        shots: timeline.shots.map((s) => ({ ...s, frames: s.frames + 1 })),
       }),
-    /拆段/,
+    /档位/,
   );
   assert.throws(
     () =>

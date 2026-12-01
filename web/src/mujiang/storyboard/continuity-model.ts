@@ -32,9 +32,9 @@ export function continuityGenerationConfig(config: AiConfig, metadata: CanvasNod
     return {...config, model, videoModel:model, size:"16:9", vquality:"720p", videoSeconds:String(frames/timeline.fps),
         videoGenerateAudio:"true", videoDraft:"false", videoReturnLastFrame:"false", videoWatermark:"false",
         channels:[{...channel, models:[workflowId], modelProfiles:[{...profile, capabilitySource:"user", capabilityConfig:{
-            ...capability, video:{...video, operations:["image_to_video"], defaultOperation:"image_to_video", ratios:["16:9"], resolutions:["720p"],
-                duration:{...presets.videoCapability.duration,selection:"range"}, generateAudio:{supported:true,default:true},
-                references:{...video.references,maxImages:1,maxVideos:0,maxAudios:0}},
+            ...capability, video:{...video, operations:["image_to_video","reference_to_video"], defaultOperation:metadata.videoEditOperation === "reference_to_video" ? "reference_to_video" : "image_to_video", ratios:["16:9"], resolutions:["720p"],
+                duration:{...presets.videoCapability.duration,max:Math.max(presets.videoCapability.duration.max,Math.ceil(frames/timeline.fps)),selection:"range"}, generateAudio:{supported:true,default:true},
+                references:{...video.references,maxImages:16,maxVideos:0,maxAudios:0}},
         }}]}],
     };
 }
