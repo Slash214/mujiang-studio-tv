@@ -3,9 +3,10 @@ import { App } from "antd";
 import copyToClipboard from "copy-to-clipboard";
 import { nanoid } from "nanoid";
 
+import { arrangeCanvasGroups } from "@/mujiang/canvas-layout/groups";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { FOLDER_COLLAPSED_HEIGHT, FOLDER_COLLAPSED_WIDTH, FRAME_HEADER_HEIGHT, getFrameChildIds, getFrameChildren, isFrameNode, packNodesIntoCollapsedFolder } from "@/lib/canvas/canvas-frame";
-import { alignCanvasNodes, layoutCanvasAuto, layoutCanvasFlow, layoutCanvasNodes, nextCanvasVersionLabel, spreadCanvasNodes, type CanvasAlignmentMode } from "@/lib/canvas/canvas-layout";
+import { alignCanvasNodes, layoutCanvasFlow, layoutCanvasNodes, nextCanvasVersionLabel, spreadCanvasNodes, type CanvasAlignmentMode } from "@/lib/canvas/canvas-layout";
 import { applyCanvasConnectionPromptSync } from "@/lib/canvas/canvas-resource-references";
 import { createCanvasNode, isHiddenBatchChild, removeCanvasNodes } from "@/lib/canvas/canvas-project-domain";
 import { CANVAS_NODES_CLIPBOARD_PREFIX, CANVAS_NODES_JSON_CLIPBOARD_PREFIX } from "@/lib/canvas/canvas-clipboard";
@@ -36,6 +37,8 @@ type CanvasClipboard = {
 const CANVAS_NODES_CLIPBOARD_STORAGE_KEY = "open-ai-canvas:nodes-clipboard";
 
 type UseCanvasNodeOperationsOptions = {
+    viewportWidth?: number;
+    recordNodeArrangement?: (before: CanvasNodeData[], after: CanvasNodeData[]) => void;
     pageUi: CanvasPageUiStoreHook;
     projectId: string;
     viewportScale?: number;
@@ -53,6 +56,8 @@ export function useCanvasNodeOperations({
     pageUi,
     projectId,
     viewportScale = 1,
+    viewportWidth,
+    recordNodeArrangement,
     defaultDrawingEngine,
     nodesRef,
     connectionsRef,
@@ -255,19 +260,23 @@ export function useCanvasNodeOperations({
         const selectedIds = selectedNodeIdsRef.current;
         const hasSelection = selectedIds.size > 0;
         const candidates = currentNodes.filter((node) => {
-            if (node.metadata?.locked || isFrameNode(node) || isHiddenBatchChild(node, currentNodes)) return false;
-            if (hasSelection) return selectedIds.has(node.id);
-            return !node.parentId;
+            if (node.parentId || node.metadata?.locked || isFrameNode(node) || isHiddenBatchChild(node, currentNodes)) return false;
+            return !hasSelection || selectedIds.has(node.id);
         });
         if (candidates.length < 2) {
             message.info(hasSelection ? "请至少选择两个可整理节点" : "画布中至少需要两个可整理节点");
             return;
         }
 
-        const positions = layoutCanvasAuto(candidates, connectionsRef.current);
-        commitNodes(currentNodes.map((node) => positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node));
-        message.success(hasSelection ? "已按媒体分类整理选中节点" : "已按媒体分类整理画布");
-    }, [commitNodes, connectionsRef, message, nodesRef, selectedNodeIdsRef]);
+        const next = arrangeCanvasGroups(currentNodes, candidates, connectionsRef.current, viewportWidth ?? window.innerWidth / viewportScale);
+        if (next.every((node, index) => node === currentNodes[index])) {
+            message.info("节点已按分组排列");
+            return;
+        }
+        recordNodeArrangement?.(currentNodes, next);
+        commitNodes(next);
+        message.success(hasSelection ? "已分组整理选中节点" : "已分组整理画布");
+    }, [commitNodes, connectionsRef, message, nodesRef, recordNodeArrangement, selectedNodeIdsRef, viewportScale, viewportWidth]);
 
     const spreadSelectedNodes = useCallback(() => {
         const currentNodes = nodesRef.current;

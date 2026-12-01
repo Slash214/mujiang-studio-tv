@@ -32,6 +32,7 @@ type DocumentPatch struct {
 	ExpectedConnections  map[string]map[string]any `json:"expectedConnections,omitempty"`
 	ExpectedChatSessions map[string]map[string]any `json:"expectedChatSessions,omitempty"`
 	ExpectedFields       map[string]any            `json:"expectedFields,omitempty"`
+	RequireBaseRevision  bool                      `json:"requireBaseRevision,omitempty"`
 	ForceHistorySnapshot bool                      `json:"forceHistorySnapshot,omitempty"`
 }
 
@@ -102,7 +103,7 @@ func (s *Service) PatchUserCanvasDocument(userID, canvasID string, patch Documen
 			return result, nil
 		}
 		lastErr = err
-		if !isCanvasRevisionConflict(err) {
+		if patch.RequireBaseRevision || !isCanvasRevisionConflict(err) {
 			return DocumentPatchResult{}, err
 		}
 	}
@@ -119,6 +120,9 @@ func (s *Service) patchUserCanvasDocumentOnce(userID, canvasID string, patch Doc
 	}
 	if err != nil {
 		return DocumentPatchResult{}, err
+	}
+	if patch.RequireBaseRevision && existing.Revision != patch.BaseRevision {
+		return DocumentPatchResult{}, canvasRevisionConflict()
 	}
 	currentRaw, err := canvasProjectPayload(*existing)
 	if err != nil {

@@ -159,6 +159,22 @@ export function useCanvasHistory({
         setHistoryState({ canUndo: historyRef.current.past.length > 0, canRedo: false });
     }, [createHistorySnapshot]);
 
+    const recordNodeArrangement = useCallback((before: CanvasNodeData[], after: CanvasNodeData[]) => {
+        const baseline = lastHistoryRef.current;
+        if (!baseline) return;
+        clearCommitTimer();
+        const start = { ...createHistorySnapshot(), nodes: before };
+        const end = { ...start, nodes: after };
+        const pending = createCanvasHistoryPatch(baseline, start);
+        const arrangement = createCanvasHistoryPatch(start, end);
+        if (pending) historyRef.current.past.push(pending);
+        if (arrangement) historyRef.current.past.push(arrangement);
+        historyRef.current.past = historyRef.current.past.slice(-50);
+        lastHistoryRef.current = end;
+        historyRef.current.future = [];
+        setHistoryState({ canUndo: historyRef.current.past.length > 0, canRedo: false });
+    }, [clearCommitTimer, createHistorySnapshot]);
+
     const undoCanvas = useCallback(() => {
         const patch = historyRef.current.past.pop();
         const current = lastHistoryRef.current;
@@ -205,7 +221,7 @@ export function useCanvasHistory({
         if (applyTimerRef.current) clearTimeout(applyTimerRef.current);
     }, [clearCommitTimer]);
 
-    return { adoptExternalSnapshot, getHistoryCleanupContext, historyPausedRef, historyState, redoCanvas, resetHistory, undoCanvas };
+    return { adoptExternalSnapshot, recordNodeArrangement, getHistoryCleanupContext, historyPausedRef, historyState, redoCanvas, resetHistory, undoCanvas };
 }
 
 function snapshotsShareReferences(before: CanvasHistorySnapshot, after: CanvasHistorySnapshot) {

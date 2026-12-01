@@ -313,8 +313,8 @@ export function useCanvasProjectLifecycle({
     /**
      * Merge a document another writer put in the store into the editor.
      * Without a base the incoming document replaces the editor content.
-     * Overlapping field edits deterministically keep the live editor value while
-     * adopting non-overlapping server updates so single-user autosave never stalls.
+     * Overlapping fields keep their live value and pause saving for user choice.
+     * Non-overlapping server updates can still be adopted.
      */
     const adoptIncomingEditorDocument = (base: CanvasProject | undefined, incoming: CanvasProject, options: { openRules?: boolean } = {}) => {
         const live = liveEditorDocument();

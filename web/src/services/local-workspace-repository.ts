@@ -1,3 +1,4 @@
+import { preserveCanvasSyncDraft } from "@/services/canvas-sync-drafts";
 import { canvasDocumentBase, flushCanvasStorePersistence, useCanvasStore, type CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { ApiError, http } from "@/services/api/request";
 import { commitCanvasDocument, patchCanvasDocument } from "@/services/api/operations";
@@ -36,6 +37,10 @@ import {
     confirmRemoteDocument,
     flushAllPendingCanvasOverlapWrites,
     flushPendingCanvasOverlapWrite,
+    isCanvasEditorOpen,
+    readEditorDraft,
+    waitsForRefreshChoice,
+    releaseRefreshChoice,
     getUnconfirmedCanvasDiagnostic,
     hasUnconfirmedCanvasEdits,
     incompleteCanvasProjection,
@@ -225,6 +230,7 @@ async function commitLiveCanvasDocumentUnlocked(id: string, signal?: AbortSignal
     }
     await replayPendingCanvasProjection(id, scope, { throwOnFailure: true, onApplied: notifyCanvasRefresh });
     const journal = await loadCanvasOperationJournal(id, scope);
+    throwIfCanvasNotWritable(id, scope);
     let retriesLeft = MAX_COMMIT_REBASE_ATTEMPTS;
     let sent = false;
     if (journal.inFlight) {
@@ -257,6 +263,7 @@ async function queueAndSendLiveCanvasDocument(
     if (signal?.aborted || canvasDeleting.has(saveKey(scope, id))) {
         throw new CanvasBackendSubmitPausedError("画布正在删除，未提交");
     }
+    throwIfCanvasNotWritable(id, scope);
     const project = openLocalCanvasProject(id);
     if (!project) return undefined;
     if (project.summaryOnly) {
@@ -289,6 +296,7 @@ async function queueAndSendLiveCanvasDocument(
         }
     }
     await flushPendingCanvasOverlapWrite(id, scope);
+    let unsentOperationId: string | undefined;
     const queued = await updateCanvasOperationJournal(id, scope, (current) => {
         if (current.inFlight) return;
         if (current.confirmedSnapshot && sameCanvasDocument(current.confirmedSnapshot, settled) && !current.inFlight) return;
@@ -299,7 +307,9 @@ async function queueAndSendLiveCanvasDocument(
         );
         const patch = current.confirmedSnapshot ? buildCanvasDocumentPatch(current.confirmedSnapshot, settled, { forceHistorySnapshot: forceEpoch > 0 }) : null;
         if (current.confirmedSnapshot && !patch) return;
+        if (patch && isCanvasEditorOpen(id, scope)) patch.requireBaseRevision = true;
         const operationId = newCanvasCommitOperationId();
+        unsentOperationId = operationId;
         return {
             ...current,
             ...(forceEpoch > 0 ? { pendingForceHistorySnapshotEpoch: forceEpoch } : {}),
@@ -317,6 +327,12 @@ async function queueAndSendLiveCanvasDocument(
         };
     });
     if (!queued.inFlight) return undefined;
+    if (unsentOperationId && waitsForRefreshChoice(id, scope)) {
+        // An editor conflict can arrive while the durable operation is being written.
+        // This request has never left this function and is safe to remove.
+        await updateCanvasOperationJournal(id,scope,current => current.inFlight?.operationId === unsentOperationId
+            ? { ...current, inFlight:null } : undefined);
+    }
     if (signal?.aborted) throw new CanvasBackendSubmitPausedError("画布正在删除，未提交");
     throwIfCanvasNotWritable(id, scope);
     return sendCanvasDocumentCommit(id, queued.inFlight.operationId, queued.inFlight.payload, rebaseAllowed, signal);
@@ -567,10 +583,50 @@ export async function adoptServerConfirmedGenerationPatch(rawProject: CanvasProj
     });
 }
 
+export async function resolveCanvasRefreshChoice(id: string, action: "refresh" | "keep", signal?: AbortSignal) {
+    const scope = getActiveUserScope();
+    const selectedDraft = action === "refresh" ? readEditorDraft(id, scope) : null;
+    const assertUnchanged = () => {
+        signal?.throwIfAborted();
+        if (scope !== getActiveUserScope() || !sameCanvasDocument(selectedDraft ?? undefined, readEditorDraft(id, scope)))
+            throw new Error("读取期间又有本地修改，请重新选择");
+    };
+    await withCanvasProjection(scope, id, async () => {
+        await flushPendingCanvasOverlapWrite(id, scope);
+        const journal = await loadCanvasOperationJournal(id, scope);
+        if (!waitsForRefreshChoice(id, scope)) return;
+        if (journal.inFlight) throw new Error("等待在途保存完成后再试");
+        if (action === "refresh") {
+            const remote = await readLocalCanvasProjectFromBackend(id, signal);
+            signal?.throwIfAborted();
+            if (scope !== getActiveUserScope() || remote.id !== id || !openLocalCanvasProject(id) ||
+                (remote.revision ?? -1) < journal.confirmedRevision) throw new Error("最新画布尚未就绪，请重试");
+            const live = openLocalCanvasProject(id)!;
+            assertUnchanged();
+            await preserveCanvasSyncDraft(selectedDraft!, scope);
+            assertUnchanged();
+            const confirmed = await confirmRemoteDocument(remote, scope);
+            assertUnchanged();
+            const applied = { ...remote, viewport: live.viewport ?? remote.viewport };
+            applyLiveCanvasProject(id, applied, false);
+            notifyCanvasRefresh(applied, undefined);
+            await persistProjectedCanvas(id, scope, confirmed.pendingProjection?.identity, { throwOnFailure: true });
+        }
+        signal?.throwIfAborted();
+        await updateCanvasOperationJournal(id, scope, current => ({ ...current, waitingForRefreshChoice: undefined,
+            ...(action === "refresh" ? { pendingForceHistorySnapshotEpoch: undefined } : {}) }));
+        releaseRefreshChoice(id, scope);
+        if (action === "refresh") pendingForceHistorySnapshotEpochs.delete(saveKey(scope, id));
+        publishCanvasSaveProgress(id, scope);
+    });
+    if (action === "keep" && !signal?.aborted) await syncLocalCanvasProjectToBackend(id);
+}
+
 export function scheduleLocalCanvasBackendSync(id: string) {
     const scope = getActiveUserScope();
     const key = saveKey(scope, id);
     if (canvasDeleting.has(key)) return;
+    if (waitsForRefreshChoice(id, scope)) { publishCanvasSaveProgress(id, scope); return; }
     const existing = backendSaveTimers.get(key);
     if (existing) clearTimeout(existing);
     backendSaveTimers.set(key, setTimeout(() => {
@@ -626,11 +682,11 @@ export async function refreshLocalCanvasProjectIfChanged(id: string) {
             return undefined;
         }
         const response = await http.get<{ project: CanvasProject }>(`/canvas-projects/${encodeURIComponent(id)}`);
-        if (!response.project) return undefined;
+        if (scope !== getActiveUserScope() || response.project?.id !== id) return undefined;
         const remote = normalizeCanvasProjectGraph(response.project);
         if (existed && !openLocalCanvasProject(id)) return undefined;
         return withCanvasProjection(scope, id, async () => {
-            if (existed && !openLocalCanvasProject(id)) return undefined;
+            if (scope !== getActiveUserScope() || (existed && !openLocalCanvasProject(id))) return undefined;
             // 读取可能早于本机提交回执：在同一投影锁内对照已确认版本，相同或更旧的快照直接忽略。
             const outcome = await reconcileRemoteCanvasUnlocked({
                 id,
@@ -638,6 +694,7 @@ export async function refreshLocalCanvasProjectIfChanged(id: string) {
                 hadLive: Boolean(openLocalCanvasProject(id)) || existed,
                 onApplied: notifyCanvasRefresh,
             });
+            if (waitsForRefreshChoice(id, scope)) publishCanvasSaveProgress(id, scope);
             // 合并后仍有本地改动，或在途提交等待重放：排一次提交，不必等用户下一次编辑。
             if (outcome.kind === "deferred" || (outcome.kind === "applied" && outcome.unconfirmed)) scheduleLocalCanvasBackendSync(id);
             return outcome.kind === "applied" ? outcome.project : undefined;

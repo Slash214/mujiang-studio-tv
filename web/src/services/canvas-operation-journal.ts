@@ -41,6 +41,7 @@ export type CanvasOperationJournal = {
     confirmedSnapshot: CanvasProject | null;
     inFlight: CanvasInFlightCommit | null;
     pendingProjection: CanvasPendingProjection | null;
+    waitingForRefreshChoice?: boolean;
     pendingForceHistorySnapshotEpoch?: number;
 };
 
@@ -186,6 +187,7 @@ function parseCanvasOperationJournal(raw: unknown, scope: string, canvasId: stri
         inFlight: parseInFlight(raw.inFlight, canvasId),
         pendingProjection: parsePendingProjection(raw.pendingProjection, canvasId),
         ...(forceEpoch ? { pendingForceHistorySnapshotEpoch: forceEpoch } : {}),
+        ...(raw.waitingForRefreshChoice === true ? { waitingForRefreshChoice: true } : {}),
     };
 }
 
@@ -344,13 +346,14 @@ export async function markCanvasJournalForceHistorySnapshot(
     canvasId: string,
     scope = getActiveUserScope(),
     minEpoch?: number,
+    hold = false,
 ) {
     return updateCanvasOperationJournal(canvasId, scope, (current) => {
         const existing = current.pendingForceHistorySnapshotEpoch ?? 0;
         const nextEpoch = typeof minEpoch === "number" && Number.isInteger(minEpoch) && minEpoch > existing
             ? minEpoch
             : existing + 1;
-        return { ...current, pendingForceHistorySnapshotEpoch: nextEpoch };
+        return { ...current, pendingForceHistorySnapshotEpoch: nextEpoch, ...(hold ? { waitingForRefreshChoice: true } : {}) };
     });
 }
 

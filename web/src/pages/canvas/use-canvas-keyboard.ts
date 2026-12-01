@@ -165,7 +165,8 @@ export function useCanvasKeyboard({
             if (isTextEditingTarget) return;
             // 画布控件上的普通快捷键交给控件自己；但复制/粘贴属于画布，不能因为
             // 焦点停在控件按钮上就被吞掉。
-            if (!isClipboardShortcut && target?.closest("[data-canvas-no-zoom]")) return;
+            const isHistoryShortcut = isModifierShortcut && !event.altKey && (key === "z" || key === "y");
+            if (!isClipboardShortcut && !isHistoryShortcut && target?.closest("[data-canvas-no-zoom]")) return;
             if (event.altKey && event.shiftKey && !isModifierShortcut && key === "f") {
                 if (target?.closest(".ant-modal-wrap, .ant-dropdown, .ant-popover")) return;
                 event.preventDefault();

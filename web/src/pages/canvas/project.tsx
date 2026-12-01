@@ -170,7 +170,7 @@ function InfiniteCanvasPage() {
     const activeTasks = activeTaskQuery.tasks;
     const selectedNodeIdsRef = useRef(selectedNodeIds);
 
-    const { adoptExternalSnapshot, getHistoryCleanupContext, historyPausedRef, historyState, redoCanvas, resetHistory, undoCanvas } = useCanvasHistory({
+    const { adoptExternalSnapshot, recordNodeArrangement, getHistoryCleanupContext, historyPausedRef, historyState, redoCanvas, resetHistory, undoCanvas } = useCanvasHistory({
         pageUi,
         projectId,
         projectLoaded,
@@ -447,6 +447,7 @@ function InfiniteCanvasPage() {
     });
 
     const mediaSelection = useCanvasProjectMediaAndSelection({
+        recordNodeArrangement,
         projectId,
         linkedProjectId,
         readOnly,

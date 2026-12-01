@@ -1,3 +1,4 @@
+import { EXTERNAL_CANVAS_CONFLICT } from "@/services/canvas-revision-conflict";
 import { App, Button, Popover } from "antd";
 import { CheckCircle2, CircleAlert, LoaderCircle, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -5,7 +6,7 @@ import { exportCanvasProjects, exportCanvasProjectsByIds } from "@/lib/canvas/ca
 import { resolveWorkspaceExportCanvasIds } from "@/lib/canvas/canvas-workspace-project";
 import { ApiError } from "@/services/api/request";
 import { fetchExternalCanvasWrites, subscribeExternalCanvasEvent, undoExternalCanvasWrite, type ExternalCanvasWrite } from "@/services/canvas-external-writes";
-import { refreshLocalCanvasProjectIfChanged, syncLocalCanvasProjectToBackend } from "@/services/local-workspace-repository";
+import { refreshLocalCanvasProjectIfChanged, resolveCanvasRefreshChoice, syncLocalCanvasProjectToBackend } from "@/services/local-workspace-repository";
 import { loadCanvasProjectForEditing } from "@/services/local-workspace-sync";
 import { highlightAssistantNodes } from "./canvas-assistant-highlight";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
@@ -22,6 +23,7 @@ export type CanvasSyncStatusView = {
 /** 顶栏保存状态的文案与可用操作：只说这份画布现在是否已保存、失败时支持重试。 */
 export function canvasSyncStatusView(progress: Pick<SyncProjectProgress, "phase" | "message"> | undefined): CanvasSyncStatusView {
     const phase = progress?.phase;
+    if (phase === "conflict" && progress?.message === EXTERNAL_CANVAS_CONFLICT) return { label: "等待刷新选择", tone: "failed", detail: EXTERNAL_CANVAS_CONFLICT };
     if (phase === "error") return { label: "保存失败", tone: "failed", detail: "保存没有完成，修改仍保留在本机。", action: "retry-save" };
     if (phase === "pending" || phase === "saving" || phase === "uploading") return { label: "正在保存", tone: "saving", detail: "正在保存到本机。" };
     return { label: "已保存在本地", tone: "saved", detail: "画布已保存在本机。" };
@@ -37,6 +39,22 @@ export function CanvasSyncStatus({ projectId, onOpenVersions }: { projectId: str
     const progress = useSyncProgressStore((state) => state.syncingProjects[canvasSyncProgressKey(projectId)]);
     const localOnly = workspaceCapabilities().local;
     const [busy, setBusy] = useState(false);
+    const choiceRequest = useRef<AbortController | null>(null);
+    useEffect(() => {
+        setBusy(false);
+        return () => { choiceRequest.current?.abort(); choiceRequest.current = null; };
+    }, [projectId]);
+    async function resolveChoice(choice: "refresh" | "keep") {
+        if (choiceRequest.current) return;
+        const controller = new AbortController();
+        choiceRequest.current = controller;
+        setBusy(true);
+        try { await resolveCanvasRefreshChoice(projectId, choice, controller.signal); }
+        catch (error) { if (!controller.signal.aborted) message.error(error instanceof Error ? error.message : "操作失败，请重试"); }
+        finally {
+            if (choiceRequest.current === controller) { choiceRequest.current = null; setBusy(false); }
+        }
+    }
     const [statusOpen, setStatusOpen] = useState(false);
     const [externalWrites, setExternalWrites] = useState<ExternalCanvasWrite[]>([]);
     const [externalWriteOpen, setExternalWriteOpen] = useState(false);
@@ -138,6 +156,11 @@ export function CanvasSyncStatus({ projectId, onOpenVersions }: { projectId: str
 
     return (
         <>
+            {progress?.phase === "conflict" && progress.message === EXTERNAL_CANVAS_CONFLICT && <div role="alert" className="flex flex-wrap items-center gap-2">
+                <span>{view.detail} 刷新前的完整本地草稿可在版本记录中找回。</span>
+                <Button size="small" disabled={busy} onClick={() => void resolveChoice("refresh")}>备份草稿并刷新</Button>
+                <Button size="small" disabled={busy} onClick={() => void resolveChoice("keep")}>保留并保存本地编辑</Button>
+            </div>}
             {latestExternalWrite ? (
                 <Popover
                     trigger="click"
