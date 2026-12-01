@@ -31,6 +31,7 @@ const imageHeaderDecodeLimit = 2 << 20
 // the empty prefix mints a new generated identity (concurrent inlines stay isolated).
 type IngestOptions struct {
 	SkipInvalidDataURL bool
+	TrimBorders        bool
 	EnforceQuota       bool
 	IdentityPrefix     string
 }
@@ -150,6 +151,17 @@ func (i *Ingestor) ingestInline(userID string, item map[string]interface{}, raw,
 	kind := asset.NormalizeKind("", mimeType)
 	width, height := intValue(item["width"]), intValue(item["height"])
 	durationMs := int64(intValue(item["durationMs"]))
+	// Only canonical generation outputs are transformed. The recursive ingestor
+	// also stores video posters, nested thumbnails and legacy canvas media.
+	if kind == "image" && opts.TrimBorders && isGeneratedImagePath(path) &&
+		(item["dataUrl"] == raw || item["url"] == raw || item["content"] == raw) {
+		if trimmed, changed := asset.TrimGenerationImage(data); changed {
+			if err := i.checkMaxBytes(trimmed); err == nil {
+				data, mimeType = trimmed, "image/png"
+				width, height = imageDimensions(data)
+			}
+		}
+	}
 	if kind == "image" && (width <= 0 || height <= 0) {
 		width, height = imageDimensions(data)
 	}
@@ -209,6 +221,18 @@ func (i *Ingestor) probeGeneratedVideo(data []byte) (int, int, int64) {
 		return 0, 0, 0
 	}
 	return i.probeVideo(data)
+}
+
+func isGeneratedImagePath(path string) bool {
+	if path == "/image" {
+		return true
+	}
+	index, ok := strings.CutPrefix(path, "/images/")
+	if !ok {
+		return false
+	}
+	_, err := strconv.ParseUint(index, 10, 64)
+	return err == nil
 }
 
 func inlineIdentity(opts IngestOptions, path string) string {

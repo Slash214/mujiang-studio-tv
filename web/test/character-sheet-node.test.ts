@@ -18,9 +18,10 @@ test.each([
     expect(child.position.y).toBeGreaterThan(source.position.y + source.height);
     expect(child.position.x + child.width / 2).toBe(source.position.x + source.width / 2);
     expect(child.metadata).toMatchObject({
-        characterSheetSourceId: source.id, generationMode: "image", generationType: "edit", workflowProvider: "model",
+        characterSheetSourceId: source.id, trimBorders: true, generationMode: "image", generationType: "edit", workflowProvider: "model",
         model, size: "3:2", quality: "high", count: 1, prompt, composerContent: prompt, status: "idle",
     });
+    expect(source.metadata?.trimBorders).toBeUndefined();
     expect(child.metadata?.storageKey).toBeUndefined();
     expect(child.metadata?.content).toBeFalsy();
     expect(connection).toMatchObject({ fromNodeId: source.id, toNodeId: child.id });

@@ -59,6 +59,7 @@ func (d *Deliverer) Deliver(task model.Task) error {
 			storedByIndex[output.OutputIndex] = output
 		}
 	}
+	trimBorders := localtask.TrimBordersRequested(task.InputJSON)
 	var persistErr error
 	for i, output := range outputs {
 		if got, ok := storedByIndex[output.OutputIndex]; ok {
@@ -83,7 +84,7 @@ func (d *Deliverer) Deliver(task model.Task) error {
 		if d.media == nil || !localtask.PersistableArtifactURL(outputs[i].ProviderArtifactRef) {
 			continue
 		}
-		resource, err := d.media.PersistRemoteArtifact(task.UserID, outputs[i].MediaType, outputs[i].ProviderArtifactRef, task.ID+":"+fmt.Sprint(outputs[i].OutputIndex))
+		resource, err := d.media.PersistRemoteArtifact(task.UserID, outputs[i].MediaType, outputs[i].ProviderArtifactRef, task.ID+":"+fmt.Sprint(outputs[i].OutputIndex), trimBorders)
 		if err != nil {
 			persistErr = errors.Join(persistErr, err)
 			continue

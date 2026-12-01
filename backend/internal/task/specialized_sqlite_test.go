@@ -698,7 +698,7 @@ func TestPersistRemoteVideoArtifactStreamsToFileRestoresAudioAndCleansTemps(t *t
 		},
 	}
 
-	res, err := PersistRemoteGenerationArtifact(deps, "owner", "video", srv.URL+"/upscaled.mp4", "task-upscale-stream:0", 15*time.Second)
+	res, err := PersistRemoteGenerationArtifact(deps, "owner", "video", srv.URL+"/upscaled.mp4", "task-upscale-stream:0", 15*time.Second, false)
 	if err != nil {
 		t.Fatalf("PersistRemoteGenerationArtifact failed: %v", err)
 	}

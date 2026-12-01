@@ -118,11 +118,11 @@ func (a generationDeliveryMediaAdapter) deps() localtask.DeliveryMediaDeps {
 	}
 }
 
-func (a generationDeliveryMediaAdapter) PersistRemoteArtifact(userID, mediaType, artifactURL, identity string) (*model.Resource, error) {
+func (a generationDeliveryMediaAdapter) PersistRemoteArtifact(userID, mediaType, artifactURL, identity string, trimBorders bool) (*model.Resource, error) {
 	if a.service == nil {
 		return nil, errors.New("generation media adapter is not initialized")
 	}
-	return localtask.PersistRemoteGenerationArtifact(a.deps(), userID, mediaType, artifactURL, identity, generationDownloadTimeout)
+	return localtask.PersistRemoteGenerationArtifact(a.deps(), userID, mediaType, artifactURL, identity, generationDownloadTimeout, trimBorders)
 }
 
 func (a generationDeliveryMediaAdapter) decodeGenerationArtifact(userID, identity, mediaType, artifactURL string) (string, []byte, string, string, int, int, int64, error) {
