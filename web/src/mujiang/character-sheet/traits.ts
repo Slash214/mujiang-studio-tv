@@ -36,4 +36,3 @@ export function recordCharacterTraits(nodes: CanvasNodeData[], sheetId: string, 
         ? { ...node, metadata: { ...node.metadata, characterTraits: { ...node.metadata?.characterTraits, ...traits } } }
         : node);
 }
-
