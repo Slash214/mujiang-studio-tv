@@ -27,6 +27,7 @@ export function nearestDisplayFrames(seconds: number, index: number) {
 export function continuityPlan(rows: StoryboardRow[], selected: string[], frames: number[], images?: {
     firstFrameNodeId?: string;
     byShot: Map<string, string[]>;
+    firstPanelNodeIds?:string[];
 }) {
     const ordered = adjacentShots(rows, selected);
     if (ordered.length > 4) throw new Error("一次最多生成 4 个连续分镜，请分批提交");
@@ -40,7 +41,7 @@ export function continuityPlan(rows: StoryboardRow[], selected: string[], frames
         cursor += frames[index];
         return { ...(images && {referenceNodeIds: images.byShot.get(row.id) ?? []}), id: row.id, shotNumber: row.shotNumber, prompt, frames: frames[index], contextFrames: index ? continuityContext : 0, startFrame, endFrame: cursor };
     });
-    return {version: 1 as const, fps: 24 as const, rootSeed: 42001, ...(images?.firstFrameNodeId && {firstFrameNodeId: images.firstFrameNodeId}), shots};
+    return {...(images?.firstPanelNodeIds && {firstPanelNodeIds:images.firstPanelNodeIds}), version: 1 as const, fps: 24 as const, rootSeed: 42001, ...(images?.firstFrameNodeId && {firstFrameNodeId: images.firstFrameNodeId}), shots};
 }
 
 export type ContinuityPlan = ReturnType<typeof continuityPlan> & { imageSlotNodeIds?:string[] };

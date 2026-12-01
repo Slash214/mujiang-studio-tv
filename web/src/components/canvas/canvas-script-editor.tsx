@@ -1,3 +1,6 @@
+import { t8ActionWarning } from "../../../../plugins/mujiang-comfyui/lib/t8-prompt.mjs";
+import { T8RowPreview } from "@/mujiang/storyboard/t8-row-preview";
+import type { T8ProjectStyle } from "@/mujiang/storyboard/t8-row-prompt";
 import { LocalImageControls } from "@/mujiang/comfyui/local-image-controls";
 import { isLocalImageId } from "@/mujiang/comfyui/image-workflows";
 import { workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
@@ -16,7 +19,7 @@ import { useEffectiveConfig } from "@/stores/use-config-store";
 import { createStoryboardRow } from "@/lib/canvas/canvas-project-domain";
 import { applyAssetsToStoryboardRows, collectSelectedBindableAssetNodes } from "@/lib/canvas/canvas-storyboard-assets";
 import { resolveStoryboardVisibleColumns } from "@/lib/canvas/canvas-storyboard-columns";
-import type { CanvasNodeData, StoryboardColumn, StoryboardRow, StoryboardVideoInputMode } from "@/types/canvas";
+import type { CanvasConnection, CanvasNodeData, StoryboardColumn, StoryboardRow, StoryboardVideoInputMode } from "@/types/canvas";
 
 const EMPTY_STORYBOARD_ROWS: StoryboardRow[] = [];
 
@@ -77,6 +80,7 @@ export function CanvasScriptEditor({
     node,
     nodes,
     selectedCanvasNodeIds,
+    connections = [],
     projectDefaults,
     readOnly = false,
     open,
@@ -91,7 +95,8 @@ export function CanvasScriptEditor({
     node: CanvasNodeData | null;
     nodes: CanvasNodeData[];
     selectedCanvasNodeIds?: Iterable<string>;
-    projectDefaults?: { defaultImageModel?: string; aspectRatio?: string };
+    connections?: CanvasConnection[];
+    projectDefaults?: T8ProjectStyle & {defaultImageModel?:string};
     readOnly?: boolean;
     open: boolean;
     onClose: () => void;
@@ -100,11 +105,12 @@ export function CanvasScriptEditor({
     onGenerateImages: (rowIds: string[]) => void;
     onGenerateVideos: (rowIds: string[]) => void;
     onRegenerateContinuity?: (edit:ShotRevision) => void;
-    onGenerateContinuity?: (rowIds:string[], frames:number[]) => void;
+    onGenerateContinuity?: (rowIds:string[], frames:number[]) => Promise<void> | void;
     onVideoInputModeChange: (mode: StoryboardVideoInputMode) => void;
 }) {
     const { message } = App.useApp();
     const [query, setQuery] = useState("");
+    const [previewId,setPreviewId] = useState<string>();
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const rows = node?.metadata?.storyboard?.rows || EMPTY_STORYBOARD_ROWS;
     const visibleColumns = resolveStoryboardVisibleColumns(node?.metadata?.storyboard?.visibleColumns, rows, node?.metadata?.storyboardVisibleColumnsCustomized);
@@ -203,6 +209,18 @@ export function CanvasScriptEditor({
                     />
                 ),
         }));
+    columns.push({
+        title:"T8 提示词",key:"t8Prompt",width:170,
+        render:(_,row) => {
+            const warning = t8ActionWarning(row);
+            return <div className="grid gap-1">
+                <Button size="small" aria-expanded={previewId===row.id} onClick={()=>setPreviewId(previewId===row.id ? undefined : row.id)}>
+                    {previewId===row.id ? "收起预览" : "查看编译提示词"}
+                </Button>
+                {warning && <span className="rounded bg-amber-100 px-1.5 py-1 text-xs text-amber-900">{warning}</span>}
+            </div>;
+        },
+    });
     if (!readOnly) columns.push({
         title: "生图模型 / 画幅", key: "imageModel", width: 200,
         render: (_, row) => {
@@ -286,6 +304,11 @@ export function CanvasScriptEditor({
                 sticky
                 pagination={false}
                 scroll={{ x: Math.max(900, columns.length * 180), y: "calc(78vh - 170px)" }}
+                expandable={{expandedRowKeys:previewId ? [previewId] : [],showExpandColumn:false,
+                    expandedRowRender:row=>node && <T8RowPreview row={row} nodes={nodes} script={node} connections={connections}
+                        project={projectDefaults} readOnly={readOnly}
+                        segmentIndex={Math.max(0,(selectedIds.length>=2 ? rows.filter(item=>selectedIds.includes(item.id)) : rows).findIndex(item=>item.id===row.id))}
+                        onEdit={value=>updateRow(row.id,{t8PromptOverride:value})}/>}}
                 dataSource={filteredRows}
                 columns={columns}
                 rowSelection={readOnly ? undefined : { selectedRowKeys: selectedIds, onChange: (keys) => setSelectedIds(keys.map(String)) }}

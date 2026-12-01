@@ -139,6 +139,7 @@ export type StoryboardCharacterReference = {
 };
 
 export type StoryboardRow = {
+    t8PromptOverride?: string;
     id: string;
     videoModel?: string;
     imageModel?: string;
@@ -325,6 +326,7 @@ export type CanvasNodeMetadata = {
     fontSize?: number;
     generationMode?: CanvasGenerationMode;
     generationType?: CanvasImageGenerationType;
+    t8StoryboardPrompt?: string;
     characterSheetSourceId?: string;
     characterSheetTemplate?: string;
     characterTraits?: import("@/mujiang/character-sheet/traits").CharacterTraits;

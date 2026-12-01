@@ -27,6 +27,8 @@ import { buildStoryboardAssetCatalog } from "@/lib/canvas/canvas-storyboard-asse
 import { resolveStoryboardGenerationContext } from "@/lib/canvas/canvas-storyboard-context";
 import { adjacentShots, continuityPlan } from "@/mujiang/storyboard/continuity";
 import { makeRevisionNode, type ShotRevision } from "@/mujiang/storyboard/continuity-replay";
+import { compiledT8Row, t8RowInput } from "@/mujiang/storyboard/t8-row-prompt";
+import { H3_ALLROUND_WORKFLOW_ID, workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
 import { continuityModel } from "@/mujiang/storyboard/continuity-model";
 import { storyboardCostTargets } from "@/lib/canvas/canvas-storyboard-cost";
 // MUJIANG:BEGIN
@@ -419,7 +421,32 @@ export function useCanvasStoryboard({
     }, [connectionsRef, effectiveConfig, enqueueGenerationBatch, ensureScriptImageNodes, confirmGenerationSubmission, isAiConfigReady, message, nodesRef, domainProjectId, projectDefaults.data]);
 
     // MUJIANG:BEGIN
-    const createScriptVideoNodes = useCallback((nodeId: string, silent = false, rowIds?: string[]) => {
+    const createScriptVideoNodes = useCallback(async (nodeId: string, silent = false, rowIds?: string[]) => {
+        const source = nodesRef.current.find(n => n.id === nodeId);
+        if (!source) return;
+        const prepared = new Map<string,{prompt:string; inputs:ReturnType<typeof t8RowInput>}>();
+        try {
+            await Promise.all((source.metadata?.storyboard?.rows || []).filter(row => !rowIds?.length || rowIds.includes(row.id)).map(async row => {
+                const video = nodesRef.current.find(n => n.id === row.videoNodeId);
+                const settings = storyboardVideoSettings(effectiveConfig,video,row);
+                if (workflowIdFromPluginModel(settings.model) !== H3_ALLROUND_WORKFLOW_ID) return;
+                if (domainProjectId && !projectDefaults.data) throw new Error("尚未读取项目画风，请稍后重试");
+                const inputs = t8RowInput(row,source,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,
+                    {firstFrameId:settings.videoStartFrameNodeId,aspectRatio:video?.metadata?.size,seconds:Number(settings.seconds)});
+                prepared.set(row.id,{prompt:(await compiledT8Row(inputs.input)).prompt,inputs});
+            }));
+            const latest = nodesRef.current.find(n=>n.id===nodeId);
+            for (const [id,previous] of prepared) {
+                const row = latest?.metadata?.storyboard?.rows.find(item=>item.id===id);
+                if (!latest || !row) throw new Error("分镜已删除，请检查后重新提交");
+                const video = nodesRef.current.find(n=>n.id===row.videoNodeId);
+                const settings = storyboardVideoSettings(effectiveConfig,video,row);
+                const current = t8RowInput(row,latest,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,
+                    {firstFrameId:settings.videoStartFrameNodeId,aspectRatio:video?.metadata?.size,seconds:Number(settings.seconds)});
+                if (workflowIdFromPluginModel(settings.model)!==H3_ALLROUND_WORKFLOW_ID || JSON.stringify(current)!==JSON.stringify(previous.inputs))
+                    throw new Error("分镜在编译期间已更新，请检查后重新提交");
+            }
+        } catch (error) { message.warning((error as Error).message); return; }
         const scriptNode = nodesRef.current.find((node) => node.id === nodeId && node.type === CanvasNodeType.Script);
         const allRows = scriptNode?.metadata?.storyboard?.rows || [];
         const rows = rowIds?.length ? allRows.filter((row) => rowIds.includes(row.id)) : allRows;
@@ -431,21 +458,27 @@ export function useCanvasStoryboard({
         const videoNodeByRowId = new Map<string, string>();
         let createdCount = 0;
         rows.forEach((row, index) => {
-            const prompt = (row.videoMotionPrompt || row.plotDescription).trim();
+            const compiled = prepared.get(row.id);
+            const prompt = compiled?.prompt ?? (row.videoMotionPrompt || row.plotDescription).trim();
             const existingIndex = row.videoNodeId ? nextNodes.findIndex((node) => node.id === row.videoNodeId && node.type === CanvasNodeType.Video) : -1;
             const existing = existingIndex >= 0 ? nextNodes[existingIndex] : undefined;
             const settings = storyboardVideoNodePatch(existing, row);
-            const referenceIds = storyboardRowReferenceNodeIds(scriptNode, { ...row, imageNodeId: settings.videoStartFrameNodeId }, nextNodes, nextConnections, Boolean(settings.videoStartFrameNodeId), existing?.id, CanvasNodeType.Video);
+            const pictures = compiled ? [...new Set([...(settings.videoStartFrameNodeId ? [settings.videoStartFrameNodeId] : []), ...compiled.inputs.referenceIds])] : undefined;
+            const t8Metadata = compiled ? {
+                t8StoryboardPrompt:prompt, promptTemplateOperation:undefined, promptTemplateVariables:undefined,
+                providerOptions:{...existing?.metadata?.providerOptions,"mujiang-comfyui":{...existing?.metadata?.providerOptions?.["mujiang-comfyui"],pictureNodeIds:pictures,firstPanelNodeIds:compiled.inputs.firstPanelNodeIds}},
+            } : {t8StoryboardPrompt:undefined, ...storyboardPromptTemplateMetadata(row,"video")};
+            const referenceIds = pictures ?? storyboardRowReferenceNodeIds(scriptNode, { ...row, imageNodeId: settings.videoStartFrameNodeId }, nextNodes, nextConnections, Boolean(settings.videoStartFrameNodeId), existing?.id, CanvasNodeType.Video);
             const composerContent = storyboardComposerContent(prompt, referenceIds, nextNodes);
             if (existingIndex >= 0) {
                 const existing = nextNodes[existingIndex];
                 const existingMetadata = existing.metadata?.content ? existing.metadata : resetGenerationTaskMetadata(existing.metadata);
-                nextNodes[existingIndex] = { ...existing, metadata: { ...existingMetadata, prompt, composerContent, ...settings, ...storyboardPromptTemplateMetadata(row, "video"), shotIndex: row.shotNumber, workflowKind: "shot", workflowTitle: `镜头 ${row.shotNumber} 视频`, generationMode: "video" } };
+                nextNodes[existingIndex] = { ...existing, metadata: { ...existingMetadata, prompt, composerContent, ...settings, ...t8Metadata, shotIndex: row.shotNumber, workflowKind: "shot", workflowTitle: `镜头 ${row.shotNumber} 视频`, generationMode: "video" } };
                 nextConnections = reconcileStoryboardTargetConnections(nextConnections, scriptNode, row, existing.id, referenceIds);
                 videoNodeByRowId.set(row.id, existing.id);
                 return;
             }
-            const videoNode = createCanvasNode(CanvasNodeType.Video, { x: startLeft + videoSpec.width / 2, y: scriptNode.position.y + index * (videoSpec.height + 36) + videoSpec.height / 2 }, { prompt, composerContent, ...settings, ...storyboardPromptTemplateMetadata(row, "video"), workflowKind: "shot", workflowTitle: `镜头 ${row.shotNumber} 视频`, shotIndex: row.shotNumber, generationMode: "video", status: NODE_STATUS_IDLE });
+            const videoNode = createCanvasNode(CanvasNodeType.Video, { x: startLeft + videoSpec.width / 2, y: scriptNode.position.y + index * (videoSpec.height + 36) + videoSpec.height / 2 }, { prompt, composerContent, ...settings, ...t8Metadata, workflowKind: "shot", workflowTitle: `镜头 ${row.shotNumber} 视频`, shotIndex: row.shotNumber, generationMode: "video", status: NODE_STATUS_IDLE });
             videoNode.title = `镜头 ${row.shotNumber} · 视频`;
             nextNodes.push(videoNode);
             nextConnections = reconcileStoryboardTargetConnections(nextConnections, scriptNode, row, videoNode.id, referenceIds);
@@ -470,7 +503,7 @@ export function useCanvasStoryboard({
         setConnections(nextConnections);
         if (!silent) message.success(createdCount ? `已创建 ${createdCount} 个视频节点` : "已同步现有视频节点的提示词");
         return Array.from(videoNodeByRowId, ([rowId, nodeId]) => ({ rowId, nodeId }));
-    }, [connectionsRef, effectiveConfig, message, nodesRef, setConnections, setNodes]);
+    }, [connectionsRef, effectiveConfig, message, nodesRef, setConnections, setNodes,domainProjectId,projectDefaults.data]);
     // MUJIANG:END
 
 
@@ -505,14 +538,14 @@ export function useCanvasStoryboard({
             nodesRef.current.find((item) => item.id === row.videoNodeId) !== nodes.find((item) => item.id === row.videoNodeId))) {
             return message.info("所选分镜已更新，请重新确认生成");
         }
-        const batch = createScriptVideoNodes(nodeId, true, targets.map(({ row }) => row.id));
+        const batch = await createScriptVideoNodes(nodeId, true, targets.map(({ row }) => row.id));
         if (!batch?.length) return;
         pageUi.getState().setSelectedNodeIds(new Set(batch.map(({ nodeId }) => nodeId)));
         if (enqueueGenerationBatch(nodeId, "storyboard_video", batch)) message.success("镜头视频已加入生成队列");
     }, [connectionsRef, confirmGenerationSubmission, createScriptVideoNodes, effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, nodesRef, pageUi]);
     // MUJIANG:END
 
-    const generateContinuousShots = useCallback((nodeId: string, rowIds: string[], frames: number[]) => {
+    const generateContinuousShots = useCallback(async (nodeId: string, rowIds: string[], frames: number[]) => {
         const script = nodesRef.current.find(node => node.id === nodeId);
         const rows = script?.metadata?.storyboard?.rows;
         if (!script || !rows) throw new Error("分镜表已关闭，请重新打开后提交");
@@ -521,15 +554,24 @@ export function useCanvasStoryboard({
         const readyImages = new Set(nodesRef.current.filter(node => node.type === CanvasNodeType.Image &&
             (node.metadata?.content || node.metadata?.storageKey)).map(node => node.id));
         if (first.imageNodeId && !readyImages.has(first.imageNodeId)) throw new Error("首镜绑定的首帧还未就绪，请先生成或解除绑定");
-        const byShot = new Map(ordered.map(row => [row.id,
-            storyboardRowReferenceNodeIds(script, row, nodesRef.current, connectionsRef.current, false, row.videoNodeId, CanvasNodeType.Image)
-                .filter(id => readyImages.has(id))]));
+        if (domainProjectId && !projectDefaults.data) throw new Error("尚未读取项目画风，请稍后重试");
+        const inputs = ordered.map((row,i)=>t8RowInput(row,script,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,
+            {firstFrameId:i===0 ? first.imageNodeId : undefined,continuing:i>0,aspectRatio:"16:9",seconds:frames[i]/24}));
+        const byShot = new Map(ordered.map((row,i) => [row.id,inputs[i].referenceIds]));
         const referenceIds = [...new Set([...(first.imageNodeId ? [first.imageNodeId] : []), ...Array.from(byShot.values()).flat()])];
         if (!referenceIds.length) throw new Error("请为连续段绑定首帧或角色、场景参考图");
         if (referenceIds.length > 16 || ordered.some((row, i) => (byShot.get(row.id)?.length ?? 0) + (i === 0 && first.imageNodeId ? 1 : 0) > 9)) {
             throw new Error("连续段最多接入 16 张不同图片，每镜最多 9 张（含首帧）");
         }
         const timeline = continuityPlan(rows, rowIds, frames, {firstFrameNodeId:first.imageNodeId, byShot});
+        const prompts = await Promise.all(inputs.map(({input})=>compiledT8Row(input)));
+        const latest = nodesRef.current.find(node=>node.id===nodeId);
+        const currentRows = adjacentShots(latest?.metadata?.storyboard?.rows ?? [],rowIds);
+        if (!latest || currentRows.some((row,i)=>row.id!==ordered[i].id || JSON.stringify(t8RowInput(row,latest,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,
+            {firstFrameId:i===0 ? row.imageNodeId : undefined,continuing:i>0,aspectRatio:"16:9",seconds:frames[i]/24}))!==JSON.stringify(inputs[i])))
+            throw new Error("分镜在编译期间已更新，请检查后重新提交");
+        timeline.shots.forEach((shot,i)=>{shot.prompt = prompts[i].prompt;});
+        timeline.firstPanelNodeIds = [...new Set(inputs.flatMap(item=>item.firstPanelNodeIds))];
         const firstVideo = nodesRef.current.find(node => node.id === first.videoNodeId);
         const model = continuityModel(effectiveConfig, firstVideo?.metadata?.model);
         if (!model || !isAiConfigReady(effectiveConfig, model)) throw new Error("请先在本机生成启用一个 ComfyUI 视频工作流");
@@ -552,7 +594,7 @@ export function useCanvasStoryboard({
         setConnections(edges);
         if (!enqueueGenerationBatch(nodeId,"storyboard_video",[{rowId:first.id,nodeId:owner.id}])) throw new Error("生成队列未接受连续段，请检查正在运行的批次");
         message.success("已将 " + timeline.shots.length + " 个连续分镜加入队列");
-    }, [effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, nodesRef, connectionsRef, setNodes, setConnections]);
+    }, [effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, nodesRef, connectionsRef, setNodes, setConnections,domainProjectId,projectDefaults.data]);
 
     const regenerateContinuousShot = useCallback((scriptId:string, edit:ShotRevision) => {
         const runner = makeRevisionNode(nodesRef.current, scriptId, edit);

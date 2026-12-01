@@ -4,7 +4,7 @@ import type { StoryboardRow } from "@/types/canvas";
 import { adjacentShots, continuityPlan, displayFrameOptions, nearestDisplayFrames } from "./continuity";
 
 export function ContinuityButton({rows,selected,disabled,onGenerate}: {
-    rows:StoryboardRow[]; selected:string[]; disabled:boolean; onGenerate:(ids:string[], frames:number[]) => void;
+    rows:StoryboardRow[]; selected:string[]; disabled:boolean; onGenerate:(ids:string[], frames:number[]) => Promise<void> | void;
 }) {
     const {message} = App.useApp();
     const [plan, setPlan] = useState<{ids:string[];frames:number[]}>();
@@ -16,18 +16,20 @@ export function ContinuityButton({rows,selected,disabled,onGenerate}: {
             setPlan({ids:ordered.map(r=>r.id), frames:ordered.map((r,i)=>nearestDisplayFrames(r.durationSeconds,i))});
         } catch (error) { message.warning((error as Error).message); }
     };
-    const confirm = () => {
-        if (!plan) return;
+    const [submitting, setSubmitting] = useState(false);
+    const confirm = async () => {
+        if (!plan || submitting) return;
+        setSubmitting(true);
         try {
             continuityPlan(rows,plan.ids,plan.frames);
-            onGenerate(plan.ids,plan.frames);
+            await onGenerate(plan.ids,plan.frames);
             setPlan(undefined);
-        } catch (error) { setErrorMessage((error as Error).message); }
+        } catch (error) { setErrorMessage((error as Error).message); } finally { setSubmitting(false); }
     };
     const total = plan?.frames.reduce((a,b)=>a+b,0) ?? 0;
     return <>
         <Button disabled={disabled || selected.length < 2} onClick={start}>生成连续段</Button>
-        <Modal title="T8 连续段" open={Boolean(plan)} onCancel={()=>setPlan(undefined)} onOk={confirm} okText="生成整段">
+        <Modal title="T8 连续段" open={Boolean(plan)} onCancel={()=>setPlan(undefined)} onOk={confirm} confirmLoading={submitting} okText="生成整段">
             {plan?.ids.map((id,i)=><label key={id} className="my-2 flex items-center justify-between gap-4">
                 镜头 {rows.find(row=>row.id===id)?.shotNumber} · 展示帧数
                 <Select value={plan.frames[i]} options={displayFrameOptions(i).map(f=>({value:f,label:`${f} 帧 · ${(f/24).toFixed(3)} 秒`}))}
