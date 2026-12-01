@@ -36,7 +36,7 @@ export function ContinuityButton({rows,selected,disabled,onGenerate}: {
                     onChange={(frames:number)=>setPlan({...plan,frames:plan.frames.map((v,j)=>i===j ? frames : v)})}/>
             </label>)}
             {errorMessage && <p role="alert" className="text-red-600">{errorMessage}</p>}
-            <p>共 {total} 帧 · {(total/24).toFixed(3)} 秒 · 24 fps。续镜另取前一镜末尾 39 帧作为上下文。</p>
+            <p>共 {total} 帧 · {(total/24).toFixed(3)} 秒 · 24 fps。续镜使用 Director 的 22 帧衔接。</p>
         </Modal>
     </>;
 }

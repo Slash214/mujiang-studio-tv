@@ -2,7 +2,7 @@ import type { CanvasNodeData, CanvasNodeMetadata, StoryboardRow } from "@/types/
 import { deliverRevision } from "./continuity-replay";
 import presets from "../../../../plugins/mujiang-comfyui/presets.json";
 
-export const continuityContext = 39;
+export const continuityContext = 22;
 export const continuityFPS = 24;
 
 export function adjacentShots(rows: StoryboardRow[], selected: string[]) {
@@ -14,8 +14,8 @@ export function adjacentShots(rows: StoryboardRow[], selected: string[]) {
     return ordered;
 }
 
-export function displayFrameOptions(index: number) {
-    return presets.durations.map(({ frames }) => frames - (index ? continuityContext : 0));
+export function displayFrameOptions(_index: number) {
+    return presets.durations.map(({ frames }) => frames);
 }
 
 export function nearestDisplayFrames(seconds: number, index: number) {
@@ -41,7 +41,7 @@ export function continuityPlan(rows: StoryboardRow[], selected: string[], frames
         cursor += frames[index];
         return { ...(images && {referenceNodeIds: images.byShot.get(row.id) ?? []}), id: row.id, shotNumber: row.shotNumber, prompt, frames: frames[index], contextFrames: index ? continuityContext : 0, startFrame, endFrame: cursor };
     });
-    return {...(images?.firstPanelNodeIds && {firstPanelNodeIds:images.firstPanelNodeIds}), version: 1 as const, fps: 24 as const, rootSeed: 42001, ...(images?.firstFrameNodeId && {firstFrameNodeId: images.firstFrameNodeId}), shots};
+    return {...(images?.firstPanelNodeIds && {firstPanelNodeIds:images.firstPanelNodeIds}), version: 2 as const, fps: 24 as const, rootSeed: 42001, ...(images?.firstFrameNodeId && {firstFrameNodeId: images.firstFrameNodeId}), shots};
 }
 
 export type ContinuityPlan = ReturnType<typeof continuityPlan> & { imageSlotNodeIds?:string[] };

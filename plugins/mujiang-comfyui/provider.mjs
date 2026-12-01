@@ -1,3 +1,4 @@
+import {prepareDirectorSequence} from "./lib/director-sequence.mjs";
 import { prepareH3Image } from "./lib/h3-image.mjs";
 import { prepareAllround } from "./lib/allround.mjs";
 import {oldSavedSegment} from "./lib/saved-segment.mjs";
@@ -162,9 +163,11 @@ async function preparePrompt(request, ctx) {
 
 /** @type {import("@beeftv/plugin-sdk").ProviderModule["submit"]} */
 export async function submit(request, ctx) {
-  if (request.providerOptions?.["mujiang-comfyui"]?.timeline) return queueSequence(request,ctx,{info:objectInfo,upload,json:comfyJSON});
+  const sequence = request.providerOptions?.["mujiang-comfyui"]?.timeline;
+  if (sequence && sequence.version !== 2) return queueSequence(request,ctx,{info:objectInfo,upload,json:comfyJSON});
   // 没提交就出错是确定的失败，要把原因告诉用户；抛出去会被当成「提交结果不明」。
-  const ready = await preparePrompt(request, ctx).catch((error) => {
+  const prepare = async () => sequence ? prepareDirectorSequence(request, await objectInfo(ctx,true), (ref,name)=>upload(ctx,ref,name), ctx.signal) : preparePrompt(request,ctx);
+  const ready = await prepare().catch((error) => {
     if (ctx.signal?.aborted) throw error;
     return { status: "failed", message: error.message };
   });
