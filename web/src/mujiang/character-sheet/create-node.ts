@@ -3,7 +3,8 @@ import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
-export function buildCharacterSheetDraft(source: CanvasNodeData, model: string, prompt: string) {
+export function buildCharacterSheetDraft(source: CanvasNodeData, model: string, template: string) {
+    const prompt = template.replaceAll("{画风}", "电影级写实三维角色渲染，类似虚幻引擎5角色渲染，皮肤细腻真实，布料材质与刺绣细节清晰，边缘锐利干净");
     const { height } = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
     const child = createCanvasNode(CanvasNodeType.Image, {
         x: source.position.x + source.width / 2,

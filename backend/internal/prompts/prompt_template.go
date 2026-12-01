@@ -85,6 +85,19 @@ func (s *Service) EnsureDefaultPromptTemplates() error {
 			return err
 		}
 		if count > 0 {
+			if definition.Operation == OperationCharacterFourViewSheet {
+				active, err := s.repo.ActivePromptTemplate(definition.Operation)
+				if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+					return err
+				}
+				if active != nil && active.CreatedBy == "" && active.Version == 1 && active.Content != definition.DefaultContent {
+					active.Content = definition.DefaultContent
+					active.UpdatedAt = time.Now()
+					if err := s.repo.SavePromptTemplate(active); err != nil {
+						return err
+					}
+				}
+			}
 			if definition.Operation == OperationStoryboardVideo {
 				active, activeErr := s.repo.ActivePromptTemplate(definition.Operation)
 				if activeErr == nil && active.CreatedBy == "" && strings.HasPrefix(active.Content, legacyStoryboardVideoPromptPreamble) {

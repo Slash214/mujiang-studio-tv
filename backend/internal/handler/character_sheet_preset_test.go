@@ -58,12 +58,15 @@ func TestCharacterSheetPresetLoadEditAndReset(t *testing.T) {
 		return decoded.Data.Content
 	}
 	builtin := call("GET", "")
-	for _, field := range []string{"{角色名}", "{服装}", "{标志物}", "{鞋}", "正面", "左侧面", "背面", "右侧面"} {
+	for _, field := range []string{"{角色名}", "{服装}", "{标志物}", "{鞋}", "{画风}", "唯一出现脸", "下巴以下", "90度侧面", "背面全身服装图"} {
 		if !strings.Contains(builtin, field) {
 			t.Fatalf("builtin lacks %s", field)
 		}
 	}
 	call("PATCH", `{"mode":"rewrite","content":"我的模板 {角色名}"}`)
+	if err := db.Model(&model.PromptTemplate{}).Where("operation = ?", "character_four_view_sheet").Update("content", "旧版内置四视图").Error; err != nil {
+		t.Fatal(err)
+	}
 	router = newRouter()
 	if got := call("GET", ""); got != "我的模板 {角色名}" {
 		t.Fatalf("saved template = %q", got)

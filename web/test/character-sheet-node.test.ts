@@ -11,7 +11,7 @@ test.each([
     source.title = title;
     source.parentId = "cast";
     const prompt = "角色 {角色名}\n{服装}、{标志物}、{鞋}";
-    const model = "local::gpt-image-2.5";
+    const model = "local::gpt-image-2.5-flare";
     const { child, connection } = buildCharacterSheetDraft(source, model, prompt);
     expect(child.title).toBe(expected);
     expect(child.parentId).toBe(source.parentId);
@@ -24,4 +24,12 @@ test.each([
     expect(child.metadata?.storageKey).toBeUndefined();
     expect(child.metadata?.content).toBeFalsy();
     expect(connection).toMatchObject({ fromNodeId: source.id, toNodeId: child.id });
+});
+
+test("prefills only the drawing style when creating a draft", () => {
+    const source = createCanvasNode(CanvasNodeType.Image, { x: 0, y: 0 });
+    const { child } = buildCharacterSheetDraft(source, "demo", "{角色名} {鞋} {画风}");
+    expect(child.metadata?.prompt).toBe("{角色名} {鞋} 电影级写实三维角色渲染，类似虚幻引擎5角色渲染，皮肤细腻真实，布料材质与刺绣细节清晰，边缘锐利干净");
+    expect(child.metadata?.composerContent).toBe(child.metadata?.prompt);
+    expect(buildCharacterSheetDraft(source, "demo", "自定义水彩画风").child.metadata?.prompt).toBe("自定义水彩画风");
 });
