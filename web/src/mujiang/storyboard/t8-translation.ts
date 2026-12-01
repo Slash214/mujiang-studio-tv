@@ -22,7 +22,12 @@ async function modelFile(filename: string, sha: string) {
         throw new Error("本地中译英模型校验失败，请重试");
     }
     if (!cached) await cache?.put(url,new Response(buffer)).catch(() => {});
-    return new Response(new Blob([buffer]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+    if (typeof DecompressionStream !== "undefined") {
+        return new Response(new Blob([buffer]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+    }
+    // Older desktop WebViews support WASM but have no native gzip streams.
+    const { gunzipSync } = await import("fflate");
+    return new Uint8Array(gunzipSync(new Uint8Array(buffer))).buffer;
 }
 
 type LocalTranslator = { translate(input:{from:string;to:string;text:string}):Promise<{target:{text:string}}> };
