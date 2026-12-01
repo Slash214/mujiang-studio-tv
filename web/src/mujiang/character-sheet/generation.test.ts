@@ -51,6 +51,11 @@ test("默认使用首个启用的 gpt-image 原名，显式选择可覆盖并清
     assert.equal(characterSheetModel(auto), "image::gpt-image-2.5-flare");
     const chosen = { ...auto, characterSheetModel: "image::dall-e-3" };
     assert.equal(buildGenerationConfig(chosen, sheet, "image").model, "image::dall-e-3");
+    const existing = { ...sheet, metadata: { ...sheet.metadata, model: "image::gpt-image-other" } };
+    assert.equal(buildGenerationConfig(chosen, existing, "image").model, "image::gpt-image-other");
+    const legacy = { ...sheet, metadata: { ...sheet.metadata, model: "image::gpt-image-2.5" } };
+    assert.equal(buildGenerationConfig(chosen, legacy, "image").model, "image::dall-e-3");
+    assert.equal(buildGenerationConfig(auto, legacy, "image").model, "image::gpt-image-2.5-flare");
     assert.equal(characterSheetModel({ ...chosen, characterSheetModel: "" }), "image::gpt-image-2.5-flare");
     assert.equal(characterSheetModel({ ...chosen, characterSheetModel: "off::gpt-image-disabled" }), "");
     assert.equal(characterSheetModel(normalizeConfigSnapshot({ config: JSON.parse(JSON.stringify(chosen)) }).config), "image::dall-e-3");

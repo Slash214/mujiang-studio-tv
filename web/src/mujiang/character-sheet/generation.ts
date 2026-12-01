@@ -6,8 +6,10 @@ export function characterSheetModelOptions(config: AiConfig) {
         resolveModelChannel(config, model).enabled !== false && !localTextToImage(model));
 }
 
-export function characterSheetModel(config: AiConfig) {
+export function characterSheetModel(config: AiConfig, nodeModel?: string) {
     const options = characterSheetModelOptions(config);
+    const selected = normalizeModelOptionValue(nodeModel, config.channels);
+    if (selected && options.includes(selected)) return selected;
     const preferred = normalizeModelOptionValue(config.characterSheetModel, config.channels);
     if (config.characterSheetModel?.trim()) return options.includes(preferred) ? preferred : "";
     return options.find((model) => modelOptionName(model).toLowerCase().startsWith("gpt-image")) || "";

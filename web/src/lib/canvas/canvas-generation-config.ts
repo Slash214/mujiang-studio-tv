@@ -70,7 +70,7 @@ export function resolvedCanvasGenerationRequirements(config: AiConfig, node: Can
 
 export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | undefined, mode: CanvasGenerationMode, requirements?: ModelRequirements): AiConfig {
     if (mode === "image" && node?.metadata?.characterSheetSourceId) {
-        return { ...config, model: characterSheetModel(config), size: "3:2", quality: "high", count: "1" };
+        return { ...config, model: characterSheetModel(config, node.metadata.model), size: "3:2", quality: "high", count: "1" };
     }
     if (mode === "video" && node?.metadata?.continuityJob) return continuityGenerationConfig(config, node.metadata);
     const defaultModel = mode === "image" ? config.imageModel : mode === "video" ? config.videoModel : mode === "audio" ? config.audioModel : config.textModel;
