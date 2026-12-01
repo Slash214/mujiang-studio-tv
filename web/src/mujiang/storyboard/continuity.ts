@@ -60,7 +60,7 @@ export function materializeContinuity(nodes: CanvasNodeData[]): CanvasNodeData[]
         const job = parent.metadata?.continuityJob;
         if (!job || job.delivered || !parent.metadata?.storageKey || !parent.metadata.content) continue;
         if (job.replay) {
-            next = deliverRevision(next,parent);
+            if (parent.metadata.status === "success") next = deliverRevision(next,parent);
             continue;
         }
         const script = next.find(n => n.id === job.scriptId);

@@ -1,9 +1,8 @@
 import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { CanvasNodeType, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
 import type { ReferenceImage } from "@/types/image";
-import type { ContinuityPlan } from "./continuity";
-
 import { ownedResourceStorageKey } from "@/services/api/resources";
+import type { ContinuityPlan } from "./continuity";
 
 export function continuityImageSnapshot(refs: ReferenceImage[]): ReferenceImage[] {
     return refs.map(ref => {
@@ -119,7 +118,11 @@ export function deliverRevision(nodes: CanvasNodeData[], runner: CanvasNodeData)
         if (!fresh || node.id !== saved.owner.id && node.id !== saved.target.id) return node;
         const metadata: CanvasNodeMetadata = {...node.metadata};
         if (node.id === saved.owner.id) metadata.continuityJob = {...saved.job, timeline:job.timeline, images:job.images, revision:replay.revision+1};
-        if (node.id === saved.target.id) Object.assign(metadata,{storageKey:m.storageKey,content:m.content,durationMs:m.durationMs,mimeType:m.mimeType,videoPreview:m.videoPreview});
+        if (node.id === saved.target.id) Object.assign(metadata,{
+            storageKey:m.storageKey,content:m.content,durationMs:m.durationMs,mimeType:m.mimeType,videoPreview:m.videoPreview,
+            naturalWidth:m.naturalWidth,naturalHeight:m.naturalHeight,bytes:m.bytes,hasAudio:m.hasAudio,
+            assetId:m.assetId,previewContent:m.previewContent,status:"success",
+        });
         return {...node,metadata};
     });
 }

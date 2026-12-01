@@ -75,3 +75,23 @@ it("仅替换选定的一个图槽，不移动同镜、后镜共用的其他图�
     assert.deepEqual(replay.timeline.shots[1].referenceNodeIds,[replacement.id,"third"]);
     assert.deepEqual(replay.timeline.shots[2],original.timeline.shots[2]);
 });
+
+it("旧连续段仅凭原首帧的已存资源即可重跑，成功时连同画面尺寸和音轨标志替换第一镜",()=>{
+    const {nodes,script,ids,owner,image}=scene();
+    const first=nodes.find(n=>n.id===owner.id)!;
+    delete first.metadata!.continuityJob!.images;
+    first.metadata!.references=["resource:old"];
+    image.metadata!.storageKey="resource:elsewhere";
+    const stage=makeRevisionNode(nodes,script.id,{rowId:ids[0],prompt:"修改首镜"});
+    assert.equal(stage.metadata!.continuityJob!.images?.[0].storageKey,"resource:old");
+    Object.assign(stage.metadata!,{status:"loading",content:"new",storageKey:"resource:new",hasAudio:true,naturalWidth:1280,naturalHeight:720});
+    const pending=[...nodes,stage];
+    assert.equal(materializeContinuity(pending),pending);
+    stage.metadata!.status="success";
+    const next=materializeContinuity(pending);
+    const updated=next.find(n=>n.id===owner.id)!;
+    assert.equal(updated.metadata!.naturalWidth,1280);
+    assert.equal(updated.metadata!.hasAudio,true);
+    assert.equal(updated.metadata!.continuityJob!.timeline.shots[0].prompt,"修改首镜");
+    assert.equal(next.find(n=>n.id==="b")!.metadata!.storageKey,"resource:original");
+});
