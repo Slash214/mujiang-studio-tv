@@ -326,6 +326,8 @@ export type CanvasNodeMetadata = {
     generationMode?: CanvasGenerationMode;
     generationType?: CanvasImageGenerationType;
     characterSheetSourceId?: string;
+    characterSheetTemplate?: string;
+    characterTraits?: import("@/mujiang/character-sheet/traits").CharacterTraits;
     trimBorders?: boolean;
     model?: string;
     /** 节点带着自己的模型设置：重试时以节点本身为来源，而不是回到上游配置节点。 */

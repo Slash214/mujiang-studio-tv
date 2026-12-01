@@ -1,3 +1,4 @@
+import { recordCharacterTraits } from "@/mujiang/character-sheet/traits";
 import { localTextToImage } from "@/mujiang/comfyui/image-workflows";
 import { isCanvasNodeGenerating } from "@/lib/canvas/canvas-node-task-state";
 import { createClientId } from "@/lib/client-id";
@@ -273,6 +274,9 @@ export function useCanvasGenerationExecutor({
                             return;
                         }
 
+                        if (mode === "image" && sourceNode?.metadata?.characterSheetSourceId) {
+                            setNodes(current => recordCharacterTraits(current, nodeId, prompt));
+                        }
                         const sourceTextContent = sourceNode?.type === CanvasNodeType.Text ? sourceNode.metadata?.content?.trim() || "" : "";
                         const editingTextNode = mode === "text" && Boolean(sourceTextContent);
                         let generationPrompt = mode === "image" && sourceNode?.metadata?.portraitTexture ? buildPortraitTexturePrompt(prompt, sourceNode.metadata.portraitTexture) : prompt;
