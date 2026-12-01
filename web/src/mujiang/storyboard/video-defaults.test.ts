@@ -10,6 +10,7 @@ import { CanvasNodeType } from "@/types/canvas";
 
 import { applyComfyChannel } from "../comfyui/channel";
 import { H3_ALLROUND_WORKFLOW_ID, pluginModelId, readComfyUISettings } from "../comfyui/contract";
+import { buildVideoGenerationMetadata } from "@/lib/canvas/canvas-project-generation";
 import { buildCanvasGenerationRequirements, buildGenerationConfig } from "@/lib/canvas/canvas-generation-config";
 import { buildConfirmedGenerationConfig } from "@/pages/canvas/canvas-assistant-proposal-execution";
 import { prepareBackendGenerationTask } from "@/services/api/generation-task";
@@ -221,4 +222,25 @@ describe("连续段使用本地 ComfyUI 视频渠道",()=>{
         const node=createCanvasNode(CanvasNodeType.Video,{x:0,y:0},{continuityJob:job,model:pluginModelId(t2v)});
         assert.equal(buildGenerationConfig({...config,channels:[]},node,"video").model,"");
     });
+});
+
+test("T8 旧行里的角色、场景只作参考，独立的镜头首帧保留", () => {
+    const model = pluginModelId(H3_ALLROUND_WORKFLOW_ID);
+    const video = createCanvasNode(CanvasNodeType.Video, { x: 0, y: 0 }, { model, videoStartFrameNodeId: "card", videoEditOperation: "image_to_video" });
+    const row = { ...createStoryboardRow(1), videoModel: model, assetBindings: [
+        { nodeId: "card", role: "character" as const, priority: 100 },
+        { nodeId: "scene", role: "environment" as const, priority: 90 },
+    ] };
+    assert.equal(storyboardVideoNodePatch(video, row).videoStartFrameNodeId, undefined);
+    const referenceImages = ["card","scene","shot"].map(id => ({ id, name:id, type:"image/png", dataUrl:"" }));
+    const context = {referenceImages, referenceVideos:[], referenceAudios:[], storyboardReferenceOnlyIds:["card","scene"]};
+    for (const old of ["card", "scene", undefined]) {
+        const metadata = buildVideoGenerationMetadata({ ...video, metadata:{...video.metadata, videoStartFrameNodeId:old} }, context);
+        assert.equal(metadata.videoStartFrameNodeId, undefined);
+        assert.equal(metadata.videoEndFrameNodeId, undefined);
+        assert.equal(metadata.videoEditOperation, "reference_to_video");
+    }
+    const metadata = buildVideoGenerationMetadata({ ...video, metadata:{...video.metadata, videoStartFrameNodeId:"shot"} }, context);
+    assert.equal(metadata.videoStartFrameNodeId, "shot");
+    assert.equal(metadata.videoEditOperation, "image_to_video");
 });

@@ -1,4 +1,4 @@
-import { defaultWorkflowIdForSlot, pluginModelId, readComfyUISettings, resolveVideoUsageSlot, workflowIdFromPluginModel, isPluginModelId, type VideoSlotSignals } from "@/mujiang/comfyui/contract";
+import { H3_ALLROUND_WORKFLOW_ID, defaultWorkflowIdForSlot, pluginModelId, readComfyUISettings, resolveVideoUsageSlot, workflowIdFromPluginModel, isPluginModelId, type VideoSlotSignals } from "@/mujiang/comfyui/contract";
 import { syncBoundStoryboardTargetsForRows } from "@/lib/canvas/canvas-storyboard-materializer";
 import type { AiConfig } from "@/stores/use-config-store";
 import type { CanvasNodeData, CanvasNodeMetadata, StoryboardRow } from "@/types/canvas";
@@ -69,11 +69,14 @@ export function storyboardVideoSettings(config: AiConfig, node: CanvasNodeData |
 }
 
 export function storyboardVideoNodePatch(node: CanvasNodeData | undefined, row: StoryboardRow) {
-    const frame = node?.metadata?.videoStartFrameNodeId || row.imageNodeId;
+    const allround = workflowIdFromPluginModel(row.videoModel || node?.metadata?.model) === H3_ALLROUND_WORKFLOW_ID;
+    const referenceIds = (row.assetBindings ?? []).map(binding => binding.nodeId);
+    const frame = [node?.metadata?.videoStartFrameNodeId, row.imageNodeId].find(id => id && (!allround || !referenceIds.includes(id)));
     return {
         ...(row.videoModel ? { model: row.videoModel } : {}),
         videoStartFrameNodeId: frame,
-        videoEditOperation: frame ? "image_to_video" as const : node?.metadata?.videoEditOperation || "text_to_video" as const,
+        videoEditOperation: frame ? "image_to_video" as const
+            : allround && referenceIds.length ? "reference_to_video" as const : node?.metadata?.videoEditOperation || "text_to_video" as const,
         seconds: node?.metadata?.seconds || String(row.durationSeconds),
     };
 }

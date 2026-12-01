@@ -8,7 +8,9 @@ export async function prepareAllround(request, info, upload) {
   const tier = options.qualityMode ?? "refine720";
   if (!["fast480", "direct720", "refine720"].includes(tier)) throw new Error("请选择有效的全能 H3 档位");
   const images = (request.images ?? []).filter(ref => ref.role !== "mask");
-  if (!images.length || images.length > 9) throw new Error("全能 H3 需要一张首帧图，可再添加最多八张角色参考图");
+  if (!images.length || images.length > 9) throw new Error("全能 H3 需要 1 至 9 张图片，可指定一张镜头首帧");
+  const openingIndex = images.findIndex(image => image.role === "first_frame");
+  if (images.filter(image => image.role === "first_frame").length > 1) throw new Error("全能 H3 只能指定一张镜头首帧");
   const size = resolutionPreset({...request, resolution:"720p"});
   const duration = durationPreset(request) ?? durationPreset({duration:8});
   const portrait = size.aspectRatio === "9:16";
@@ -25,9 +27,8 @@ export async function prepareAllround(request, info, upload) {
   }
   const video = setExportSize(graph, ["7"], size, "mixed");
   if ((request.extra?.generateAudio ?? request.generateAudio) === false) delete video.audio;
-  // The Director uses separate I2V and R2V conditioning paths. For a multi-reference
-  // shot, condition on the opening composition as Picture 1 and pin its actual first frame.
-  if (images.length > 1) {
+  // Pin only an explicitly bound shot frame. Reference-only shots generate every frame.
+  if (openingIndex >= 0 && images.length > 1) {
     graph.opening = {class_type:"LoadImage", inputs:{image:""}};
     graph.opening_scale = {class_type:"ImageScale", inputs:{...graph[video.images[0]].inputs, image:["opening",0]}};
     graph.remainder = {class_type:"ImageFromBatch", inputs:{image:video.images, batch_index:1, length:duration.frames-1}};
@@ -42,12 +43,14 @@ export async function prepareAllround(request, info, upload) {
     const {annotated} = await upload(ref, key + "-image-" + (index+1));
     refs.push({imageFile:annotated, fileName:annotated, type:"input", index});
   }
-  if (graph.opening) graph.opening.inputs.image = refs[0].imageFile;
+  if (graph.opening) graph.opening.inputs.image = refs[openingIndex].imageFile;
   director.global_prompt = request.prompt ?? "";
   const timeline = JSON.parse(director.timeline_data);
   Object.assign(timeline.output, {aspectRatio:size.aspect, megapixels:tier === "direct720" ? 0.9 : 0.4, longEdge:long});
   const shot = timeline.segments[0];
-  Object.assign(shot, {taskType:refs.length === 1 ? "i2v" : "r2v", prompt:director.global_prompt, genImage:refs[0], refs:refs.length > 1 ? refs : []});
+  const imageToVideo = openingIndex >= 0 && refs.length === 1;
+  Object.assign(shot, { taskType: imageToVideo ? "i2v" : "r2v", prompt: director.global_prompt,
+    genImage: openingIndex >= 0 ? refs[openingIndex] : null, startImage: null, refs: imageToVideo ? [] : refs });
   timeline.batchWorkspaces.mixed.segments = [structuredClone(shot)];
   director.timeline_data = JSON.stringify(timeline);
   return {graph, outputs:["7"]};
