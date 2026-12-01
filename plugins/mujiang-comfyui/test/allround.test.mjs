@@ -21,7 +21,7 @@ test("built-in H3 maps all three tiers, frame counts, orientation, sound and ref
   for (const tier of [undefined,"fast480","direct720"]) {
     for (const portrait of [true,false]) {
       const multi = tier !== "fast480";
-      const images = Array(multi ? 2 : 1).fill({dataUrl:"data:image/png,x"});
+      const images = [{role:"first_frame", dataUrl:"data:image/png,x"}, ...(multi ? [{role:"reference_image",dataUrl:"data:image/png,x"}] : [])];
       const request = {model,images,prompt:"开门",aspectRatio:portrait ? "9:16" : "16:9",
         extra:{generateAudio:multi,idempotencyKey:"shot"},providerOptions:{"mujiang-comfyui":{frames:141,qualityMode:tier}}};
       const outcome = await submit(request,ctx);
@@ -57,4 +57,21 @@ test("missing Director nodes fail before any upload or prompt",async t => {
   assert.equal(outcome.status,"failed");
   assert.match(outcome.message,/AIMixer\/ComfyUI_MiniMaxH3_Director/);
   assert.deepEqual(calls,["/api/object_info"]);
+});
+
+test("reference-only shots never populate an opening frame or splice frame zero", async () => {
+  const {prepareAllround} = await import("../lib/allround.mjs");
+  for (const roles of [["reference_image"], ["reference_image", "reference_image"], [undefined, undefined]]) {
+    const images = roles.map((role, index) => ({role, file: index ? "scene.png" : "character-sheet.png"}));
+    const {graph} = await prepareAllround({images, prompt:"雨夜街景"}, info, async image => ({annotated:image.file}));
+    const timeline = JSON.parse(graph["12"].inputs.timeline_data);
+    const shot = timeline.segments[0];
+    assert.equal(shot.taskType, "r2v");
+    assert.deepEqual(shot.refs.map(ref => ref.imageFile), images.map(ref => ref.file));
+    assert.equal(shot.genImage, null);
+    assert.equal(shot.startImage, null);
+    assert.equal(graph.opening, undefined);
+    assert.equal(graph.pinned, undefined);
+    assert.deepEqual(timeline.batchWorkspaces.mixed.segments, [shot]);
+  }
 });

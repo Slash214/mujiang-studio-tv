@@ -299,6 +299,7 @@ export function buildVideoGenerationMetadata(
     node: CanvasNodeData | undefined,
     context?: {
         referenceImages: ReferenceImage[];
+        storyboardReferenceOnlyIds?: string[];
         referenceVideos: ReferenceVideo[];
         referenceAudios: ReferenceAudio[];
         characterReferences?: Array<unknown>;
@@ -331,6 +332,13 @@ export function buildVideoGenerationMetadata(
         connectedImages.every((image) => !isIndirectReferenceImage(image));
     const supportsReferenceVideo = !videoProfile || videoProfile.operations.includes("reference_to_video");
     const nonFrameMediaAttached = !allowsMixedKeyframes && supportsReferenceVideo && ((context?.referenceVideos.length || 0) > 0 || (context?.referenceAudios.length || 0) > maxFrameAudios || connectedImages.some(isIndirectReferenceImage));
+    const allround = workflowIdFromPluginModel(effectiveModel) === H3_ALLROUND_WORKFLOW_ID;
+    const requestedFrame = metadata?.videoStartFrameNodeId;
+    const referenceOnly = context?.storyboardReferenceOnlyIds ?? [];
+    const allroundStart = allround && requestedFrame && !referenceOnly.includes(requestedFrame)
+        ? connectedImages.find(image => (image.id === requestedFrame || image.sourceNodeId === requestedFrame)
+            && !referenceOnly.includes(image.id) && !referenceOnly.includes(image.sourceNodeId ?? ""))?.id
+        : undefined;
     const storedStartFrame = nonFrameMediaAttached || (metadata?.videoStartFrameNodeId && !referenceImageIds.has(metadata.videoStartFrameNodeId))
         ? undefined
         : metadata?.videoStartFrameNodeId;
@@ -359,13 +367,13 @@ export function buildVideoGenerationMetadata(
     return {
         ...(config ? { workflowProvider: "model" as const } : {}),
         ...(metadata?.providerOptions ? { providerOptions: metadata.providerOptions } : {}),
-        videoEditOperation,
+        videoEditOperation: allround && connectedImages.length ? (allroundStart ? "image_to_video" : "reference_to_video") : videoEditOperation,
         videoDraftTaskId: draftTaskId,
         returnLastFrame: metadata?.returnLastFrame ?? config?.videoReturnLastFrame,
         videoCameraMoveId: metadata?.videoCameraMoveId,
         videoCameraMovePrompt: metadata?.videoCameraMovePrompt,
-        videoStartFrameNodeId: workflowIdFromPluginModel(effectiveModel) === H3_ALLROUND_WORKFLOW_ID ? metadata?.videoStartFrameNodeId ?? startFrame : startFrame,
-        videoEndFrameNodeId: endFrame,
+        videoStartFrameNodeId: allround ? allroundStart : startFrame,
+        videoEndFrameNodeId: allround ? undefined : endFrame,
         videoMiddleFrameNodeId: middleFrame,
         videoMiddleFrameTime: clearMiddleFrame ? undefined : metadata?.videoMiddleFrameTime,
         videoH3Options: controlsSupport === "supported"

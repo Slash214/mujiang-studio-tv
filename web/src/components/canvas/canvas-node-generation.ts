@@ -38,6 +38,7 @@ export type ResolvedCharacterVoice = {
 };
 
 export type NodeGenerationContext = {
+    storyboardReferenceOnlyIds?: string[];
     prompt: string;
     characterReferenceBindings?: CharacterReferenceBinding[];
     boundMediaMentions?: BoundMediaMention[];
@@ -150,6 +151,16 @@ export function buildNodeGenerationContext(
     if (!skipAssertions) assertResolvableGenerationMentions(prompt, mentionInputs);
     if (!skipAssertions && !options.preserveMediaBindings && (sourceNode?.type === CanvasNodeType.Image || sourceNode?.type === CanvasNodeType.Video)) {
         assertCanvasImageReferenceTable(context.prompt, tableReferences);
+    }
+    if (sourceNode?.type === CanvasNodeType.Video) {
+        const edge = connections.find(link => link.toNodeId === nodeId && link.relation === "storyboard-output");
+        const script = edge && nodes.find(item => item.id === edge.fromNodeId)?.metadata?.storyboard;
+        const row = script?.rows.find(item => item.id === edge?.storyboardRowId);
+        if (row) {
+            const referenceIds = [...(script?.referenceNodeIds ?? []), ...(row.assetBindings ?? []).map(item => item.nodeId),
+                ...(row.characters ?? []).flatMap(character => character.characterImageNodeId ? [character.characterImageNodeId] : [])];
+            return { ...context, storyboardReferenceOnlyIds: referenceIds };
+        }
     }
     return context;
 }
