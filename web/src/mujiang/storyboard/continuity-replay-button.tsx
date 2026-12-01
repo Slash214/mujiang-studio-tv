@@ -10,10 +10,14 @@ export function ContinuityReplayButton({ nodes, scriptId, rowId, disabled, onSub
     const [error,setError]=useState("");
     const saved = rowId ? savedSequence(nodes,scriptId,rowId) : undefined;
     const shot = saved?.job.timeline.shots[saved.index];
+    const targetRefs = (shot?.referenceNodeIds ?? []).map((id,i) => ({
+        value:i,label:`参考图 ${i+1} · ${nodes.find(node=>node.id===id)?.title ?? "原任务图片"}`,
+    }));
+    if (saved?.index === 0 && saved.job.timeline.firstFrameNodeId) targetRefs.push({value:-1,label:"首帧图"});
     const start = () => {
         if (!shot) return;
         setError("");
-        setEdit({rowId:shot.id,prompt:shot.prompt});
+        setEdit({rowId:shot.id,prompt:shot.prompt,referenceIndex:targetRefs[0]?.value});
     };
     const confirm = () => {
         if (!edit) return;
@@ -26,6 +30,10 @@ export function ContinuityReplayButton({ nodes, scriptId, rowId, disabled, onSub
             <p>将使用原种子 {saved?.job.timeline.rootSeed} 和原帧数重跑完整连续段，完成后只替换所选镜头。</p>
             {edit && <>
                 <label>目标镜头提示词<Input.TextArea autoSize={{minRows:3,maxRows:10}} value={edit.prompt} onChange={e=>setEdit({...edit,prompt:e.target.value})}/></label>
+                {targetRefs.length > 1 && <label className="mt-3 block">替换位置
+                    <Select className="w-full" aria-label="替换位置" value={edit.referenceIndex} options={targetRefs}
+                        onChange={referenceIndex=>setEdit({...edit,referenceIndex})}/>
+                </label>}
                 <label className="mt-3 block">更换参考图
                     <Select className="w-full" aria-label="更换参考图" allowClear placeholder="沿用原参考图" value={edit.imageId}
                         options={nodes.filter(n=>n.type===CanvasNodeType.Image && n.metadata?.storageKey?.startsWith("resource:")).map(n=>({value:n.id,label:n.title}))}

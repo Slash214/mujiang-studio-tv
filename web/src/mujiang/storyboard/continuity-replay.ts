@@ -15,7 +15,7 @@ export function continuityImageSnapshot(refs: ReferenceImage[]): ReferenceImage[
     });
 }
 
-export type ShotRevision = { rowId: string; prompt: string; imageId?: string };
+export type ShotRevision = { rowId: string; prompt: string; imageId?: string; referenceIndex?:number };
 export type ContinuityJob = {
     scriptId: string;
     outputIds: string[];
@@ -66,8 +66,8 @@ export function makeRevisionNode(nodes: CanvasNodeData[], scriptId: string, edit
     let referenceNodeIds = shot.referenceNodeIds;
     const originalSlots = job.timeline.imageSlotNodeIds ?? [...new Set([job.timeline.firstFrameNodeId,
         ...job.timeline.shots.flatMap(part => part.referenceNodeIds ?? [])].filter((id):id is string => Boolean(id)))];
-    if (!originalSlots.length && images[0]) originalSlots.push(images[0].id);
     const slots = [...originalSlots];
+    if (!slots.length && images[0]) slots.push(images[0].id);
     let firstFrameNodeId = job.timeline.firstFrameNodeId;
     if (!firstFrameNodeId && job.timeline.shots.every(part => !part.referenceNodeIds)) firstFrameNodeId = images[0]?.id;
     if (edit.imageId) {
@@ -76,18 +76,24 @@ export function makeRevisionNode(nodes: CanvasNodeData[], scriptId: string, edit
         const existing = images.findIndex(ref => ref.storageKey === image.metadata!.storageKey);
         const imageId = existing >= 0 ? images[existing]!.id : images.some(ref => ref.id === image.id) ? image.id + ":" + image.metadata.storageKey : image.id;
         if (existing < 0) images.push({id:imageId, name:image.title, type:image.metadata.mimeType || "image/png", dataUrl:"",storageKey:image.metadata.storageKey});
+        const refIndex = edit.referenceIndex ?? (index === 0 && firstFrameNodeId && !referenceNodeIds?.length ? -1 : 0);
+        if (refIndex === -1 && index === 0 && firstFrameNodeId) firstFrameNodeId = imageId;
+        else {
+            if (!Number.isInteger(refIndex) || refIndex < 0 || refIndex >= Math.max(1,referenceNodeIds?.length ?? 0)) throw new Error("需要替换的参考图已经变更");
+            referenceNodeIds = [...(referenceNodeIds ?? [])];
+            referenceNodeIds[refIndex] = imageId;
+        }
         if (!slots.includes(imageId)) {
-            const otherRefs = new Set(job.timeline.shots.flatMap((part,i) => i === index ? [] : part.referenceNodeIds ?? []));
-            if (firstFrameNodeId && (index !== 0 || referenceNodeIds?.length)) otherRefs.add(firstFrameNodeId);
-            const reusable = slots.findIndex(id => !otherRefs.has(id));
+            const used = new Set(job.timeline.shots.flatMap((part,i) => i === index ? referenceNodeIds ?? [] : part.referenceNodeIds ?? []));
+            if (firstFrameNodeId) used.add(firstFrameNodeId);
+            const reusable = slots.findIndex(id => !used.has(id));
             if (reusable < 0) slots.push(imageId);
             else slots[reusable] = imageId;
         }
         if (slots.length > 16) throw new Error("当前序列超过 H3 的 16 个图片槽位");
-        if (index === 0 && firstFrameNodeId && !referenceNodeIds?.length) firstFrameNodeId = imageId;
-        else referenceNodeIds = [imageId];
     }
-    if (prompt === shot.prompt && !edit.imageId) throw new Error("请修改目标镜的提示词或参考图");
+    if (prompt === shot.prompt && (!edit.imageId || firstFrameNodeId === job.timeline.firstFrameNodeId &&
+        JSON.stringify(referenceNodeIds) === JSON.stringify(shot.referenceNodeIds))) throw new Error("请修改目标镜的提示词或参考图");
     const timeline: ContinuityPlan = {...job.timeline, imageSlotNodeIds:slots, firstFrameNodeId, shots:job.timeline.shots.map((part,i) => i === index ? {...part,prompt,...(referenceNodeIds && {referenceNodeIds})} : part)};
     const replay = {ownerId:owner.id,rowId:edit.rowId,nodeId:target.id,storageKey:target.metadata!.storageKey!,revision:job.revision ?? 0};
     const {model,size,vquality,seconds,generateAudio,videoEditOperation,videoStartFrameNodeId} = owner.metadata!;

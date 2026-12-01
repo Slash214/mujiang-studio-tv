@@ -62,3 +62,16 @@ describe("重生成一镜",()=>{
         assert.match(result.at(-1)!.title,/已变更/);
     });
 });
+
+it("仅替换选定的一个图槽，不移动同镜、后镜共用的其他图片",()=>{
+    const {nodes,script,ids,owner,image} = scene();
+    const original=nodes.find(n=>n.id===owner.id)!.metadata!.continuityJob!;
+    original.timeline.shots[1].referenceNodeIds=["second","third"];
+    original.timeline.shots[2].referenceNodeIds=["third"];
+    for(const id of ["second","third"]) original.images!.push({id,name:id,type:"image/png",storageKey:"resource:"+id,dataUrl:""});
+    const replacement=createCanvasNode(T.Image,{x:0,y:0},{storageKey:"resource:replacement"});
+    const replay=makeRevisionNode([...nodes,replacement],script.id,{rowId:ids[1],prompt:"镜头2",imageId:replacement.id,referenceIndex:0}).metadata!.continuityJob!;
+    assert.deepEqual(replay.timeline.imageSlotNodeIds,[image.id,replacement.id,"third"]);
+    assert.deepEqual(replay.timeline.shots[1].referenceNodeIds,[replacement.id,"third"]);
+    assert.deepEqual(replay.timeline.shots[2],original.timeline.shots[2]);
+});
