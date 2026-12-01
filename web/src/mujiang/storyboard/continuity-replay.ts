@@ -1,3 +1,4 @@
+import { reviewForSegment } from "./video-review";
 import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { CanvasNodeType, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
 import type { ReferenceImage } from "@/types/image";
@@ -121,7 +122,7 @@ export function deliverRevision(nodes: CanvasNodeData[], runner: CanvasNodeData)
         if (node.id === saved.target.id) Object.assign(metadata,{
             storageKey:m.storageKey,content:m.content,durationMs:m.durationMs,mimeType:m.mimeType,videoPreview:m.videoPreview,
             naturalWidth:m.naturalWidth,naturalHeight:m.naturalHeight,bytes:m.bytes,hasAudio:m.hasAudio,
-            assetId:m.assetId,previewContent:m.previewContent,status:"success",
+            assetId:m.assetId,previewContent:m.previewContent,status:"success",t8Review:reviewForSegment(m.t8Review,replay.rowId),
         });
         return {...node,metadata};
     });

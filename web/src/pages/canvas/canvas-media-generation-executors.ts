@@ -1,3 +1,4 @@
+import { videoReviewProviderOptions } from "@/mujiang/storyboard/video-review";
 import { nanoid } from "nanoid";
 
 import { continuityImageSnapshot } from "@/mujiang/storyboard/continuity-replay";
@@ -164,7 +165,7 @@ export async function executeVideoGeneration({
                     promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation,
                     promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables,
                     ...videoGenerationMetadata,
-                    ...(sourceNode?.metadata?.continuityJob ? {providerOptions:{"mujiang-comfyui":{timeline:sourceNode.metadata.continuityJob.timeline}}} : {}),
+                    ...videoReviewProviderOptions(sourceNode, canvasNodes),
                     ...styleMetadata,
                     ...skillMetadata,
                 },

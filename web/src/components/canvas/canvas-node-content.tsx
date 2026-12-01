@@ -1,3 +1,4 @@
+import { VideoReviewBadge } from "@/mujiang/storyboard/video-review-badge";
 import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type CSSProperties, type ErrorInfo, type ReactNode, type RefObject } from "react";
 import { AlertCircle, BookOpenCheck, Image as ImageIcon, LoaderCircle, Music2, Pencil, Play, RefreshCw, Video } from "lucide-react";
 
@@ -559,6 +560,7 @@ function VideoNodeContent({ node, theme, mediaActive = false, onMediaPlayRequest
             // A failed <source> does not bubble a video error to Vidstack.
             if (event.target instanceof HTMLSourceElement) recoverVideoPlayback();
         }}>
+            {node.metadata?.t8Review && <VideoReviewBadge review={node.metadata.t8Review} />}
             {node.metadata?.outputParameterWarning ? <div role="status" className="absolute left-2 right-2 top-2 z-[var(--node-z-overlay)] rounded-md px-3 py-2 text-xs leading-relaxed" style={{ background: theme.node.panel, color: theme.node.text }}>{node.metadata.outputParameterWarning}</div> : null}
             <div className={`absolute inset-0 ${presentation.showPoster ? "opacity-100" : "opacity-0"}`}>
                 <InactiveVideoPreview node={node} theme={theme} onPlay={() => onMediaPlayRequest?.(node.id)} hoverEnabled={!mediaActive} hydrateEnabled={!mediaActive} showPlayButton={!mediaActive} />
