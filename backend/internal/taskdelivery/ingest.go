@@ -31,6 +31,7 @@ const imageHeaderDecodeLimit = 2 << 20
 // the empty prefix mints a new generated identity (concurrent inlines stay isolated).
 type IngestOptions struct {
 	SkipInvalidDataURL bool
+	TrimBorders        bool
 	EnforceQuota       bool
 	IdentityPrefix     string
 }
@@ -152,7 +153,7 @@ func (i *Ingestor) ingestInline(userID string, item map[string]interface{}, raw,
 	durationMs := int64(intValue(item["durationMs"]))
 	// Only canonical generation outputs are transformed. The recursive ingestor
 	// also stores video posters, nested thumbnails and legacy canvas media.
-	if kind == "image" && opts.EnforceQuota && isGeneratedImagePath(path) && raw != "" &&
+	if kind == "image" && opts.TrimBorders && isGeneratedImagePath(path) &&
 		(item["dataUrl"] == raw || item["url"] == raw || item["content"] == raw) {
 		if trimmed, changed := asset.TrimGenerationImage(data); changed {
 			if err := i.checkMaxBytes(trimmed); err == nil {

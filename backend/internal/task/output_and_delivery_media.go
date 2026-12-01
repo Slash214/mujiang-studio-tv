@@ -265,6 +265,17 @@ func SafePersistedFailureMessage(message, stage string) string {
 	return generation.ClassifyText(message).UserMessage()
 }
 
+// TrimBordersRequested reads the opted-in transform from the task's durable input.
+func TrimBordersRequested(raw string) bool {
+	var input struct {
+		Metadata map[string]json.RawMessage `json:"metadata"`
+	}
+	if json.Unmarshal([]byte(raw), &input) != nil {
+		return false
+	}
+	return string(input.Metadata["trimBorders"]) == "true"
+}
+
 func PublicTaskInputJSON(raw string) string {
 	if strings.TrimSpace(raw) == "" {
 		return ""

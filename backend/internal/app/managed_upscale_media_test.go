@@ -163,7 +163,7 @@ func TestManagedUpscaleDeliveryRestoresOriginalOwnedVideoAudio(t *testing.T) {
 	}))
 	defer server.Close()
 	adapter := generationDeliveryMediaAdapter{service: svc, allowManagedMediaHTTPForTest: true}
-	saved, err := adapter.PersistRemoteArtifact(task.UserID, "video", server.URL+"/original.mp4", task.ID+":0")
+	saved, err := adapter.PersistRemoteArtifact(task.UserID, "video", server.URL+"/original.mp4", task.ID+":0", false)
 	if err != nil {
 		t.Fatal(err)
 	}

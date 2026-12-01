@@ -36,7 +36,7 @@ type Store interface {
 // ingest rewrites ResultJSON before durable task completion; Deliver later
 // materializes assets from those resource IDs. The stages are complementary.
 type Media interface {
-	PersistRemoteArtifact(userID, mediaType, artifactURL, identity string) (*model.Resource, error)
+	PersistRemoteArtifact(userID, mediaType, artifactURL, identity string, trimBorders bool) (*model.Resource, error)
 }
 
 // Canvas binding stays intent-only in Result.targetBinding / CanvasBindingIntent.

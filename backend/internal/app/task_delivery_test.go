@@ -902,7 +902,7 @@ func TestGenerationDeliveryReadyReplayRepairsMissingLocalArtifact(t *testing.T) 
 		t.Fatal(err)
 	}
 	adapter := generationDeliveryMediaAdapter{service: svc}
-	first, err := adapter.PersistRemoteArtifact("user-1", "image", tinyPNGDataURL, task.ID+":0")
+	first, err := adapter.PersistRemoteArtifact("user-1", "image", tinyPNGDataURL, task.ID+":0", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -915,7 +915,7 @@ func TestGenerationDeliveryReadyReplayRepairsMissingLocalArtifact(t *testing.T) 
 	if generationArtifactPresent(t, svc, first) {
 		t.Fatal("deleted artifact still present")
 	}
-	replay, err := adapter.PersistRemoteArtifact("user-1", "image", tinyPNGDataURL, task.ID+":0")
+	replay, err := adapter.PersistRemoteArtifact("user-1", "image", tinyPNGDataURL, task.ID+":0", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -950,7 +950,7 @@ func TestGenerationDeliveryConcurrentFailedRetryKeepsOneResource(t *testing.T) {
 		t.Fatal(err)
 	}
 	adapter := generationDeliveryMediaAdapter{service: svc}
-	seed, err := adapter.PersistRemoteArtifact("user-1", "image", tinyPNGDataURL, task.ID+":0")
+	seed, err := adapter.PersistRemoteArtifact("user-1", "image", tinyPNGDataURL, task.ID+":0", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -964,7 +964,7 @@ func TestGenerationDeliveryConcurrentFailedRetryKeepsOneResource(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := adapter.PersistRemoteArtifact("user-1", "image", tinyPNGDataURL, task.ID+":0")
+			_, err := adapter.PersistRemoteArtifact("user-1", "image", tinyPNGDataURL, task.ID+":0", false)
 			errs <- err
 		}()
 	}
@@ -990,11 +990,11 @@ func TestPersistRemoteArtifactIsolatesForeignCaller(t *testing.T) {
 	defer closeDB(t, db)
 	adapter := generationDeliveryMediaAdapter{service: svc}
 	identity := "task-foreign:0"
-	first, err := adapter.PersistRemoteArtifact("user-1", "image", tinyPNGDataURL, identity)
+	first, err := adapter.PersistRemoteArtifact("user-1", "image", tinyPNGDataURL, identity, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := adapter.PersistRemoteArtifact("user-2", "image", tinyPNGDataURL, identity)
+	second, err := adapter.PersistRemoteArtifact("user-2", "image", tinyPNGDataURL, identity, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1019,7 +1019,7 @@ func TestPersistRemoteArtifactConcurrentFirstPersistKeepsOneResource(t *testing.
 	for i := 0; i < 2; i++ {
 		go func(index int) {
 			defer wg.Done()
-			results[index], errs[index] = adapter.PersistRemoteArtifact("user-1", "image", tinyPNGDataURL, identity)
+			results[index], errs[index] = adapter.PersistRemoteArtifact("user-1", "image", tinyPNGDataURL, identity, false)
 		}(i)
 	}
 	wg.Wait()
@@ -1064,7 +1064,7 @@ type deliveryMediaStub struct {
 	lastIdentity string
 }
 
-func (m *deliveryMediaStub) PersistRemoteArtifact(_, _, artifactURL, identity string) (*model.Resource, error) {
+func (m *deliveryMediaStub) PersistRemoteArtifact(_, _, artifactURL, identity string, _ bool) (*model.Resource, error) {
 	m.persists.Add(1)
 	m.lastURL = artifactURL
 	m.lastIdentity = identity

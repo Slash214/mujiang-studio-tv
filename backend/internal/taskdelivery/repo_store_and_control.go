@@ -480,6 +480,7 @@ func PersistTaskGeneratedMediaResult(
 	}
 	persisted, err = ingestor.IngestResult(task.UserID, result, IngestOptions{
 		EnforceQuota: true, IdentityPrefix: task.ID + ":inline",
+		TrimBorders: localtask.TrimBordersRequested(task.InputJSON),
 	})
 	if full := kernel.DiskFullError(err); full != nil {
 		return nil, full

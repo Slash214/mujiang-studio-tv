@@ -372,7 +372,7 @@ func (s *countingInlineStore) PersistInline(userID string, artifact InlineArtifa
 	return s.next.PersistInline(userID, artifact)
 }
 
-func (s *countingInlineStore) PersistRemoteArtifact(string, string, string, string) (*model.Resource, error) {
+func (s *countingInlineStore) PersistRemoteArtifact(string, string, string, string, bool) (*model.Resource, error) {
 	s.upstreams.Add(1)
 	panic("first-stage ingest must not persist remote artifacts")
 }

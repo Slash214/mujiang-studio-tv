@@ -53,7 +53,7 @@ type DeliveryMediaDeps struct {
 	BindRuntime       func(context.Context, generation.CallMeta) context.Context
 }
 
-func PersistRemoteGenerationArtifact(deps DeliveryMediaDeps, userID, mediaType, artifactURL, identity string, downloadTimeout time.Duration) (*model.Resource, error) {
+func PersistRemoteGenerationArtifact(deps DeliveryMediaDeps, userID, mediaType, artifactURL, identity string, downloadTimeout time.Duration, trimBorders bool) (*model.Resource, error) {
 	if deps.Resources == nil {
 		return nil, errors.New("generation media adapter is not initialized")
 	}
@@ -81,7 +81,7 @@ func PersistRemoteGenerationArtifact(deps DeliveryMediaDeps, userID, mediaType, 
 		if err != nil {
 			return localasset.RecoveredArtifact{}, err
 		}
-		if kind == "image" {
+		if kind == "image" && trimBorders {
 			if trimmed, changed := localasset.TrimGenerationImage(data); changed {
 				limit, limitErr := deps.MaxBytes()
 				if limitErr != nil {
