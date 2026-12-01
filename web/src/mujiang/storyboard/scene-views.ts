@@ -1,3 +1,4 @@
+import { resolveResourceUrl } from "@/services/api/resources";
 import type { CanvasNodeData, StoryboardRow } from "@/types/canvas";
 
 
@@ -14,9 +15,9 @@ export function sceneViewPrompt(source:CanvasNodeData,direction:SceneDirection) 
 }
 export function resolveSceneViews(row:StoryboardRow, nodes:CanvasNodeData[], desired:string[]) {
     const directionText=[row.camera,row.videoMotionPrompt,row.motion,row.plotDescription].filter(Boolean).join(" ");
-    const direction:SceneDirection|undefined=/反打|回看|回望|店外往里|从门外|reverse angle|look(?:s)? back/i.test(directionText)?"reverse":
+    const direction:SceneDirection|undefined=/反打|回看|回望|店外往里|从门外|从柜台里往外|从店外往里|reverse angle|look(?:s)? back/i.test(directionText)?"reverse":
         /左侧机位|从左侧|camera left/i.test(directionText)?"left":/右侧机位|从右侧|camera right/i.test(directionText)?"right":undefined;
-    const result:string[]=[], backgrounds:string[]=[], layouts:string[]=[];
+    const result:string[]=[], backgrounds:string[]=[], layouts:string[]=[], missing:string[]=[];
     const byId=new Map(nodes.map(n=>[n.id,n]));
     for(const id of desired){
         const node=byId.get(id);
@@ -27,9 +28,12 @@ export function resolveSceneViews(row:StoryboardRow, nodes:CanvasNodeData[], des
         const variants=nodes.filter(n=>n.metadata?.sceneMasterId===id && (n.metadata.content || n.metadata.storageKey));
         const view=variants.find(n=>n.metadata?.sceneDirection===direction && direction);
         if(view) {result.push(view.id);backgrounds.push(view.id);}
-        else backgrounds.push(id);
+        else {
+            backgrounds.push(id);
+            if(direction) missing.push(node.title+" · "+sceneViews[direction]);
+        }
         const top=variants.find(n=>n.metadata?.sceneDirection==="overhead");
-        if(top){const uri=top.metadata?.content;if(uri) layouts.push(uri);}
+        if(top){const uri=resolveResourceUrl(top.metadata?.storageKey,top.metadata?.content);if(uri) layouts.push(uri);}
     }
-    return {ids:[...new Set(result)], backgrounds, layouts};
+    return {ids:[...new Set(result)], backgrounds, layouts, missing};
 }

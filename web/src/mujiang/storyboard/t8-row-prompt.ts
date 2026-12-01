@@ -27,7 +27,8 @@ export function t8RowInput(row: StoryboardRow, script: CanvasNodeData, nodes: Ca
     const selected = images.filter(image => image.nodeId !== options.firstFrameId);
     const subjects = selected.map((image,index) => {
         const bound = nodeById.get(image.originalNodeId)!;
-        const role = row.assetBindings?.find(binding => binding.nodeId === bound.id)?.role || storyboardAssetRoleForNode(bound) || "prop";
+        const role = bound.metadata?.sceneMasterId ? "environment" :
+            row.assetBindings?.find(binding => binding.nodeId === bound.id)?.role || storyboardAssetRoleForNode(bound) || "prop";
         const character = characters.find(item => item.nodeId === image.nodeId);
         return {picture:"<Picture "+(index+1+(options.firstFrameId ? 1 : 0))+">",nodeId:image.nodeId, role:character ? "character" : role,
             name:character?.name || bound.title, speakerName:character?.name,
@@ -38,7 +39,7 @@ export function t8RowInput(row: StoryboardRow, script: CanvasNodeData, nodes: Ca
     const {plotDescription,videoMotionPrompt,motion,timeBeats,dialogue,durationSeconds,audioEffects,emotion,camera} = row;
     const blocking = {positions:row.performanceBlocking, exit:row.continuityOut, framing:row.shotSize};
     const backgrounds=scene.backgrounds.map(id=>selected.findIndex(n=>n.nodeId===id)).filter(index=>index>=0).map(index=>"background matches <Picture "+(index+1+(options.firstFrameId?1:0))+">");
-    const input = {cameraPill:row.cameraPill,transition:row.transition,blocking,backgrounds,layoutGuides:scene.layouts,row:{plotDescription,videoMotionPrompt,motion,timeBeats,dialogue,durationSeconds:options.seconds ?? durationSeconds,audioEffects,emotion,camera},
+    const input = {missingSceneViews:scene.missing,cameraPill:row.cameraPill,transition:row.transition,blocking,backgrounds,layoutGuides:scene.layouts,row:{plotDescription,videoMotionPrompt,motion,timeBeats,dialogue,durationSeconds:options.seconds ?? durationSeconds,audioEffects,emotion,camera},
         subjects,style:style || "Semi-realistic 3D animation, refined cinematic render",aspectRatio:options.aspectRatio || project?.aspectRatio || "16:9",continuing:Boolean(options.continuing),
         openingFrame:Boolean(options.firstFrameId),override:row.t8PromptOverride};
     return {input, referenceIds:selected.map(image=>image.nodeId),firstPanelNodeIds:selected.filter(image=>image.firstPanel).map(image=>image.nodeId)};
@@ -47,6 +48,7 @@ export function t8RowInput(row: StoryboardRow, script: CanvasNodeData, nodes: Ca
 type CompiledShot = {prompt:string;warning:string;endLedger:string};
 const compilations = new Map<string,Promise<CompiledShot>>();
 export async function compiledT8Row(input:ReturnType<typeof t8RowInput>["input"],previousLedger=""):Promise<CompiledShot> {
+    if (input.missingSceneViews.length) throw new Error("当前机位缺少方位图，请在场景主图选择「出方位图」："+input.missingSceneViews.join("、"));
     const fallback = compileT8Prompt(input);
     const literal = {...fallback,endLedger:input.blocking.exit || input.blocking.positions || fallback.prompt};
     if(input.override?.trim()) return {...literal,endLedger:fallback.prompt};
