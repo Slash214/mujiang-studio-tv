@@ -86,9 +86,23 @@ export function compileT8Prompt(input) {
 export async function compileTranslatedT8Prompt(input, translate) {
   if (value(input.override)) return compileT8Prompt(input);
   const f = sourceFields(input);
+  const names = [...new Set((input.subjects ?? []).filter(s => s.role === "character")
+    .flatMap(s => [value(s.name), value(s.speakerName)]).filter(name => name && /\p{Script=Han}/u.test(name)))].sort((a,b)=>b.length-a.length);
   const translateField = async text => {
     if (!text || !/\p{Script=Han}/u.test(text)) return movement(text);
-    const result = value(await translate(text));
+    // Translate whole clauses while retaining bound identities, even with an MT
+    // engine that transliterates or literally translates Chinese given names.
+    const parts = [{text, protected:false}];
+    for (const name of names) {
+      for (let i=parts.length-1;i>=0;i--) {
+        if (parts[i].protected || !parts[i].text.includes(name)) continue;
+        const pieces=parts[i].text.split(name).flatMap((piece,j)=>[
+          ...(j ? [{text:name,protected:true}] : []), ...(piece ? [{text:piece,protected:false}] : [])]);
+        parts.splice(i,1,...pieces);
+      }
+    }
+    const translated=await Promise.all(parts.map(part=>part.protected || !/\p{Script=Han}/u.test(part.text) ? part.text : translate(part.text)));
+    const result=value(translated.join(" "));
     if (!result) throw new Error("T8 提示词翻译为空，请重试或编辑英文预览");
     return movement(result);
   };
