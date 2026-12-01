@@ -38,13 +38,14 @@ export function continuityPlan(rows: StoryboardRow[], selected: string[], frames
         if (!prompt) throw new Error(`镜头 ${row.shotNumber} 缺少视频提示词`);
         if (!displayFrameOptions(index).includes(frames[index])) throw new Error(`镜头 ${row.shotNumber} 的采样帧数不在 H3 档位`);
         const startFrame = cursor;
-        cursor += frames[index];
-        return { ...(images && {referenceNodeIds: images.byShot.get(row.id) ?? []}), cameraPill:row.cameraPill, transition:row.transition, id: row.id, shotNumber: row.shotNumber, prompt, frames: frames[index], contextFrames: index ? continuityContext : 0, startFrame, endFrame: cursor };
+        const titleFrames = index > 0 && row.transition === "time_jump" ? 2 * continuityFPS : 0;
+        cursor += titleFrames + frames[index];
+        return { ...(images && {referenceNodeIds: images.byShot.get(row.id) ?? []}), cameraPill:row.cameraPill, transition:row.transition, id: row.id, shotNumber: row.shotNumber, prompt, frames: frames[index], contextFrames: index && (!row.transition || row.transition === "continuous") ? continuityContext : 0, startFrame, endFrame: cursor };
     });
-    return {...(images?.firstPanelNodeIds && {firstPanelNodeIds:images.firstPanelNodeIds}), version: 2 as const, fps: 24 as const, rootSeed: 42001, ...(images?.firstFrameNodeId && {firstFrameNodeId: images.firstFrameNodeId}), shots};
+    return {...(images?.firstPanelNodeIds && {firstPanelNodeIds:images.firstPanelNodeIds}), timeJumpCards: true, version: 2 as const, fps: 24 as const, rootSeed: 42001, ...(images?.firstFrameNodeId && {firstFrameNodeId: images.firstFrameNodeId}), shots};
 }
 
-export type ContinuityPlan = ReturnType<typeof continuityPlan> & { imageSlotNodeIds?:string[] };
+export type ContinuityPlan = Omit<ReturnType<typeof continuityPlan>, "timeJumpCards"> & { timeJumpCards?:boolean; imageSlotNodeIds?:string[] };
 
 export function continuityClipTiming(node: CanvasNodeData, fallbackMs: number) {
     const range = node.metadata?.continuityRange;

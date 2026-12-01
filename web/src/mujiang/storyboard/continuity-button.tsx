@@ -26,7 +26,8 @@ export function ContinuityButton({rows,selected,disabled,onGenerate}: {
             setPlan(undefined);
         } catch (error) { setErrorMessage((error as Error).message); } finally { setSubmitting(false); }
     };
-    const total = plan?.frames.reduce((a,b)=>a+b,0) ?? 0;
+    const cardFrames = (plan?.ids.slice(1).filter(id => rows.find(row => row.id === id)?.transition === "time_jump").length ?? 0) * 48;
+    const total = (plan?.frames.reduce((a,b)=>a+b,0) ?? 0) + cardFrames;
     return <>
         <Button disabled={disabled || selected.length < 2} onClick={start}>生成连续段</Button>
         <Modal title="T8 连续段" open={Boolean(plan)} onCancel={()=>setPlan(undefined)} onOk={confirm} confirmLoading={submitting} okText="生成整段">
@@ -36,7 +37,7 @@ export function ContinuityButton({rows,selected,disabled,onGenerate}: {
                     onChange={(frames:number)=>setPlan({...plan,frames:plan.frames.map((v,j)=>i===j ? frames : v)})}/>
             </label>)}
             {errorMessage && <p role="alert" className="text-red-600">{errorMessage}</p>}
-            <p>共 {total} 帧 · {(total/24).toFixed(3)} 秒 · 24 fps。续镜使用 Director 的 22 帧衔接。</p>
+            <p>共 {total} 帧 · {(total/24).toFixed(3)} 秒 · 24 fps。{cardFrames > 0 && "时长已包含跳时字幕卡。"}连续跟拍使用 Director 的 22 帧衔接。</p>
         </Modal>
     </>;
 }

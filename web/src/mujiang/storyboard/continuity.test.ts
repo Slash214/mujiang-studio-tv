@@ -9,6 +9,12 @@ const rows = [1,2,3].map(i=>createStoryboardRow(i,{id:"s"+i, videoMotionPrompt:"
 const ids = rows.map(row=>row.id);
 
 describe("连续段分镜交付",()=>{
+    it("跳时卡随目标分镜交付，无关地点只切镜",()=>{
+        const cuts=rows.map((row,index)=>({...row,transition: (["continuous","time_jump","location_change"] as const)[index]}));
+        const plan=continuityPlan(cuts,ids,[124,124,124]);
+        assert.equal(plan.timeJumpCards,true);
+        assert.deepEqual(plan.shots.map(s=>[s.startFrame,s.endFrame,s.contextFrames]),[[0,124,0],[124,296,0],[296,420,0]]);
+    });
     it("按分镜表顺序下发精确帧数并拒绝跳镜和超长",()=>{
         assert.deepEqual(adjacentShots(rows,["s3","s2"]).map(row=>row.id), ["s2","s3"]);
         assert.throws(()=>adjacentShots(rows,["s1","s3"]), /相邻/);
