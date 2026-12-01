@@ -6,7 +6,9 @@ import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { prepareBackendGenerationTask } from "@/services/api/generation-task";
 import { createModelChannel, defaultConfig, normalizeConfigSnapshot } from "@/stores/use-config-store";
 import { CanvasNodeType } from "@/types/canvas";
-import { characterSheetIssue, characterSheetModel } from "./generation";
+import { COMFYUI_PLUGIN_CHANNEL_ID, COMFYUI_PLUGIN_INTERFACE } from "@/mujiang/comfyui/contract";
+import { defaultImageCapabilityConfig } from "@/lib/model-capabilities";
+import { characterSheetIssue, characterSheetModel, characterSheetModelOptions } from "./generation";
 
 const image = (id: string) => ({ ...createCanvasNode(CanvasNodeType.Image, { x: 0, y: 0 }, { storageKey: "resource:" + id }), id });
 const costume = image("costume");
@@ -60,4 +62,37 @@ test("默认使用首个启用的 gpt-image 原名，显式选择可覆盖并清
     assert.equal(characterSheetModel({ ...chosen, characterSheetModel: "off::gpt-image-disabled" }), "");
     assert.equal(characterSheetModel(normalizeConfigSnapshot({ config: JSON.parse(JSON.stringify(chosen)) }).config), "image::dall-e-3");
     assert.equal(characterSheetModel({ ...chosen, channels: [channels[0]!] }), "");
+});
+
+test("混合渠道按每个模型声明的类型和图像输入能力筛选", () => {
+    const limit = defaultImageCapabilityConfig("openai-image", "custom");
+    const channel = createModelChannel({
+        id: "mixed", interfaceType: "openai-image",
+        models: ["custom-edit", "audio-workflow", "video-workflow", "text-workflow", "zero-ref", "text-input"],
+        modelProfiles: [
+            { model: "custom-edit", capability: "image", inputModalities: ["text", "image"] },
+            { model: "audio-workflow", capability: "audio", protocol: "custom-provider" },
+            { model: "video-workflow", capability: "video", protocol: "custom-provider" },
+            { model: "text-workflow", capability: "text", protocol: "custom-provider" },
+            { model: "zero-ref", capability: "image", capabilityConfig: { version: 1, image: { ...limit, references: { ...limit.references, maxImages: 0 } } } },
+            { model: "text-input", capability: "image", inputModalities: ["text"] },
+        ],
+    });
+    const managed = createModelChannel({ id: "speech-plugin", ownerPluginId: "speech-provider",
+        interfaceType: "custom-speech-module", models: ["mislabelled"],
+        modelProfiles: [{ model: "mislabelled", capability: "image", protocol: "openai-image" }] });
+    assert.deepEqual(characterSheetModelOptions({ ...config, channels: [channel, managed] }), ["mixed::custom-edit"]);
+});
+
+test("旧的图片 profile 不能覆盖工作流声明的文生图或视频用途", () => {
+    const workflows = [
+        { workflowId: "old-video", capability: "video", usageSlot: "video_i2v" },
+        { workflowId: "old-t2i", capability: "image", usageSlot: "image_t2i" },
+        { workflowId: "old-edit", capability: "image", usageSlot: "image_edit" },
+    ];
+    const models = workflows.map(workflow => workflow.workflowId);
+    const channel = createModelChannel({ id: COMFYUI_PLUGIN_CHANNEL_ID, interfaceType: COMFYUI_PLUGIN_INTERFACE,
+        models, modelProfiles: models.map(model => ({ model, capability: "image", protocol: COMFYUI_PLUGIN_INTERFACE })) });
+    const legacyConfig = { ...config, channels: [channel], comfyUI: { enabled: true, workflows } };
+    assert.deepEqual(characterSheetModelOptions(legacyConfig), [COMFYUI_PLUGIN_CHANNEL_ID + "::old-edit"]);
 });
