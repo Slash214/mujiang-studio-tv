@@ -13,3 +13,5 @@ export type T8PromptResult = {prompt: string; warning: string};
 export function t8ActionWarning(row: T8PromptRow): string;
 export function compileT8Prompt(input: T8PromptInput): T8PromptResult;
 export function compileTranslatedT8Prompt(input: T8PromptInput, translate: (text: string)=>Promise<string>): Promise<T8PromptResult>;
+
+export function parseDirectorReply(raw: string, input: T8PromptInput): {prompt: string; endLedger: string};

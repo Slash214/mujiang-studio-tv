@@ -38,6 +38,24 @@ function speechLines(raw, subjects) {
   }).filter(line=>line.spoken);
 }
 
+export function parseDirectorReply(raw, input) {
+  const json = raw.trim().replace(/^\x60\x60\x60(?:json)?\s*/i, "").replace(/\s*\x60\x60\x60$/, "");
+  const { prompt, endLedger } = JSON.parse(json);
+  const fields = ["subject_definitions", "summary", "retention_analysis", "detailed_description", "overall_soundscape", "non_diegetic_music"];
+  if (typeof prompt !== "string" || fields.some(field => !prompt.includes(field + ":")) ||
+      typeof endLedger !== "string" || !endLedger.trim()) throw new Error("导演编译缺少六段正文或镜尾站位账本，请检查后重新编译");
+  const spoken = [...prompt.matchAll(/<d>([\s\S]*?)<\/d>/gi)].map(([, line]) => line.replace(/^\s*\[Chinese\]\s*/i, "").trim());
+  const expected = speechLines(input.row?.dialogue, input.subjects ?? []).map(line => line.spoken);
+  if (spoken.length !== expected.length || spoken.some((line, index) => line !== expected[index])) {
+    throw new Error("导演编译改动了剧本台词，请检查后重新编译");
+  }
+  const count = (input.subjects?.length ?? 0) + (input.openingFrame ? 1 : 0);
+  for (const [, number] of prompt.matchAll(/<Picture\s+(\d+)>/gi)) {
+    if (Number(number) < 1 || Number(number) > count) throw new Error("导演编译引用了不存在的图片，请检查参考图");
+  }
+  return { prompt: prompt.trim(), endLedger: endLedger.trim() };
+}
+
 function lead(text, continuing) {
   if (!continuing || text.trimStart().startsWith(continuingLead)) return text;
   return continuingLead + "\n" + text;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {compileT8Prompt, compileTranslatedT8Prompt, t8ActionWarning} from "../lib/t8-prompt.mjs";
+import {compileT8Prompt, compileTranslatedT8Prompt, parseDirectorReply, t8ActionWarning} from "../lib/t8-prompt.mjs";
 import {compileBox, planContinuity} from "../lib/continuity.mjs";
 import {prepareAllround} from "../lib/allround.mjs";
 import {readFileSync} from "node:fs";
@@ -73,4 +73,15 @@ test("ordinary T8 uses the same editable segment text and explicitly ordered ima
   assert.equal(shot.prompt,prompt);
   assert.deepEqual(shot.refs.map(r=>r.imageFile),ids.map(id=>id+".png"));
   assert.equal(shot.genImage,null);
+});
+
+test("导演回复须保留原台词并仅引用本镜真实的图片", () => {
+  const input = {subjects, row: {dialogue: "小满：“还在跑？”"}};
+  const result = compileT8Prompt(input);
+  const reply = {prompt: result.prompt, endLedger: "小满站在柜台后的地上"};
+  const parse = (prompt) => parseDirectorReply(JSON.stringify({...reply, prompt}), input);
+  assert.deepEqual(parse(reply.prompt), reply);
+  assert.throws(() => parse(reply.prompt.replace("还在跑？", "还在跑吗？")), /台词/);
+  assert.throws(() => parse(reply.prompt + "\n<Picture 99>"), /不存在的图片/);
+  assert.throws(() => parseDirectorReply(JSON.stringify(reply), {...input, row: {}}), /台词/);
 });
