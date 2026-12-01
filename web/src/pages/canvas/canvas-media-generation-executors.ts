@@ -1,5 +1,6 @@
 import { nanoid } from "nanoid";
 
+import { continuityImageSnapshot } from "@/mujiang/storyboard/continuity-replay";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { canGenerateMediaInPlace } from "@/lib/canvas/canvas-generation-layout";
 import { nodeSizeFromRatio } from "@/lib/canvas/canvas-node-size";
@@ -69,6 +70,8 @@ export async function executeVideoGeneration({
         height: reuseSourceNode ? sourceNode!.height : spec.height,
         metadata: mediaResultMetadata("generated", {
             ...(reuseSourceNode ? resetGenerationTaskMetadata(sourceNode?.metadata, NODE_STATUS_LOADING) : {}),
+            ...(sourceNode?.metadata?.continuityJob && {continuityJob:{...sourceNode.metadata.continuityJob,
+                images:continuityImageSnapshot(generationContext.referenceImages)}}),
             ...canvasGenerationPromptMetadata(prompt, effectivePrompt),
             status: NODE_STATUS_LOADING,
             errorDetails: undefined,

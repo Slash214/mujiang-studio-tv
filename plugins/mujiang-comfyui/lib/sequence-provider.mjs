@@ -56,7 +56,9 @@ async function queueOnce(request, ctx, io) {
   const images = (request.images ?? []).filter(image => image.role !== "mask");
   const explicit = plan.shots.some(shot => Array.isArray(shot.referenceNodeIds));
   const wanted = explicit ? [...new Set([plan.firstFrameNodeId, ...plan.shots.flatMap(shot => shot.referenceNodeIds ?? [])].filter(Boolean))] : [];
-  const sources = explicit ? wanted.map(id => images.find(image => image.id === id)) : images.slice(0,1);
+  const slots = plan.imageSlotNodeIds ?? (explicit ? wanted : undefined);
+  if (slots && wanted.some(id => !slots.includes(id))) return {status:"failed",message:"连续段参考图缺少原始槽位"};
+  const sources = slots ? slots.map(id => images.find(image => image.id === id)) : images.slice(0,1);
   if (!sources.length || sources.some(image => !image))
     return {status:"failed",message:"连续段保存的首帧或参考图未连接，请检查对应分镜的图片"};
   if (sources.length > 16 || plan.shots.some((shot,i) => (shot.referenceNodeIds?.length ?? 0) + (!i && plan.firstFrameNodeId ? 1 : 0) > 9))

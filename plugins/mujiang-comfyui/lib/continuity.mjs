@@ -50,7 +50,10 @@ export function planContinuity(timeline) {
       endFrame: cursor,
     };
   });
-  return { shots, frames: cursor, rootSeed: timeline.rootSeed, firstFrameNodeId:timeline.firstFrameNodeId };
+  const slots = timeline.imageSlotNodeIds;
+  if (slots !== undefined && (!Array.isArray(slots) || slots.length > 16 || slots.some(id => typeof id !== "string" || !id) || new Set(slots).size !== slots.length))
+    throw new Error("连续段重生成的参考图槽位无效");
+  return { imageSlotNodeIds:slots, shots, frames: cursor, rootSeed: timeline.rootSeed, firstFrameNodeId:timeline.firstFrameNodeId };
 }
 
 // Each connected image has a stable Timeline slot. A reference mention is

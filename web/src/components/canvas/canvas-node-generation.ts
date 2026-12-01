@@ -128,6 +128,11 @@ export function buildNodeGenerationContext(
     promptOnly = false,
     options: { preserveMediaBindings?: boolean; textOnlyImage?: boolean } = {},
 ): NodeGenerationContext {
+    const job = nodes.find(node => node.id === nodeId)?.metadata?.continuityJob;
+    if (job?.replay && job.images) {
+        return { prompt, referenceImages:job.images, referenceVideos:[], referenceAudios:[], characterReferences:[],
+            resolvedCharacterVersions:[], resolvedCharacterVoices:[], imageCount:job.images.length, videoCount:0, audioCount:0, textCount:0 };
+    }
     if (options.textOnlyImage && !nodes.find((node) => node.id === nodeId)?.metadata?.characterSheetSourceId) {
         return { prompt, referenceImages: [], referenceVideos: [], referenceAudios: [], characterReferences: [],
             resolvedCharacterVersions: [], resolvedCharacterVoices: [], imageCount: 0, audioCount: 0, videoCount: 0, textCount: 0 };
