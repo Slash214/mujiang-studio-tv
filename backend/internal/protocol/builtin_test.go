@@ -490,7 +490,7 @@ func TestOpenAIImagesEditUsesMultipartInlineImageReferences(t *testing.T) {
 		t.Fatal("OpenAI Images edits must keep local resources inline for multipart upload")
 	}
 	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
-		Model:  "gpt-image-2.5",
+		Model: "gpt-image-2.5-flare", AspectRatio: "1536x1024", Quality: "high",
 		Prompt: "combine both references",
 		Images: []MediaReference{
 			{DataURL: "data:image/png;base64,b25l", MIMEType: "image/png", Role: "edit_source", Order: 0},
@@ -501,12 +501,12 @@ func TestOpenAIImagesEditUsesMultipartInlineImageReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	body, ok := spec.Body.(map[string]any)
+	if !ok || body["size"] != "1536x1024" || body["quality"] != "high" || body["model"] != "gpt-image-2.5-flare" {
+		t.Fatalf("unexpected image-edit form fields: %#v", spec.Body)
+	}
 	if spec.Path != "/v1/images/edits" || spec.ContentType != "multipart/form-data" || len(spec.Files) != 3 {
 		t.Fatalf("edit request = path:%q contentType:%q files:%#v", spec.Path, spec.ContentType, spec.Files)
-	}
-	body, ok := spec.Body.(map[string]any)
-	if !ok {
-		t.Fatalf("body = %#v", spec.Body)
 	}
 	for index, want := range []string{"image", "image", "mask"} {
 		if spec.Files[index].Name != want || spec.Files[index].Reference.DataURL == "" {

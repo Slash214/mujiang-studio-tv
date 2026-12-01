@@ -22,6 +22,9 @@ import { buildGenerationConfig, buildImageGenerationMetadata, nodeReferenceImage
 import { fitNodeSize } from "@/lib/canvas/canvas-node-size";
 import { buildFullImageEmotionEdit } from "@/lib/canvas/canvas-emotion";
 import { DEFAULT_PORTRAIT_TEXTURE_SETTINGS } from "@/lib/canvas/canvas-portrait-texture";
+import { buildCharacterSheetDraft } from "@/mujiang/character-sheet/create-node";
+import { characterSheetModel } from "@/mujiang/character-sheet/generation";
+import { getCharacterSheetPreset } from "@/services/api/character-sheet-preset";
 import { getEffectiveReversePrompt } from "@/lib/reverse-prompt-preference";
 import { createPortraitTextureNode } from "@/lib/canvas/canvas-image-source";
 import { mediaResultMetadata } from "@/lib/canvas/canvas-node-semantics";
@@ -146,6 +149,27 @@ export function useCanvasImageTools({
         pageUi.getState().setDialogNodeId(resultNode.id);
         pageUi.getState().setContextMenu(null);
     }, [pageUi, projectId, effectiveConfig.model, effectiveConfig.textModel, message, setConnections, setNodes]);
+
+    const createCharacterSheetNode = useCallback(async (source: CanvasNodeData) => {
+        const operation = beginMediaOperation();
+        try {
+            const prompt = await operation.wait(getCharacterSheetPreset());
+            const node = nodesRef.current.find(item => item.id === source.id);
+            if (!node || node.type !== CanvasNodeType.Image || !(node.metadata?.content || node.metadata?.storageKey)) return;
+            const { child, connection } = buildCharacterSheetDraft(node, characterSheetModel(effectiveConfig), prompt);
+            setNodes(current => [...current, child]);
+            setConnections(current => [...current, connection]);
+            const ui = pageUi.getState();
+            ui.setSelectedNodeIds(new Set([child.id]));
+            ui.setSelectedConnectionId(null);
+            ui.setDialogNodeId(child.id);
+            ui.setContextMenu(null);
+        } catch (error) {
+            if (operation.isCurrent()) message.error(error instanceof Error ? error.message : "创建角色卡失败");
+        } finally {
+            operation.dispose();
+        }
+    }, [beginMediaOperation, nodesRef, effectiveConfig, setNodes, setConnections, pageUi, message]);
 
     const openPortraitTextureEditor = useCallback((node: CanvasNodeData) => {
         if (node.type !== CanvasNodeType.Image || !node.metadata?.content) {
@@ -538,7 +562,7 @@ export function useCanvasImageTools({
 
     return {
         clearDeletedImageNodes, angleNodeId, lightingNodeId, emotionNodeId, annotationNodeId,
-        createImageReversePromptNodes, openPortraitTextureEditor, cropImageNode, cropNodeId,
+        createCharacterSheetNode, createImageReversePromptNodes, openPortraitTextureEditor, cropImageNode, cropNodeId,
         generateAngleNode, generateLightingNode, maskEditImageNode: generateImageEditNode, maskEditNodeId, saveAnnotatedImageNode,
         setAngleNodeId, setLightingNodeId, generateEmotionNode, setEmotionNodeId, setAnnotationNodeId,
         setCropNodeId, setMaskEditNodeId, setUpscaleNodeId, splitImageNode, upscaleImageNode, upscaleNodeId,

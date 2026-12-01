@@ -78,6 +78,7 @@ export type AiConfig = {
     channels: ModelChannel[];
     model: string;
     imageModel: string;
+    characterSheetModel?: string;
     videoModel: string;
     textModel: string;
     audioModel: string;
@@ -136,6 +137,7 @@ export const defaultConfig: AiConfig = {
     channels: [],
     model: "",
     imageModel: "",
+    characterSheetModel: "",
     videoModel: "",
     textModel: "",
     audioModel: "",
