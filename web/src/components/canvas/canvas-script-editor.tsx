@@ -1,3 +1,4 @@
+import cameraPills from "../../../../plugins/mujiang-comfyui/camera-pills/catalog.json";
 import { t8ActionWarning } from "../../../../plugins/mujiang-comfyui/lib/t8-prompt.mjs";
 import { T8RowPreview } from "@/mujiang/storyboard/t8-row-preview";
 import type { T8ProjectStyle } from "@/mujiang/storyboard/t8-row-prompt";
@@ -209,6 +210,14 @@ export function CanvasScriptEditor({
                     />
                 ),
         }));
+    columns.push({title:"运镜",key:"cameraPill",width:160,render:(_,row)=>
+        <Select aria-label={`镜头 ${row.shotNumber} 运镜`} value={row.cameraPill || ""} disabled={readOnly}
+            options={[{value:"",label:"不指定"},...cameraPills.map(p=>({value:p.id,label:p.label}))]}
+            onChange={cameraPill=>updateRow(row.id,{cameraPill})}/>});
+    columns.push({title:"镜头衔接",key:"transition",width:132,render:(_,row)=>
+        <Select aria-label={`镜头 ${row.shotNumber} 衔接`} value={row.transition || "continuous"} disabled={readOnly}
+            options={[{value:"continuous",label:"连续跟拍"},{value:"time_jump",label:"时间跳跃"},{value:"location_change",label:"无关地点"}]}
+            onChange={transition=>updateRow(row.id,{transition})}/>});
     columns.push({
         title:"T8 提示词",key:"t8Prompt",width:170,
         render:(_,row) => {

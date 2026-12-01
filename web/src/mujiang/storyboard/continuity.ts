@@ -39,7 +39,7 @@ export function continuityPlan(rows: StoryboardRow[], selected: string[], frames
         if (!displayFrameOptions(index).includes(frames[index])) throw new Error(`镜头 ${row.shotNumber} 的采样帧数不在 H3 档位`);
         const startFrame = cursor;
         cursor += frames[index];
-        return { ...(images && {referenceNodeIds: images.byShot.get(row.id) ?? []}), id: row.id, shotNumber: row.shotNumber, prompt, frames: frames[index], contextFrames: index ? continuityContext : 0, startFrame, endFrame: cursor };
+        return { ...(images && {referenceNodeIds: images.byShot.get(row.id) ?? []}), cameraPill:row.cameraPill, transition:row.transition, id: row.id, shotNumber: row.shotNumber, prompt, frames: frames[index], contextFrames: index ? continuityContext : 0, startFrame, endFrame: cursor };
     });
     return {...(images?.firstPanelNodeIds && {firstPanelNodeIds:images.firstPanelNodeIds}), version: 2 as const, fps: 24 as const, rootSeed: 42001, ...(images?.firstFrameNodeId && {firstFrameNodeId: images.firstFrameNodeId}), shots};
 }

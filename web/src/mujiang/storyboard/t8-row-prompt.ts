@@ -38,7 +38,7 @@ export function t8RowInput(row: StoryboardRow, script: CanvasNodeData, nodes: Ca
     const {plotDescription,videoMotionPrompt,motion,timeBeats,dialogue,durationSeconds,audioEffects,emotion,camera} = row;
     const blocking = {positions:row.performanceBlocking, exit:row.continuityOut, framing:row.shotSize};
     const backgrounds=scene.backgrounds.map(id=>selected.findIndex(n=>n.nodeId===id)).filter(index=>index>=0).map(index=>"background matches <Picture "+(index+1+(options.firstFrameId?1:0))+">");
-    const input = {blocking,backgrounds,layoutGuides:scene.layouts,row:{plotDescription,videoMotionPrompt,motion,timeBeats,dialogue,durationSeconds:options.seconds ?? durationSeconds,audioEffects,emotion,camera},
+    const input = {cameraPill:row.cameraPill,transition:row.transition,blocking,backgrounds,layoutGuides:scene.layouts,row:{plotDescription,videoMotionPrompt,motion,timeBeats,dialogue,durationSeconds:options.seconds ?? durationSeconds,audioEffects,emotion,camera},
         subjects,style:style || "Semi-realistic 3D animation, refined cinematic render",aspectRatio:options.aspectRatio || project?.aspectRatio || "16:9",continuing:Boolean(options.continuing),
         openingFrame:Boolean(options.firstFrameId),override:row.t8PromptOverride};
     return {input, referenceIds:selected.map(image=>image.nodeId),firstPanelNodeIds:selected.filter(image=>image.firstPanel).map(image=>image.nodeId)};
