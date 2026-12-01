@@ -2,7 +2,6 @@ import { dirname, resolve } from "node:path";
 import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { t8TranslationAssets } from "./t8-translation-assets";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin, searchForWorkspaceRoot } from "vite";
 
@@ -104,7 +103,7 @@ function webviewSyntaxCompatPlugin(): Plugin {
 export default defineConfig({
     base: "./",
     // MUJIANG: 本机开发会话 (#T1)
-    plugins: [react(), t8TranslationAssets(), pruneOptionalMediaPlugin(), licenseNoticesPlugin(), webviewSyntaxCompatPlugin(), ...(devSession ? [desktopDevelopmentGuard()] : [])],
+    plugins: [react(), pruneOptionalMediaPlugin(), licenseNoticesPlugin(), webviewSyntaxCompatPlugin(), ...(devSession ? [desktopDevelopmentGuard()] : [])],
     define: {
         __APP_VERSION__: JSON.stringify(appVersion),
         __BEEFTV_HEAVY_MEDIA_ENABLED__: JSON.stringify(heavyMediaEnabled),

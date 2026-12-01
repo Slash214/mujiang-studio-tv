@@ -15,7 +15,6 @@ possible combination or discharge corresponding-source obligations.
 
 Versions are locked by `web/bun.lock`.
 
-On-device T8 translation bundles the unmodified [Bergamot Translator 0.4.9 source and WASM](https://github.com/browsermt/bergamot-translator/tree/8cc5d0495479c9ec56eafafd6bcd7fb5b929ca98) and downloads the public [Mozilla Chinese–English base model](https://github.com/mozilla/firefox-translations-models/tree/e7957fc407441a5e3e35bbcbf9d60d9b35764618/models/base/zhen) on first use. Both are available under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/).
 
 | License | Direct packages |
 | --- | --- |

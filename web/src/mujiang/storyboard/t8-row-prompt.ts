@@ -1,4 +1,4 @@
-import { compileTranslatedT8Prompt } from "../../../../plugins/mujiang-comfyui/lib/t8-prompt.mjs";
+import { compileT8Prompt } from "../../../../plugins/mujiang-comfyui/lib/t8-prompt.mjs";
 import { resolveT8References } from "@/mujiang/character-sheet/t8-references";
 import { resolveProjectCanvasStyle } from "@/lib/canvas/canvas-style-catalog";
 import { storyboardAssetRoleForNode } from "@/lib/canvas/canvas-storyboard-assets";
@@ -26,23 +26,30 @@ export function t8RowInput(row: StoryboardRow, script: CanvasNodeData, nodes: Ca
     const style = resolveProjectCanvasStyle(project?.stylePresetId,project?.styleProfileJson)?.prompt ||
         nodes.find(node => node.metadata?.workflowKind === "styleboard")?.metadata?.content || "";
     const {plotDescription,videoMotionPrompt,motion,timeBeats,dialogue,durationSeconds,audioEffects,emotion,camera} = row;
-    const input = {row:{plotDescription,videoMotionPrompt,motion,timeBeats,dialogue,durationSeconds:options.seconds ?? durationSeconds,audioEffects,emotion,camera},
-        subjects,style,aspectRatio:options.aspectRatio || project?.aspectRatio || "16:9",continuing:Boolean(options.continuing),
+    const blocking = {positions:row.performanceBlocking, exit:row.continuityOut, framing:row.shotSize};
+    const input = {blocking,row:{plotDescription,videoMotionPrompt,motion,timeBeats,dialogue,durationSeconds:options.seconds ?? durationSeconds,audioEffects,emotion,camera},
+        subjects,style:style || "Semi-realistic 3D animation, refined cinematic render",aspectRatio:options.aspectRatio || project?.aspectRatio || "16:9",continuing:Boolean(options.continuing),
         openingFrame:Boolean(options.firstFrameId),override:row.t8PromptOverride};
     return {input, referenceIds:selected.map(image=>image.nodeId),firstPanelNodeIds:selected.filter(image=>image.firstPanel).map(image=>image.nodeId)};
 }
 
-const compilations = new Map<string,Promise<{prompt:string;warning:string}>>();
-export function compiledT8Row(input: ReturnType<typeof t8RowInput>["input"]) {
-    const key = JSON.stringify(input);
-    let result = compilations.get(key);
-    if (!result) {
-        result = Promise.resolve(compileTranslatedT8Prompt(input,async text => (await import("./t8-translation")).translateT8Text(text))).catch((error:unknown) => {
-            compilations.delete(key);
-            throw error;
+type CompiledShot = {prompt:string;warning:string;endLedger:string};
+const compilations = new Map<string,Promise<CompiledShot>>();
+export async function compiledT8Row(input:ReturnType<typeof t8RowInput>["input"],previousLedger=""):Promise<CompiledShot> {
+    const fallback = compileT8Prompt(input);
+    const literal = {...fallback,endLedger:input.blocking.exit || input.blocking.positions || fallback.prompt};
+    if(input.override?.trim()) return {...literal,endLedger:fallback.prompt};
+    const {directorConfig,directShot}=await import("./director-llm");
+    const config=directorConfig();
+    if(!config.textModel) return literal;
+    const key=JSON.stringify([config.textModel,input,previousLedger]);
+    let running=compilations.get(key);
+    if(!running){
+        running=directShot(input,previousLedger,config).then(result=>({...result,warning:fallback.warning})).catch(error=>{
+            compilations.delete(key);throw error;
         });
-        if (compilations.size >= 128) compilations.delete(compilations.keys().next().value!);
-        compilations.set(key,result);
+        if(compilations.size>=128) compilations.delete(compilations.keys().next().value!);
+        compilations.set(key,running);
     }
-    return result;
+    return running;
 }

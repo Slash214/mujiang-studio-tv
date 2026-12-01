@@ -564,7 +564,8 @@ export function useCanvasStoryboard({
             throw new Error("连续段最多接入 16 张不同图片，每镜最多 9 张（含首帧）");
         }
         const timeline = continuityPlan(rows, rowIds, frames, {firstFrameNodeId:first.imageNodeId, byShot});
-        const prompts = await Promise.all(inputs.map(({input})=>compiledT8Row(input)));
+        const prompts: Awaited<ReturnType<typeof compiledT8Row>>[] = [];
+        for (const {input} of inputs) prompts.push(await compiledT8Row(input,prompts.at(-1)?.endLedger));
         const latest = nodesRef.current.find(node=>node.id===nodeId);
         const currentRows = adjacentShots(latest?.metadata?.storyboard?.rows ?? [],rowIds);
         if (!latest || currentRows.some((row,i)=>row.id!==ordered[i].id || JSON.stringify(t8RowInput(row,latest,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,
