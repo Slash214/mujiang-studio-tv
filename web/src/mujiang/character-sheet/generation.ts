@@ -1,15 +1,16 @@
-import { modelOptionName, normalizeModelOptionValue, selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
+import { localTextToImage } from "@/mujiang/comfyui/image-workflows";
+import { modelOptionName, normalizeModelOptionValue, resolveModelChannel, selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
 
-export const CHARACTER_SHEET_MODEL = "gpt-image-2.5";
+export function characterSheetModelOptions(config: AiConfig) {
+    return selectableModelsByCapability(config, "image").filter((model) =>
+        resolveModelChannel(config, model).enabled !== false && !localTextToImage(model));
+}
 
-export function characterSheetModel(config: AiConfig, preferred?: string) {
-    const options = selectableModelsByCapability(config, "image").filter((option) => modelOptionName(option) === CHARACTER_SHEET_MODEL);
-    for (const value of [preferred, config.imageModel]) {
-        if (!value) continue;
-        const model = normalizeModelOptionValue(value, config.channels);
-        if (options.includes(model)) return model;
-    }
-    return options[0] || "";
+export function characterSheetModel(config: AiConfig) {
+    const options = characterSheetModelOptions(config);
+    const preferred = normalizeModelOptionValue(config.characterSheetModel, config.channels);
+    if (config.characterSheetModel?.trim()) return options.includes(preferred) ? preferred : "";
+    return options.find((model) => modelOptionName(model).toLowerCase().startsWith("gpt-image")) || "";
 }
 
 export function characterSheetIssue(prompt: string, referenceCount: number) {

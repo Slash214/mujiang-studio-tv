@@ -264,7 +264,7 @@ export function useCanvasGenerationExecutor({
                             );
                         }
                         if (sourceNode?.metadata?.characterSheetSourceId && !generationConfig.model) {
-                            reportError(new Error("请在模型配置中启用 gpt-image-2.5，再生成角色设定图"));
+                            reportError(new Error("请在四视图角色卡设置中选择可用的图片编辑模型，或启用 gpt-image 系列模型"));
                             return;
                         }
                         if (!isAiConfigReady(generationConfig, generationConfig.model)) {

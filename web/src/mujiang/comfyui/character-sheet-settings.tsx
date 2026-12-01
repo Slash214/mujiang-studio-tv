@@ -1,8 +1,11 @@
-import { App, Button, Input } from "antd";
+import { App, Button, Input, Select } from "antd";
 import { useEffect, useState } from "react";
 import { getCharacterSheetPreset, resetCharacterSheetPreset, saveCharacterSheetPreset } from "@/services/api/character-sheet-preset";
 
-export function CharacterSheetSettings() {
+import { characterSheetModelOptions } from "@/mujiang/character-sheet/generation";
+import { modelDisplayName, resolveModelChannel, type AiConfig } from "@/stores/use-config-store";
+
+export function CharacterSheetSettings({ config, onModelChange }: { config: AiConfig; onModelChange: (model: string) => void }) {
     const { message } = App.useApp();
     const [saved, setSaved] = useState<string>();
     const [draft, setDraft] = useState("");
@@ -36,6 +39,16 @@ export function CharacterSheetSettings() {
 
     return <section className="space-y-2" aria-label="角色卡模板">
         <h3 className="text-sm">角色卡模板</h3>
+        <label className="block space-y-1">
+            <span>四视图默认出图模型</span>
+            <Select aria-label="四视图默认出图模型" className="w-full" allowClear
+                placeholder="自动选择首个启用的 gpt-image 系列模型"
+                value={config.characterSheetModel || undefined}
+                options={characterSheetModelOptions(config).map(value => ({
+                    value, label: modelDisplayName(config, value) + " · " + resolveModelChannel(config, value).name,
+                }))}
+                onChange={value => onModelChange(value || "")} />
+        </label>
         <label className="block space-y-1">
             <span>四视图角色卡</span>
             <Input.TextArea value={draft} onChange={event => setDraft(event.target.value)} rows={6}

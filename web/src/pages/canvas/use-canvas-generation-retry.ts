@@ -195,7 +195,10 @@ export function useCanvasGenerationRetry({
                 savedImageMetadata,
             );
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                surfaceRetryFailure(node.id, "当前模型尚未完成算力连接配置，请先在设置中完成连接后再重试", setNodes);
+                const reason = sourceNode.metadata?.characterSheetSourceId && !generationConfig.model
+                    ? "四视图角色卡尚无可用出图模型，请在本机生成设置中选择模型"
+                    : "当前模型尚未完成算力连接配置，请先在设置中完成连接后再重试";
+                surfaceRetryFailure(node.id, reason, setNodes);
                 navigateToSettings({ continueCreation: true });
                 return;
             }

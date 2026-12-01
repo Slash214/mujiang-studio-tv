@@ -106,7 +106,7 @@ export default function SettingsPage() {
                     <Button onClick={() => selectSection("channels")}>返回渠道</Button>
                 </div>
                 <ComfyUISettingsPane />
-                <div className="settings-section"><CharacterSheetSettings /></div>
+                <div className="settings-section"><CharacterSheetSettings config={effectiveConfig} onModelChange={model => updateConfig("characterSheetModel", model)} /></div>
             </SettingsPane>
         ),
         models: (
