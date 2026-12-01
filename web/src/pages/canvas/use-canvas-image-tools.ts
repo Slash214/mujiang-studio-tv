@@ -24,6 +24,8 @@ import { buildFullImageEmotionEdit } from "@/lib/canvas/canvas-emotion";
 import { DEFAULT_PORTRAIT_TEXTURE_SETTINGS } from "@/lib/canvas/canvas-portrait-texture";
 import { buildCharacterSheetDraft } from "@/mujiang/character-sheet/create-node";
 import { sceneViews, sceneViewPrompt, type SceneDirection } from "@/mujiang/storyboard/scene-views";
+import { editId, localTextToImage } from "@/mujiang/comfyui/image-workflows";
+import { pluginModelId, COMFYUI_PLUGIN_CHANNEL_ID } from "@/mujiang/comfyui/contract";
 import { characterSheetModel } from "@/mujiang/character-sheet/generation";
 import { getCharacterSheetPreset } from "@/services/api/character-sheet-preset";
 import { getEffectiveReversePrompt } from "@/lib/reverse-prompt-preference";
@@ -505,14 +507,25 @@ export function useCanvasImageTools({
         }
     }, [beginMediaOperation, pageUi, projectId, persistMediaNodes, setConnections, setNodes]);
 
-    const generateSceneViews = useCallback(async (node:CanvasNodeData) => {
-        for(const direction of Object.keys(sceneViews) as SceneDirection[]) {
-            if(nodesRef.current.some(n=>n.metadata?.sceneMasterId===node.id && n.metadata.sceneDirection===direction && (n.metadata.storageKey || n.metadata.status==="loading"))) continue;
-            if(!await generateImageEditNode(node,{prompt:sceneViewPrompt(node,direction),title:node.title+"_"+sceneViews[direction],
-                nodeMetadata:{sceneMasterId:node.id,sceneDirection:direction}, generationConfig:{count:"1",size:"16:9"}})) break;
+    const generateSceneViews = useCallback(async (node: CanvasNodeData) => {
+        const localSource = localTextToImage(node.metadata?.model);
+        const model = localSource ? pluginModelId(editId) : undefined;
+        if (model && !effectiveConfig.channels.some(channel => channel.id === COMFYUI_PLUGIN_CHANNEL_ID && channel.models.includes(editId))) {
+            message.error("请在本机生成中启用 H3-Image 多图参考编辑，再生成方位图");
+            return;
         }
-    },[generateImageEditNode,nodesRef]);
-
+        for (const direction of Object.keys(sceneViews) as SceneDirection[]) {
+            const exists = nodesRef.current.some(n => n.metadata?.sceneMasterId === node.id && n.metadata.sceneDirection === direction && (n.metadata.storageKey || n.metadata.status === "loading"));
+            if (exists) continue;
+            const succeeded = await generateImageEditNode(node, {
+                prompt: sceneViewPrompt(node, direction),
+                title: node.title + "_" + sceneViews[direction],
+                nodeMetadata: { sceneMasterId: node.id, sceneDirection: direction },
+                generationConfig: { count: "1", size: "16:9", ...(model ? { model } : {}) },
+            });
+            if (!succeeded) break;
+        }
+    }, [effectiveConfig.channels, generateImageEditNode, message, nodesRef]);
     const generateAngleNode = useCallback(async (node: CanvasNodeData, params: CanvasImageAngleParams) => {
         return generateImageEditNode(node, {
             prompt: buildAnglePrompt(params),
