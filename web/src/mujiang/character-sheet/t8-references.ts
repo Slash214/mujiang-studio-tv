@@ -12,12 +12,13 @@ const ready = (node?: CanvasNodeData) => node?.type === CanvasNodeType.Image && 
 
 export function resolveT8References(row: StoryboardRow, nodes: readonly CanvasNodeData[], orderedIds: readonly string[]) {
     const byId = new Map(nodes.map(node => [node.id,node]));
-    const role = new Map(row.assetBindings.map(b => [b.nodeId,b.role]));
-    const characters: Subject[] = [...new Map(row.characters.map(c => [c.characterName.trim(), c])).values()]
+    const cast = row.characters ?? [];
+    const role = new Map((row.assetBindings ?? []).map(b => [b.nodeId,b.role]));
+    const characters: Subject[] = [...new Map(cast.map(c => [c.characterName.trim(), c])).values()]
         .map(c => ({name:c.characterName.trim(),description:c.characterDescription}));
     const images: Reference[] = [];
     const assigned = new Set<string>();
-    for (const id of [...orderedIds, ...row.characters.flatMap(c => c.characterImageNodeId ? [c.characterImageNodeId] : [])]) {
+    for (const id of [...orderedIds, ...cast.flatMap(c => c.characterImageNodeId ? [c.characterImageNodeId] : [])]) {
         const node = byId.get(id);
         if (!node || node.type !== CanvasNodeType.Image) continue;
         const isSheet = !!node.metadata?.characterSheetSourceId || sheetSuffix.test(node.title || "");
@@ -28,8 +29,8 @@ export function resolveT8References(row: StoryboardRow, nodes: readonly CanvasNo
         const source = ready(linked) ? linked : named;
         const actual = ready(source) ? source! : node;
         if (!ready(actual)) continue;
-        const character = row.characters.find(c => c.characterImageNodeId === id || c.characterImageNodeId === actual.id)
-            ?? row.characters.find(c => c.characterName.trim() === nameOf(node));
+        const character = cast.find(c => c.characterImageNodeId === id || c.characterImageNodeId === actual.id)
+            ?? cast.find(c => c.characterName.trim() === nameOf(node));
         if (character || isSheet || role.get(id) === "character" || node.metadata?.assetCategory === "character" || /^角色_/u.test(node.title)) {
             const name = character?.characterName.trim() || nameOf(source ?? node) || node.title;
             let subject = characters.find(c => c.name === name);
