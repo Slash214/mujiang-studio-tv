@@ -11,7 +11,7 @@ export function planContinuity(timeline) {
     timeline.rootSeed < 0
   )
     throw new Error("连续段需要版本 1、24fps 和有效种子");
-  if (timeline.shots?.length > 3) throw new Error("连续段超出帧数档位，请拆段");
+  if (timeline.shots?.length > 4) throw new Error("一次最多生成 4 个连续分镜，请拆段");
   if (!Array.isArray(timeline.shots) || timeline.shots.length < 2)
     throw new Error("请选择至少两个相邻分镜");
   let cursor = 0;
@@ -42,6 +42,7 @@ export function planContinuity(timeline) {
     cursor += s.frames;
     return {
       id: s.id,
+      ...(Array.isArray(s.referenceNodeIds) && {referenceNodeIds:s.referenceNodeIds}),
       prompt: s.prompt,
       frames: s.frames,
       contextFrames: context,
@@ -49,22 +50,27 @@ export function planContinuity(timeline) {
       endFrame: cursor,
     };
   });
-  if (!validFrames(cursor))
-    throw new Error(
-      "连续段总展示帧数须为 124–362 之间的 17k+5 档位，请调整时长或拆段",
-    );
-  return { shots, frames: cursor, rootSeed: timeline.rootSeed };
+  const slots = timeline.imageSlotNodeIds;
+  if (slots !== undefined && (!Array.isArray(slots) || slots.length > 16 || slots.some(id => typeof id !== "string" || !id) || new Set(slots).size !== slots.length))
+    throw new Error("连续段重生成的参考图槽位无效");
+  return { imageSlotNodeIds:slots, shots, frames: cursor, rootSeed: timeline.rootSeed, firstFrameNodeId:timeline.firstFrameNodeId };
 }
 
-export function compileBox(plan, sequence, firstFrame, index) {
+// Each connected image has a stable Timeline slot. A reference mention is
+// native ref2va conditioning; only an explicitly bound first frame is a guide.
+export function compileBox(plan, sequence, pictures, index) {
+  // Previous saved recipes carried one positional start image.
+  if (typeof pictures === "string") pictures = [{id:"", file:pictures, first:true}];
+  const slots = new Map(pictures.map((picture, i) => [picture.id, "image" + (i+1)]));
+  const firstPicture = pictures.find(picture => picture.first);
   const graph = structuredClone(template);
   const boxes = plan.shots.map((s, i) => ({
     id: s.id,
-    prompt: s.prompt,
+    prompt: [...(s.referenceNodeIds ?? []).map(id => "@" + slots.get(id)), s.prompt].join(" "),
     frames: s.frames,
     exact: true,
     seed: plan.rootSeed,
-    ...(!i && { first: "image1" }),
+    ...(!i && firstPicture && { first: slots.get(firstPicture.id) }),
   }));
   Object.assign(graph["100"].inputs, {
     name: sequence,
@@ -78,7 +84,15 @@ export function compileBox(plan, sequence, firstFrame, index) {
     width: 1280,
     height: 736,
   });
-  graph["6"].inputs.image = firstFrame;
+  delete graph["100"].inputs["images.image1"];
+  delete graph["6"];
+  for (const [i,picture] of pictures.entries()) {
+    const nodeId = i === 0 ? "6" : "mjref_" + (i+1);
+    graph[nodeId] = {class_type:"LoadImage",inputs:{image:picture.file}};
+    if (picture.first) graph.ds_h3c_first_frame_scale.inputs.image = [nodeId,0];
+    graph["100"].inputs["images.image" + (i+1)] = [picture.first ? "ds_h3c_first_frame_scale" : nodeId, 0];
+  }
+  if (!firstPicture) delete graph.ds_h3c_first_frame_scale;
   graph["11"].inputs.noise_seed = plan.rootSeed;
   graph.mj_delivery_crop = {
     class_type: "ImageCrop",

@@ -19,7 +19,7 @@ function nodeDurationMs(node: CanvasNodeData, fallbackMs = 4_000): number {
  * - 视频节点的字幕条目 → 字幕轨片段（相对该视频片段起点偏移）。
  */
 export function buildTimelineFromNodes(nodes: CanvasNodeData[]): TimelineProject {
-    const videoNodes = nodes.filter((node) => node.type === "video" && Boolean(node.metadata?.content || node.metadata?.storageKey));
+    const videoNodes = nodes.filter((node) => node.type === "video" && !node.metadata?.continuityJob?.replay && Boolean(node.metadata?.content || node.metadata?.storageKey));
     const audioNodes = nodes.filter((node) => node.type === "audio" && Boolean(node.metadata?.content || node.metadata?.storageKey));
     const clips: TimelineClip[] = [];
 

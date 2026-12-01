@@ -205,8 +205,8 @@ describe("连续段使用本地 ComfyUI 视频渠道",()=>{
         assert.equal(selected.model,model);
         assert.deepEqual(selected.channels.map(c=>c.id),["mujiang-comfyui"]);
         const cap = selected.channels[0].modelProfiles![0].capabilityConfig?.video;
-        assert.equal(cap?.references.maxImages,1);
-        assert.deepEqual(cap?.operations,["image_to_video"]);
+        assert.equal(cap?.references.maxImages,16);
+        assert.deepEqual(cap?.operations,["image_to_video","reference_to_video"]);
         assert.equal(selected.videoSeconds,"10.125");
     });
     test("优先所选本地视频模型，失效的选项回退到首个启用模型",()=>{

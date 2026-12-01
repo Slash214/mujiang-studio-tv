@@ -53,11 +53,20 @@ async function queueOnce(request, ctx, io) {
   } catch (error) {
     return { status: "failed", message: error.message };
   }
-  const image = request.images?.find((x) => x.role !== "mask");
-  if (!image) return { status: "failed", message: "连续段需要首镜的首帧图" };
+  const images = (request.images ?? []).filter(image => image.role !== "mask");
+  const explicit = plan.shots.some(shot => Array.isArray(shot.referenceNodeIds));
+  const wanted = explicit ? [...new Set([plan.firstFrameNodeId, ...plan.shots.flatMap(shot => shot.referenceNodeIds ?? [])].filter(Boolean))] : [];
+  const slots = plan.imageSlotNodeIds ?? (explicit ? wanted : undefined);
+  if (slots && wanted.some(id => !slots.includes(id))) return {status:"failed",message:"连续段参考图缺少原始槽位"};
+  const sources = slots ? slots.map(id => images.find(image => image.id === id)) : images.slice(0,1);
+  if (!sources.length || sources.some(image => !image))
+    return {status:"failed",message:"连续段保存的首帧或参考图未连接，请检查对应分镜的图片"};
+  if (sources.length > 16 || plan.shots.some((shot,i) => (shot.referenceNodeIds?.length ?? 0) + (!i && plan.firstFrameNodeId ? 1 : 0) > 9))
+    return {status:"failed",message:"连续段最多接入 16 张不同图片，每镜最多 9 张（含首帧）"};
+  const pictures = sources.map((image,i) => ({id:image.id, file:"slot"+i+".png", first:explicit ? image.id===plan.firstFrameNodeId : i===0}));
   const key = String(request.extra?.idempotencyKey || randomUUID());
   const sequence = "mj-" + derivedId(key, "sequence");
-  const graph = compileBox(plan, sequence, "first.png", 0);
+  const graph = compileBox(plan, sequence, pictures, 0);
   const info = await io.info(ctx);
   const missing = [
     ...new Set(Object.values(graph).map((n) => n.class_type)),
@@ -67,7 +76,9 @@ async function queueOnce(request, ctx, io) {
       status: "failed",
       message: "连续段缺少 ComfyUI 节点：" + missing.join("、"),
     };
-  const uploaded = await io.upload(ctx, image, sequence + "-first");
+  for (const [i,image] of sources.entries()) {
+    pictures[i].file = (await io.upload(ctx,image,sequence+"-image"+(i+1))).annotated;
+  }
   const ids = plan.shots.map((_, i) => derivedId(key, "box-" + i));
   for (let i = 0; i < ids.length; i++) {
     if (request.extra?.idempotencyKey) {
@@ -90,7 +101,7 @@ async function queueOnce(request, ctx, io) {
         continue;
       }
     }
-    const prompt = compileBox(plan, sequence, uploaded.annotated, i);
+    const prompt = compileBox(plan, sequence, pictures, i);
     let queued;
     try {
       queued = await io.json(ctx, "/prompt", {
@@ -148,7 +159,7 @@ export async function querySequence(taskId, ctx, io) {
   const ids = receipt.split(",");
   if (
     ids.length < 2 ||
-    ids.length > 3 ||
+    ids.length > 4 ||
     !ids.every(validId) ||
     new Set(ids).size !== ids.length
   )
@@ -156,7 +167,8 @@ export async function querySequence(taskId, ctx, io) {
   let final, sequence, boxes;
   for (const [i, id] of ids.entries()) {
     const { entry, status } = await locate(ctx, io, id);
-    if (status) return { taskId, status: i ? "processing" : status };
+    if (status) return { taskId, status: i ? "processing" : status,
+      progress: Math.floor(100 * (i + (status === "processing" ? 0.1 : 0)) / ids.length) };
     if (!entry) {
       if (observed && Date.now() - Number(observed) < 30000)
         return { taskId, status: "processing" };
