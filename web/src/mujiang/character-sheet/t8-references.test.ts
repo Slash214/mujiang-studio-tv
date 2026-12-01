@@ -20,6 +20,13 @@ it("补全角色卡提示词后在角色和卡片都保存服装、标志物与�
     assert.equal(refs.characters.length,1);
     assert.deepEqual(refs.characters[0],{name:"萧然",nodeId:"o",description:undefined,...traits});
 });
+it("旧资产的角色·姓名·全身图标题映射到台词说话人", () => {
+    const legacy = {...original,title:"角色·小满·全身图"};
+    const shot = createStoryboardRow(1,{characters:[{characterName:"小满"}]});
+    assert.deepEqual(resolveT8References(shot,[legacy],[legacy.id]).characters,[
+        {name:"小满",nodeId:legacy.id,description:undefined},
+    ]);
+});
 it("原图失效或旧卡只有名称时只取首格，保留场景的独立连接", () => {
     const scene = { ...original,id:"scene",title:"场景_店外" };
     const legacy = {...card,metadata:{storageKey:"resource:c"}};

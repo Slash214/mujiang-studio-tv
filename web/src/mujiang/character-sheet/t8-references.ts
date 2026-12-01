@@ -6,7 +6,7 @@ type Subject = CharacterTraits & { name: string; nodeId?: string; description?: 
 
 const sheetSuffix = /[_·\s-]*四视图(?:角色卡)?$/u;
 function nameOf(node: CanvasNodeData) {
-    return (node.title || "").replace(/^角色[_·\s-]*/u, "").replace(sheetSuffix, "").trim();
+    return (node.title || "").replace(/^角色[_·\s-]*/u, "").replace(sheetSuffix, "").replace(/[_·\s-]+(?:全身图|全身像|半身图|半身像|定妆图|定妆照|角色原图)$/u, "").trim();
 }
 const ready = (node?: CanvasNodeData) => node?.type === CanvasNodeType.Image && !!(node.metadata?.storageKey || node.metadata?.content);
 
