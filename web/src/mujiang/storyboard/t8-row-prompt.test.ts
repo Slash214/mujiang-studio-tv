@@ -24,6 +24,9 @@ test("preview and generation share fresh source, picture order, style and persis
     assert.deepEqual(initial.referenceIds,["single","counter"]);
     assert.equal(initial.input.subjects[0].retention,"yellow raincoat");
     assert.equal(initial.input.style,"Cool modern lighting");
+    const urban = t8RowInput(row,script,nodes,[],{stylePresetId:"urban-live-action"}).input.style;
+    const period = t8RowInput(row,script,nodes,[],{stylePresetId:"period-live-action"}).input.style;
+    assert.ok(urban && period && urban !== period && urban !== initial.input.style);
     const automatic=await compiledT8Row(initial.input);
     assert.match(automatic.prompt,/No voices/);
     assert.match(automatic.prompt,/yellow raincoat/);
