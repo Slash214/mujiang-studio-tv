@@ -8,7 +8,7 @@ import (
 )
 
 func (s *Service) persistTaskGeneratedMediaResult(task model.Task, result map[string]interface{}) (map[string]interface{}, error) {
-	return taskdelivery.PersistTaskGeneratedMediaResult(s.generatedMediaIngestor(), task, result, func(t model.Task) func(string) {
+	return (taskdelivery.StoryboardReviewer{Resources: s.resourceDomain(), DataDir: s.dataDir, Lookup: s.repo.ResourceForUser}).Persist(s.generatedMediaIngestor(), task, result, func(t model.Task) func(string) {
 		_, finish := s.SupportTrace().Start(taskSupportContext(context.Background(), t), "generation.persist", taskSupportFields(t))
 		return finish
 	}, supportFailureReason)
