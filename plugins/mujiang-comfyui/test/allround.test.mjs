@@ -11,7 +11,9 @@ const ctx = {config:{baseUrl:"http://h3.test",workflows:[{workflowId:model}]}};
 test("built-in H3 maps all three tiers, frame counts, orientation, sound and reference roles", async t => {
   let graph;
   t.mock.method(globalThis,"fetch",async(url,init) => {
+    if (new URL(url).pathname.startsWith("/api/history/")) return Response.json({});
     switch (new URL(url).pathname) {
+      case "/api/queue": return Response.json({queue_pending:[],queue_running:[]});
       case "/api/object_info": return Response.json(info);
       case "/api/upload/image": return Response.json({name:init.body.get("image").name});
       case "/api/prompt": graph = JSON.parse(init.body).prompt; return Response.json({prompt_id:"shot"});
@@ -36,10 +38,10 @@ test("built-in H3 maps all three tiers, frame counts, orientation, sound and ref
       const shot = timeline.segments[0];
       assert.equal(shot.prompt,"开门");
       assert.equal(shot.taskType,multi ? "r2v" : "i2v");
-      assert.equal(shot.genImage.imageFile,"shot-image-1.png");
+      assert.match(shot.genImage.imageFile,/^[a-f0-9]{32}-image-1\.png$/);
       assert.deepEqual(timeline.batchWorkspaces.mixed.segments,[shot]);
       if (multi) {
-        assert.equal(shot.refs[1].imageFile,"shot-image-2.png");
+        assert.equal(shot.refs[1].imageFile,shot.genImage.imageFile.replace("-1.png","-2.png"));
         assert.equal(graph.opening.inputs.image,shot.genImage.imageFile);
         assert.equal(graph.remainder.inputs.length,140);
       }

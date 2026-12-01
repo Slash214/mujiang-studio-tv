@@ -9,7 +9,7 @@ export const isSequenceTask = (id) =>
 
 // Stable per platform submission so recovering a partial POST series can find
 // its own boxes after a transport interruption or a provider process restart.
-function derivedId(key, suffix) {
+export function derivedId(key, suffix) {
   const bytes = createHash("sha256")
     .update(key)
     .update("\0")

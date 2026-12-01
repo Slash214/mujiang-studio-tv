@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import {submit} from "../provider.mjs";
+import {prepareAllround} from "../lib/allround.mjs";
 import {prepareDirectorSequence} from "../lib/director-sequence.mjs";
 
 test("Director renders ordered segments in one graph with native 22-frame guides and exact delivery length", async () => {
@@ -23,4 +25,43 @@ test("Director renders ordered segments in one graph with native 22-frame guides
   assert.deepEqual(timeline.segments[1].refs.map(r=>r.imageFile),["b.png","a.png"]);
   assert.deepEqual(timeline.batchWorkspaces.mixed.segments,timeline.segments);
   assert.deepEqual(result.outputs,["7"]);
+});
+test("reference-motion video reaches both single and mixed Director segments, including a lone opening image",async()=>{
+  const template=JSON.parse(readFileSync(new URL("../workflows/h3-allround-t8.api.json",import.meta.url)));
+  const info=Object.fromEntries([...Object.values(template).map(n=>n.class_type),"ImageScale","ImageBatch","LoadImage","ImageFromBatch"].map(type=>[type,{}]));
+  const uploads=[];
+  const upload=async (ref,name)=>{uploads.push(ref);return {annotated:name+(ref.dataUrl?.startsWith("data:video/mp4")?".mp4":".png")}};
+  const ns={pictureNodeIds:["frame"],cameraPill:"CAM03",frames:124};
+  const request={images:[{id:"frame",role:"first_frame"}],prompt:"walking",providerOptions:{"mujiang-comfyui":ns}};
+  const shot=JSON.parse((await prepareAllround(request,info,upload)).graph["12"].inputs.timeline_data).segments[0];
+  assert.equal(shot.taskType,"r2v");assert.match(shot.refVideos[0].videoFile,/CAM03.mp4$/);
+  assert.equal(shot.refVideos[0].index,0);assert.match(shot.prompt,/<Video 1>/);
+  uploads.length=0;
+  const shots=[124,362].map((frames,i)=>({id:"s"+i,frames,prompt:"test",cameraPill:"CAM03",referenceNodeIds:["frame"]}));
+  const sequence=await prepareDirectorSequence({...request,duration:20,providerOptions:{"mujiang-comfyui":{timeline:{version:2,rootSeed:7,fps:24,shots}}}},info,upload);
+  const timeline=JSON.parse(sequence.graph["12"].inputs.timeline_data);
+  assert.equal(timeline.totalFrames,486);
+  assert.deepEqual(timeline.segments.map(s=>s.durationSec),[124/24,362/24]);
+  assert.equal(uploads.filter(ref=>ref.dataUrl?.startsWith("data:video/mp4")).length,1);
+  assert.equal(timeline.segments[0].refVideos[0].videoFile,timeline.segments[1].refVideos[0].videoFile);
+});
+
+test("repeated and concurrent Director submission finds the queued or completed native prompt",async t=>{
+  const template=JSON.parse(readFileSync(new URL("../workflows/h3-allround-t8.api.json",import.meta.url)));
+  const info=Object.fromEntries([...Object.values(template).map(n=>n.class_type),"ImageScale"].map(type=>[type,{}]));
+  let item,posts=0,completed=false;
+  t.mock.method(globalThis,"fetch",async(url,init)=>{
+    const path=new URL(url).pathname;
+    if(path==="/api/queue")return Response.json({queue_running:item&&!completed?[item]:[]});
+    if(path.startsWith("/api/history/"))return Response.json(item&&completed?{[item[1]]:{prompt:item}}:{});
+    if(path==="/api/object_info")return Response.json(info);
+    if(path==="/api/upload/image")return Response.json({name:"frame.png"});
+    if(path==="/api/prompt"){const body=JSON.parse(init.body);posts++;item=[1,body.prompt_id,{},body.extra_data];return Response.json({prompt_id:body.prompt_id});}
+    throw new Error("unexpected request "+path);
+  });
+  const model="全能 H3 · T8", ctx={config:{baseUrl:"http://localhost:8000",workflows:[{workflowId:model}]}};
+  const request={model,images:[{id:"a",dataUrl:"data:image/png;base64,AA=="}],prompt:"test",extra:{idempotencyKey:"one"}};
+  const [first,second]=await Promise.all([submit(request,ctx),submit(request,ctx)]);
+  assert.equal(first.status,"pending"); assert.deepEqual(second,first);assert.deepEqual(await submit(request,ctx),first);
+  completed=true;assert.deepEqual(await submit(request,ctx),first);assert.equal(posts,1);
 });

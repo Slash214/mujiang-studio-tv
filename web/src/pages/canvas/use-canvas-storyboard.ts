@@ -466,7 +466,7 @@ export function useCanvasStoryboard({
             const pictures = compiled ? [...new Set([...(settings.videoStartFrameNodeId ? [settings.videoStartFrameNodeId] : []), ...compiled.inputs.referenceIds])] : undefined;
             const t8Metadata = compiled ? {
                 t8StoryboardPrompt:prompt, promptTemplateOperation:undefined, promptTemplateVariables:undefined,
-                providerOptions:{...existing?.metadata?.providerOptions,"mujiang-comfyui":{...existing?.metadata?.providerOptions?.["mujiang-comfyui"],pictureNodeIds:pictures,firstPanelNodeIds:compiled.inputs.firstPanelNodeIds}},
+                providerOptions:{...existing?.metadata?.providerOptions,"mujiang-comfyui":{...existing?.metadata?.providerOptions?.["mujiang-comfyui"],cameraPill:row.cameraPill || undefined,pictureNodeIds:pictures,firstPanelNodeIds:compiled.inputs.firstPanelNodeIds}},
             } : {t8StoryboardPrompt:undefined, ...storyboardPromptTemplateMetadata(row,"video")};
             const referenceIds = pictures ?? storyboardRowReferenceNodeIds(scriptNode, { ...row, imageNodeId: settings.videoStartFrameNodeId }, nextNodes, nextConnections, Boolean(settings.videoStartFrameNodeId), existing?.id, CanvasNodeType.Video);
             const composerContent = storyboardComposerContent(prompt, referenceIds, nextNodes);

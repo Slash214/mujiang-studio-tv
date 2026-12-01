@@ -1,5 +1,3 @@
-import cameraPills from "../camera-pills/catalog.json" with {type:"json"};
-import {readFile} from "node:fs/promises";
 import {createHash, randomUUID} from "node:crypto";
 import {prepareAllround} from "./allround.mjs";
 
@@ -24,7 +22,7 @@ export async function prepareDirectorSequence(request, info, upload, signal) {
     if (ids.some(id => !images.has(id))) throw new Error("Director 分镜缺少已绑定的参考图");
     const refs = ids.map(id => ({...images.get(id),role:id === opening ? "first_frame" : "reference"}));
     const prepared = await prepareAllround({...request,prompt:shot.prompt,images:refs,
-      providerOptions:{"mujiang-comfyui":{...options, pictureNodeIds:ids,firstPanelNodeIds:plan.firstPanelNodeIds}}},
+      providerOptions:{"mujiang-comfyui":{...options, frames:count, cameraPill:shot.cameraPill, pictureNodeIds:ids,firstPanelNodeIds:plan.firstPanelNodeIds}}},
       info,async (ref,name) => {
         if (!cache.has(ref.id)) cache.set(ref.id,await upload(ref,name+"-"+cache.size));
         return cache.get(ref.id);
@@ -40,17 +38,6 @@ export async function prepareDirectorSequence(request, info, upload, signal) {
       }
     }
     const segment=JSON.parse(prepared.graph["12"].inputs.timeline_data).segments[0];
-    if (shot.cameraPill) {
-      const pill=cameraPills.find(p=>p.id===shot.cameraPill);
-      if(!pill) throw new Error("未知运镜参考视频，请重新选择");
-      if(!cache.has(pill.file)) {
-        const bytes=await readFile(new URL("../camera-pills/"+pill.file,import.meta.url));
-        cache.set(pill.file,await upload({id:pill.file,dataUrl:"data:video/mp4;base64,"+bytes.toString("base64")},"mujiang-"+pill.id));
-      }
-      const filename=cache.get(pill.file).annotated;
-      segment.refVideos=[{index:0,videoFile:filename,fileName:filename,type:"input"}];
-      segment.prompt+="\nUse <Video 1> for camera placement, motion, shot size, timing and blocking only. Replace every capsule with its corresponding person, never depict capsules or stripes. Rebuild the entire gray set from the scene pictures.";
-    }
     const carry=index>0 && !["time_jump","location_change"].includes(shot.transition);
     segments.push({...segment,id:shot.id,start:cursor,length:count,frameCount:count,_videoFrameCount:count,
       frameRate:24,durationSec:count/24,continuityFromPrev:carry});
