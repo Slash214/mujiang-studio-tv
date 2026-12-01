@@ -51,15 +51,23 @@ export function makeRevisionNode(nodes: CanvasNodeData[], scriptId: string, edit
     const images = [...(job.images ?? [])];
     if (!job.images) {
         // Older jobs retained their original ordered resource URLs in the output node.
-        for (const url of owner.metadata?.references ?? []) {
-            const id = /^\/?api\/resources\/([a-zA-Z0-9_-]+)\/file(?:[?#].*)?$/.exec(url)?.[1];
-            if (!id) throw new Error("原任务缺少可验证的参考图快照，请先重新生成整段");
-            images.push({id, name:"原参考图", type:"image/png", dataUrl:"", storageKey:`resource:${id}`});
+        const sourceIds = [...new Set([job.timeline.firstFrameNodeId ?? owner.metadata?.videoStartFrameNodeId,
+            ...job.timeline.shots.flatMap(part => part.referenceNodeIds ?? [])].filter((id):id is string => Boolean(id)))];
+        const keys = (owner.metadata?.references ?? []).map(ref => ref.startsWith("resource:") ? ref : ownedResourceStorageKey("",ref));
+        if (!sourceIds.length || !keys.length || keys.some(key => !key)) throw new Error("原任务缺少参考图快照，请先重新生成整段");
+        for (const id of sourceIds) {
+            const currentKey = nodes.find(node => node.id === id)?.metadata?.storageKey;
+            const storageKey = sourceIds.length === 1 && keys.length === 1 ? keys[0] : currentKey && keys.includes(currentKey) ? currentKey : undefined;
+            if (!storageKey) throw new Error("原任务的参考图已更换，无法确认原始绑定，请先重新生成整段");
+            images.push({id, name:"原参考图", type:"image/png", dataUrl:"", storageKey});
         }
-        if (!images.length) throw new Error("原任务缺少参考图快照，请先重新生成整段");
     }
     const shot = job.timeline.shots[index]!;
     let referenceNodeIds = shot.referenceNodeIds;
+    const originalSlots = job.timeline.imageSlotNodeIds ?? [...new Set([job.timeline.firstFrameNodeId,
+        ...job.timeline.shots.flatMap(part => part.referenceNodeIds ?? [])].filter((id):id is string => Boolean(id)))];
+    if (!originalSlots.length && images[0]) originalSlots.push(images[0].id);
+    const slots = [...originalSlots];
     let firstFrameNodeId = job.timeline.firstFrameNodeId;
     if (!firstFrameNodeId && job.timeline.shots.every(part => !part.referenceNodeIds)) firstFrameNodeId = images[0]?.id;
     if (edit.imageId) {
@@ -68,19 +76,26 @@ export function makeRevisionNode(nodes: CanvasNodeData[], scriptId: string, edit
         const existing = images.findIndex(ref => ref.storageKey === image.metadata!.storageKey);
         const imageId = existing >= 0 ? images[existing]!.id : images.some(ref => ref.id === image.id) ? image.id + ":" + image.metadata.storageKey : image.id;
         if (existing < 0) images.push({id:imageId, name:image.title, type:image.metadata.mimeType || "image/png", dataUrl:"",storageKey:image.metadata.storageKey});
-        if (images.length > 16) throw new Error("当前序列超过 H3 的 16 个图片槽位");
+        if (!slots.includes(imageId)) {
+            const otherRefs = new Set(job.timeline.shots.flatMap((part,i) => i === index ? [] : part.referenceNodeIds ?? []));
+            if (firstFrameNodeId && (index !== 0 || referenceNodeIds?.length)) otherRefs.add(firstFrameNodeId);
+            const reusable = slots.findIndex(id => !otherRefs.has(id));
+            if (reusable < 0) slots.push(imageId);
+            else slots[reusable] = imageId;
+        }
+        if (slots.length > 16) throw new Error("当前序列超过 H3 的 16 个图片槽位");
         if (index === 0 && firstFrameNodeId && !referenceNodeIds?.length) firstFrameNodeId = imageId;
         else referenceNodeIds = [imageId];
     }
     if (prompt === shot.prompt && !edit.imageId) throw new Error("请修改目标镜的提示词或参考图");
-    const timeline: ContinuityPlan = {...job.timeline, firstFrameNodeId, shots:job.timeline.shots.map((part,i) => i === index ? {...part,prompt,...(referenceNodeIds && {referenceNodeIds})} : part)};
+    const timeline: ContinuityPlan = {...job.timeline, imageSlotNodeIds:slots, firstFrameNodeId, shots:job.timeline.shots.map((part,i) => i === index ? {...part,prompt,...(referenceNodeIds && {referenceNodeIds})} : part)};
     const replay = {ownerId:owner.id,rowId:edit.rowId,nodeId:target.id,storageKey:target.metadata!.storageKey!,revision:job.revision ?? 0};
     const {model,size,vquality,seconds,generateAudio,videoEditOperation,videoStartFrameNodeId} = owner.metadata!;
     const allPrompts = timeline.shots.map(s => s.prompt).join("\n");
     const runner = createCanvasNode(CanvasNodeType.Video, {x:target.position.x+target.width+240,y:target.position.y+target.height/2}, {
-        model,size,vquality,seconds,generateAudio,videoEditOperation,videoStartFrameNodeId,
+        model,size,vquality,seconds,generateAudio,videoEditOperation,videoStartFrameNodeId:firstFrameNodeId || videoStartFrameNodeId,
         generationMode:"video",workflowKind:"shot",prompt:allPrompts,composerContent:allPrompts,
-        continuityJob:{scriptId,outputIds:[...job.outputIds],timeline,images,replay},
+        continuityJob:{scriptId,outputIds:[...job.outputIds],timeline,images:images.filter(ref => slots.includes(ref.id)),replay},
     });
     runner.title = `T8 重生成 · 镜头 ${shot.shotNumber}`;
     return runner;
