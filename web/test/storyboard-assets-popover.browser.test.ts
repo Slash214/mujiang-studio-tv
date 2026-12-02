@@ -114,6 +114,22 @@ test("clicking script node 更多操作 opens the controlled Dropdown and toggle
     expect(await moreButton.getAttribute("aria-expanded")).toBe("false");
 }, 20_000);
 
+test("单段重生成保留多个槽的选择，一键读取本镜当前绑定",async()=>{
+    const open=page.getByRole("button",{name:"单段重生成"});
+    await open.click();
+    const dialog=page.getByRole("dialog");
+    await dialog.getByRole("combobox",{name:/参考图 1/}).click();
+    await page.locator(".ant-select-item-option-content").getByText("新乙",{exact:true}).click();
+    await dialog.getByRole("combobox",{name:/参考图 2/}).click();
+    await page.locator(".ant-select-dropdown:visible").getByText("新甲",{exact:true}).click();
+    await dialog.getByRole("button",{name:"重生成此段"}).click();
+    await page.getByTestId("replay-refs").filter({hasText:"新乙,新甲"}).waitFor();
+    await open.click();
+    await dialog.getByRole("checkbox",{name:"按分镜表当前绑定全部替换"}).check();
+    await dialog.getByRole("button",{name:"重生成此段"}).click();
+    await page.getByTestId("replay-refs").filter({hasText:"新甲,新乙"}).waitFor();
+},18000);
+
 test("continuity previews the capacity cut and submits manually adjusted boundaries", async () => {
     await page.getByRole("button",{name:"选中第5镜"}).click();
     await page.getByRole("button",{name:"生成连续段"}).click();

@@ -42,7 +42,7 @@ describe("重生成一镜",()=>{
     it("更换后镜参考图时保存其他镜头的源，包括图片节点覆盖后的旧资源",()=>{
         const {nodes,script,ids,image}=scene();
         image.metadata!.storageKey="resource:changed";
-        const stage=makeRevisionNode(nodes,script.id,{rowId:ids[2],prompt:"镜头3",imageId:image.id});
+        const stage=makeRevisionNode(nodes,script.id,{rowId:ids[2],prompt:"镜头3",replacements:{0:image.id}});
         const job=stage.metadata!.continuityJob!;
         assert.deepEqual(job.images!.map(r=>r.storageKey),["resource:old","resource:changed"]);
         assert.equal(job.timeline.firstFrameNodeId,image.id);
@@ -70,10 +70,32 @@ it("仅替换选定的一个图槽，不移动同镜、后镜共用的其他图�
     original.timeline.shots[2].referenceNodeIds=["third"];
     for(const id of ["second","third"]) original.images!.push({id,name:id,type:"image/png",storageKey:"resource:"+id,dataUrl:""});
     const replacement=createCanvasNode(T.Image,{x:0,y:0},{storageKey:"resource:replacement"});
-    const replay=makeRevisionNode([...nodes,replacement],script.id,{rowId:ids[1],prompt:"镜头2",imageId:replacement.id,referenceIndex:0}).metadata!.continuityJob!;
+    const replay=makeRevisionNode([...nodes,replacement],script.id,{rowId:ids[1],prompt:"镜头2",replacements:{0:replacement.id}}).metadata!.continuityJob!;
     assert.deepEqual(replay.timeline.imageSlotNodeIds,[image.id,replacement.id,"third"]);
     assert.deepEqual(replay.timeline.shots[1].referenceNodeIds,[replacement.id,"third"]);
     assert.deepEqual(replay.timeline.shots[2],original.timeline.shots[2]);
+});
+
+it("一次确认替换首帧和多个参考槽，共用原图、结尾锚点和其他镜头仍读原快照",()=>{
+    const {nodes,script,ids,owner,image}=scene();
+    const original=nodes.find(n=>n.id===owner.id)!.metadata!.continuityJob!;
+    original.timeline.shots[0].referenceNodeIds=["costume","place"];
+    original.timeline.shots[1].referenceNodeIds=["costume"];
+    original.timeline.shots[2].endAnchorNodeId="place";
+    for(const id of ["costume","place"]) original.images!.push({id,name:id,type:"image/png",storageKey:"resource:"+id,dataUrl:""});
+    const before=JSON.stringify(original);
+    const newImages=["lead","card","room"].map(id=>({...createCanvasNode(T.Image,{x:0,y:0},{storageKey:"resource:"+id}),id}));
+    newImages[1].title="主角_四视图";
+    const edit={rowId:ids[0],prompt:"镜头1",replacements:{[-1]:"lead",0:"card",1:"room"}};
+    const replay=makeRevisionNode([...nodes,...newImages],script.id,edit).metadata!.continuityJob!;
+    assert.equal(replay.timeline.firstFrameNodeId,"lead");
+    assert.deepEqual(replay.timeline.shots[0].referenceNodeIds,["card","room"]);
+    assert.deepEqual(replay.timeline.shots.slice(1),original.timeline.shots.slice(1));
+    assert.deepEqual(replay.timeline.firstPanelNodeIds,["card"]);
+    for(const id of ["costume","place"]) assert.ok(replay.images!.some(ref=>ref.id===id&&ref.storageKey==="resource:"+id));
+    assert.throws(()=>makeRevisionNode([...nodes,...newImages],script.id,{...edit,replacements:{0:"card",1:"missing"}}),/已保存/);
+    assert.equal(JSON.stringify(original),before);
+    assert.equal(original.timeline.firstFrameNodeId,image.id);
 });
 
 it("旧连续段仅凭原首帧的已存资源即可重跑，成功时连同画面尺寸和音轨标志替换第一镜",()=>{

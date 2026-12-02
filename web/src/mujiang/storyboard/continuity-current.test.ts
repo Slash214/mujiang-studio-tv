@@ -4,7 +4,7 @@ import { createCanvasNode,createStoryboardRow } from "@/lib/canvas/canvas-projec
 import { buildTimelineFromNodes } from "@/lib/timeline/timeline-build";
 import { CanvasNodeType as T } from "@/types/canvas";
 import { continuityPlan, materializeContinuity } from "./continuity";
-import { captureRows, revisionDifferences } from "./continuity-current";
+import { bindingSignature, captureRows, revisionDifferences } from "./continuity-current";
 import { makeRevisionNode, savedSequence } from "./continuity-replay";
 import { revisionTimeline } from "./revision-timeline";
 
@@ -49,6 +49,27 @@ it("读取所选行全部变化；新完整片只替换目标，时间线已有�
     assert.deepEqual(last.metadata,next.metadata);
     assert.ok(result.clips.find(c=>c.nodeId==="last")!.startMs>editor.clips.find(c=>c.nodeId==="last")!.startMs);
 });
+it("按当前绑定全部替换仅修改目标镜图片，不采用本镜时长、文案或其他镜的变动",()=>{
+    const {nodes,script,job,rows}=base();
+    rows[1].durationSeconds=10;
+    rows[1].videoMotionPrompt="尚未确认的新文案";
+    rows[0].videoMotionPrompt="其他镜的改动";
+    rows[1].assetBindings=[{role:"character",nodeId:"new",priority:20},{role:"prop",nodeId:"old",priority:10}];
+    const current=revisionDifferences(job,script,nodes,[])[1].current!;
+    const edit={rowId:"r2",prompt:job.timeline.shots[1].prompt,currentBindings:bindingSignature(current)};
+    const replay=makeRevisionNode(nodes,script.id,edit).metadata!.continuityJob!;
+    assert.deepEqual(replay.timeline.shots[1].referenceNodeIds,current.refs);
+    assert.equal(current.refs.length,2);
+    assert.deepEqual(replay.storyboardInputs?.r2.refs,current.refs);
+    assert.equal(replay.storyboardInputs?.r2.seconds,job.storyboardInputs?.r2.seconds);
+    assert.equal(replay.timeline.shots[1].frames,job.timeline.shots[1].frames);
+    assert.equal(replay.timeline.shots[1].prompt,job.timeline.shots[1].prompt);
+    assert.deepEqual(replay.timeline.shots[0],job.timeline.shots[0]);
+    assert.deepEqual(replay.timeline.shots[2],job.timeline.shots[2]);
+    nodes.find(n=>n.id==="new")!.metadata!.storageKey="resource:changed-after-confirm";
+    assert.throws(()=>makeRevisionNode(nodes,script.id,edit),/绑定已更新/);
+});
+
 it("区分同图角色与优先级的变动和只展示的动作参考",()=>{
     const {nodes,script,job,rows}=base();
     rows[1].assetBindings[0]={...rows[1].assetBindings[0],role:"prop",priority:7};

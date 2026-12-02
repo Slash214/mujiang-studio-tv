@@ -6,6 +6,10 @@ import { nearestDisplayFrames } from "./continuity";
 import type { ContinuityJob } from "./continuity-replay";
 
 export type CurrentShot = {prompt:string; seconds:number; issues?:string[]; refs:string[]; first?:string; keys:string[]; bindings?:{nodeId:string;role:string;priority:number}[]};
+export function bindingSignature(row: CurrentShot) {
+    return JSON.stringify([row.first, row.refs, row.keys, row.bindings]);
+}
+
 export function captureRows(script:CanvasNodeData,rows:StoryboardRow[],nodes:CanvasNodeData[],connections:CanvasConnection[], startIndex=0) {
     return Object.fromEntries(rows.map((row,i)=>{
         // Inputs auto-connected to the combined output are the union of every shot. Read the row bindings and row handle only.
