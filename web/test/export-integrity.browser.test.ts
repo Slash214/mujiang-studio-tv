@@ -154,7 +154,7 @@ test("missing-file error is actually visible and no archive is saved", async () 
     } finally { await context.close(); }
 }, 15_000);
 
-test("automatic canvas creation failure leaves the opening screen and shows a retryable library", async () => {
+test("named canvas creation waits for confirmation and keeps the typed name for retries", async () => {
     const context = await browser.newContext();
     try {
         const page = await context.newPage();
@@ -182,6 +182,14 @@ test("automatic canvas creation failure leaves the opening screen and shows a re
         url.hostname = "127.0.0.1";
         url.search = "?new=1";
         await page.goto(url.toString());
+        const name = page.getByRole("textbox", { name: "项目名称" });
+        const create = page.getByRole("button", { name: /^创\s*建$/ });
+        await name.waitFor();
+        await name.fill("  ");
+        expect(await create.isDisabled()).toBe(true);
+        expect(requests.some(entry => entry.startsWith("PUT ") && entry.includes("/api/canvas-projects/"))).toBe(false);
+        await name.fill("  雷火学徒  ");
+        await create.click();
         await page.getByText("测试保存失败", { exact: true }).waitFor({ timeout: 5000 }).catch(async () => { throw new Error(JSON.stringify({ text: await page.locator("body").innerText(), requests, pageErrors, consoleErrors, messages: await page.evaluate(() => (window as any).creationMessages) })); });
         expect(requests.some((entry) => entry.startsWith("PUT ") && entry.includes("/api/canvas-projects/"))).toBe(true);
         expect(await page.getByText("正在打开画布...", { exact: true }).count()).toBe(0);
@@ -197,12 +205,14 @@ test("automatic canvas creation failure leaves the opening screen and shows a re
         await page.route("**/api/canvas-projects/*", async (route) => {
             if (route.request().method() !== "PUT") return route.fallback();
             const { project } = route.request().postDataJSON();
+            expect(project.title).toBe("雷火学徒");
             savedId = project.id;
             startedSave();
             await saveGate;
             await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ code: 0, data: { project: { ...project, revision: 1 } } }) });
         });
-        await page.getByRole("button", { name: "开始创作", exact: true }).click();
+        expect(await name.inputValue()).toBe("  雷火学徒  ");
+        await create.click();
         await saveStarted;
         expect(await page.getByTestId("canvas-route").textContent()).toBe("/canvas?mode=new");
         acceptSave();

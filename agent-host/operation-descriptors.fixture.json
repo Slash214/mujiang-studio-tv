@@ -353,6 +353,9 @@
           "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
           "type": "string"
         },
+        "requireBaseRevision": {
+          "type": "boolean"
+        },
         "upsertChatSessions": {
           "type": "array"
         },
@@ -1320,8 +1323,57 @@
         "nodes": {
           "items": {
             "properties": {
+              "metadata": {
+                "properties": {
+                  "count": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "generationType": {
+                    "enum": [
+                      "generation",
+                      "edit"
+                    ],
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "type": "string"
+                  },
+                  "quality": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "position": {
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "type": "object"
+              },
               "prompt": {
                 "type": "string"
+              },
+              "references": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "title": {
                 "type": "string"
@@ -1626,6 +1678,40 @@
         "patches": {
           "items": {
             "properties": {
+              "assetBindings": {
+                "description": "替换本行资产绑定，空数组清空",
+                "items": {
+                  "properties": {
+                    "nodeId": {
+                      "type": "string"
+                    },
+                    "priority": {
+                      "maximum": 100,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "role": {
+                      "enum": [
+                        "character",
+                        "environment",
+                        "prop",
+                        "weapon",
+                        "wardrobe",
+                        "style",
+                        "motion",
+                        "audio"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "nodeId",
+                    "role"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
               "dialogue": {
                 "type": "string"
               },

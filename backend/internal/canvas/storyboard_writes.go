@@ -53,13 +53,14 @@ type StoryboardRowDraft struct {
 type StoryboardRowPatch struct {
 	RowID string `json:"rowId"`
 	StoryboardRowDraft
-	ImageNodeID *string `json:"imageNodeId"`
-	VideoNodeID *string `json:"videoNodeId"`
+	AssetBindings *[]RowAssetBinding `json:"assetBindings"`
+	ImageNodeID   *string            `json:"imageNodeId"`
+	VideoNodeID   *string            `json:"videoNodeId"`
 }
 
 // IsZero 判断 patch 是否既没有字段也没有绑定。
 func (p StoryboardRowPatch) IsZero() bool {
-	return p.StoryboardRowDraft.IsZero() && p.ImageNodeID == nil && p.VideoNodeID == nil
+	return p.StoryboardRowDraft.IsZero() && p.ImageNodeID == nil && p.VideoNodeID == nil && p.AssetBindings == nil
 }
 
 // StoryboardRowUpdate 是行更新的领域回执；连线 ID 是本次绑定实际新增和删除的产出连线，
@@ -141,6 +142,11 @@ func (s *Service) UpdateUserCanvasStoryboardRows(userID, canvasID, nodeID string
 		oldVideoPrompt, _ := row["videoMotionPrompt"].(string)
 		oldPlot, _ := row["plotDescription"].(string)
 		applyStoryboardRowDraft(row, patch.StoryboardRowDraft)
+		if patch.AssetBindings != nil {
+			if err := setRowAssetBindings(doc, row, *patch.AssetBindings); err != nil {
+				return UserDataSummary{}, StoryboardRowUpdate{}, err
+			}
+		}
 		for _, binding := range []struct {
 			field, kind string
 			target      *string

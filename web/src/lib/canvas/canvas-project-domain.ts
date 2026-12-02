@@ -41,6 +41,9 @@ export function createCanvasNode(type: CanvasNodeTypeId, position: Position, met
     const id = `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const now = new Date().toISOString();
 
+    const ratioSize = (type === CanvasNodeType.Image || type === CanvasNodeType.Video) && metadata?.size && !metadata.content && !metadata.storageKey
+        ? nodeSizeFromRatio(metadata.size, spec.width, spec.height) : null;
+    const { width, height } = ratioSize ?? spec;
     return normalizeCanvasMediaNodeSemantics({
         id,
         type,
@@ -48,11 +51,11 @@ export function createCanvasNode(type: CanvasNodeTypeId, position: Position, met
         createdAt: now,
         updatedAt: now,
         position: {
-            x: position.x - spec.width / 2,
-            y: position.y - spec.height / 2,
+            x: position.x - width / 2,
+            y: position.y - height / 2,
         },
-        width: spec.width,
-        height: spec.height,
+        width,
+        height,
         metadata: type === CanvasNodeType.Script
             ? { ...spec.metadata, ...metadata, storyboard: metadata?.storyboard || { rows: [1, 2, 3].map((shotNumber) => createStoryboardRow(shotNumber)), visibleColumns: ["shotNumber", "durationSeconds", "videoMotionPrompt", "dialogue", "assets"], referenceNodeIds: [] } }
             : { ...spec.metadata, ...metadata, ...(type === CanvasNodeType.Drawing ? { drawingId: metadata?.drawingId || `${id}-document` } : {}) },
