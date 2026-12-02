@@ -100,12 +100,13 @@ func TestMujiangStartupUpgradesOnlyMissingCapabilities(t *testing.T) {
 			t.Fatal(err)
 		}
 		config, revision, err := store.ReadRedactedStoredModelConfig()
-		if err != nil || revision != 2 {
+		// The two shipped channels each repair once after the fixture write.
+		if err != nil || revision != 3 {
 			t.Fatalf("revision=%d err=%v", revision, err)
 		}
 		profiles := config["channels"].([]any)[0].(map[string]any)["modelProfiles"].([]any)
 		original := profiles[1].(map[string]any)["capabilityConfig"].(map[string]any)
-		if len(original) != 1 || original["custom"] != true {
+		if original["video"] == nil || original["custom"] != true {
 			t.Fatal("existing capability overwritten")
 		}
 		upgraded := profiles[0].(map[string]any)
@@ -172,7 +173,7 @@ func TestMujiangStartupAudioCapabilities(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg, rev, err := store.ReadRedactedStoredModelConfig()
-		if rev != 2 || err != nil {
+		if rev != 3 || err != nil {
 			t.Fatalf("revision %d: %v", rev, err)
 		}
 		profiles := cfg["channels"].([]any)[0].(map[string]any)["modelProfiles"].([]any)

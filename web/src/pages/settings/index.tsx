@@ -70,8 +70,9 @@ export default function SettingsPage() {
         navigate(-1);
     };
 
-    const panes: Record<Exclude<ConfigSectionKey, "diagnostics">, ReactNode> = {
+    const panes: Record<ConfigSectionKey, ReactNode> = {
         general: <SettingsPane><GeneralSettingsPane /></SettingsPane>,
+        diagnostics: <SettingsPane><section aria-label="问题诊断"><div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-semibold">问题诊断</h2><Button onClick={() => selectSection("channels")}>返回渠道设置</Button></div><DiagnosticsPanel embedded taskId={searchParams.get("taskId") || undefined} projectId={searchParams.get("projectId") || undefined} /></section></SettingsPane>,
         channels: (
             <SettingsPane>
                 <ChannelSettingsPane onOpenDiagnostics={() => selectSection("diagnostics")} />
@@ -142,17 +143,12 @@ export default function SettingsPage() {
                 <section className="settings-content flex min-h-0 min-w-0 flex-1 flex-col">
                     <div className="app-workspace-scroll app-section-page-content min-h-0 flex-1 overflow-y-auto overscroll-contain">
                         <div className="settings-pane-root mx-auto w-full max-w-none">
-                            {panes[activeTab === "diagnostics" ? "channels" : activeTab]}
+                            {panes[activeTab]}
                         </div>
                     </div>
                 </section>
             </div>
-            <DiagnosticsPanel
-                open={activeTab === "diagnostics"}
-                onClose={() => selectSection("channels")}
-                taskId={searchParams.get("taskId") || undefined}
-                projectId={searchParams.get("projectId") || undefined}
-            />
+
         </main>
     );
 }

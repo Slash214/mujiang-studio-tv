@@ -138,6 +138,27 @@ export type StoryboardCharacterReference = {
     characterImageNodeId?: string;
 };
 
+/** 一行分镜里的一刀：开始秒数相对本行，第一刀必须从 0 开始。 */
+export type StoryboardSubShot = {
+    id: string;
+    startSec: number;
+    shotSize: string;
+    camera: string;
+    action: string;
+    /** 场景包里的角度图。 */
+    angleRefNodeId?: string;
+    /** 这一刀额外需要的参考图。 */
+    refs?: Array<{ nodeId: string; role: StoryboardAssetRole }>;
+};
+
+/** 本行开始和结束时谁在哪、在做什么、手里拿着什么。 */
+export type StoryboardContinuity = { start: string; end: string };
+
+export type ScenePackDirection = "N" | "E" | "S" | "W" | "top";
+
+/** 图片节点所属的场景设定包：一张母版加若干角度图。 */
+export type ScenePackMembership = { packId: string; role: "master" | "angle"; label: string; direction?: ScenePackDirection };
+
 export type StoryboardRow = {
     cameraPill?: string;
     transition?: "continuous" | "time_jump" | "location_change";
@@ -173,6 +194,8 @@ export type StoryboardRow = {
     continuityOut: string;
     negativePrompt: string;
     assetBindings: StoryboardAssetBinding[];
+    subShots?: StoryboardSubShot[];
+    continuity?: StoryboardContinuity;
     imageNodeId?: string;
     videoNodeId?: string;
     continuityRange?: { startFrame: number; endFrame: number; totalFrames: number };
@@ -337,6 +360,7 @@ export type CanvasNodeMetadata = {
     characterSheetSourceId?: string;
     characterSheetTemplate?: string;
     characterTraits?: import("@/mujiang/character-sheet/traits").CharacterTraits;
+    scenePack?: ScenePackMembership;
     trimBorders?: boolean;
     model?: string;
     /** 节点带着自己的模型设置：重试时以节点本身为来源，而不是回到上游配置节点。 */

@@ -20,7 +20,7 @@ export const STORYBOARD_ASSET_ROLE_LABELS: Record<StoryboardAssetRole, string> =
     wardrobe: "服装",
     weapon: "武器",
     style: "风格",
-    motion: "动态",
+    motion: "动作参考",
     audio: "音频",
 };
 
@@ -28,11 +28,14 @@ export const STORYBOARD_ASSET_ROLE_OPTIONS: ReadonlyArray<{ value: StoryboardAss
     { value: "character", label: "角色" },
     { value: "environment", label: "场景" },
     { value: "prop", label: "道具" },
+    { value: "weapon", label: "武器" },
     { value: "wardrobe", label: "服装" },
     { value: "style", label: "风格" },
-    { value: "motion", label: "动态" },
+    { value: "motion", label: "动作参考" },
     { value: "audio", label: "音频" },
 ];
+
+export const storyboardRoleBadge = (role: StoryboardAssetRole) => role === "environment" ? "景" : STORYBOARD_ASSET_ROLE_LABELS[role].slice(0, 1);
 
 const OUTPUT_WORKFLOW_KINDS = new Set(["shot", "action_board", "final"]);
 const STORYBOARD_ASSET_ROLES = new Set<StoryboardAssetRole>(["character", "environment", "wardrobe", "prop", "weapon", "style", "motion", "audio"]);
@@ -107,8 +110,8 @@ export function isBindableStoryboardAssetNode(node: CanvasNodeData, options?: { 
     return true;
 }
 
-export function collectBindableStoryboardAssetNodes(nodes: CanvasNodeData[]): CanvasNodeData[] {
-    return nodes.filter((node) => isBindableStoryboardAssetNode(node));
+export function collectBindableStoryboardAssetNodes(nodes: CanvasNodeData[], role?: StoryboardAssetRole): CanvasNodeData[] {
+    return nodes.filter((node) => isBindableStoryboardAssetNode(node, { allowGeneratedOutputs: role === "motion" && node.type === CanvasNodeType.Video }));
 }
 
 export function collectSelectedBindableAssetNodes(nodes: CanvasNodeData[], selectedNodeIds?: Iterable<string>): CanvasNodeData[] {

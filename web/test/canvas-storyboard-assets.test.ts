@@ -89,3 +89,13 @@ describe("storyboard target materializer", () => {
         expect(reconciled.some((edge) => edge.relation === "storyboard-asset-reference" && edge.fromNodeId === "prop")).toBe(false);
     });
 });
+
+
+it("holds a motion video binding in the row without passing it to generation", () => {
+    const script = node("script", CanvasNodeType.Script);
+    const clip = node("clip", CanvasNodeType.Video, { content: "video" });
+    const shot = { ...row, assetBindings: [{ nodeId: clip.id, role: "motion" as const, priority: 70 }] };
+    const edge: CanvasConnection = { id: "wire", fromNodeId: clip.id, toNodeId: script.id, toHandleId: "row:" + shot.id };
+    expect(storyboardRowReferenceNodeIds(script, shot, [script, clip], [edge], false)).toEqual([]);
+    expect(shot.assetBindings[0].nodeId).toBe(clip.id);
+});

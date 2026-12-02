@@ -513,6 +513,7 @@ export function useCanvasAssistant({ canvasId, onCanvasChanged }: Options) {
                         outputs: end.outputs || [],
                         plan: end.plan ?? null,
                         error: end.error ? agentAssistantFailureText(end.errorReason ?? undefined, "这一轮没有全部完成，请核对已经落地的改动。") : null,
+                        failedModel: end.failedModel,
                         errorReason: end.errorReason,
                         rawStopReason: end.rawStopReason,
                         cancelled: Boolean(end.cancelled),

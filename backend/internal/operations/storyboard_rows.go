@@ -10,6 +10,8 @@ import (
 // storyboardRowFieldSchemas 是分镜行可写字段的白名单（与 canvas.StoryboardRowDraft 一一对应）。
 // append 与 update 的 JSON Schema 共用这份字段表，避免两处定义漂移。
 var storyboardRowFieldSchemas = map[string]map[string]any{
+	"subShots":              storyboardSubShotsSchema(),
+	"continuity":            {"type": "object", "additionalProperties": false, "required": []string{"start", "end"}, "properties": map[string]any{"start": map[string]any{"type": "string"}, "end": map[string]any{"type": "string"}}},
 	"durationSeconds":       {"type": "number"},
 	"plotDescription":       {"type": "string"},
 	"dialogue":              {"type": "string"},
@@ -53,8 +55,9 @@ func storyboardRowUpdateSchema() json.RawMessage {
 			"type": "object",
 			"properties": func() map[string]any {
 				properties := map[string]any{"rowId": map[string]any{"type": "string"},
-					"imageNodeId": map[string]any{"type": "string", "description": "绑定图片节点；空串解绑"},
-					"videoNodeId": map[string]any{"type": "string", "description": "绑定视频节点；空串解绑"},
+					"assetBindings": map[string]any{"type": "array", "description": "替换本行资产绑定，空数组清空", "items": map[string]any{"type": "object", "properties": map[string]any{"nodeId": map[string]any{"type": "string"}, "role": map[string]any{"type": "string", "enum": canvas.RowAssetRoles}, "priority": map[string]any{"type": "integer", "minimum": 0, "maximum": 100}}, "required": []string{"nodeId", "role"}}},
+					"imageNodeId":   map[string]any{"type": "string", "description": "绑定图片节点；空串解绑"},
+					"videoNodeId":   map[string]any{"type": "string", "description": "绑定视频节点；空串解绑"},
 				}
 				for name, schema := range storyboardRowFieldSchemas {
 					properties[name] = schema
