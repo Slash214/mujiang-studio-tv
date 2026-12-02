@@ -1,3 +1,4 @@
+import { findAvailableGenerationGroupPosition } from "@/lib/canvas/canvas-generation-layout";
 import { useQuery } from "@tanstack/react-query";
 import { getProjectCore } from "@/services/api/projects";
 import { localTextToImage, storyboardImageSettings } from "@/mujiang/comfyui/image-workflows";
@@ -25,6 +26,7 @@ import {
 import { buildNodeMentionReferences } from "@/lib/canvas/canvas-resource-references";
 import { buildStoryboardAssetCatalog } from "@/lib/canvas/canvas-storyboard-assets";
 import { resolveStoryboardGenerationContext } from "@/lib/canvas/canvas-storyboard-context";
+import { captureRows } from "@/mujiang/storyboard/continuity-current";
 import { continuityGroups, continuityPlan, hasIncompleteContinuityRun } from "@/mujiang/storyboard/continuity";
 import { makeRevisionNode, type ShotRevision } from "@/mujiang/storyboard/continuity-replay";
 import { continuityModel } from "@/mujiang/storyboard/continuity-model";
@@ -353,6 +355,7 @@ export function useCanvasStoryboard({
                 : createCanvasNode(CanvasNodeType.Image, { x: startX + imageSpec.width / 2, y: scriptNode.position.y + index * (imageSpec.height + 36) + imageSpec.height / 2 }, { prompt, composerContent, ...settings, ...storyboardPromptTemplateMetadata(row, "image"), workflowKind: "shot", workflowTitle: `镜头 ${row.shotNumber} 分镜图`, shotIndex: row.shotNumber, status: NODE_STATUS_IDLE });
             if (!existing) {
                 imageNode.title = `镜头 ${row.shotNumber} · 分镜图`;
+                imageNode.position = findAvailableGenerationGroupPosition(nextNodes, imageNode.position, imageNode);
                 nextNodes.push(imageNode);
             } else {
                 const existingIndex = nextNodes.findIndex((node) => node.id === existing.id);
@@ -447,6 +450,7 @@ export function useCanvasStoryboard({
             }
             const videoNode = createCanvasNode(CanvasNodeType.Video, { x: startLeft + videoSpec.width / 2, y: scriptNode.position.y + index * (videoSpec.height + 36) + videoSpec.height / 2 }, { prompt, composerContent, ...settings, ...storyboardPromptTemplateMetadata(row, "video"), workflowKind: "shot", workflowTitle: `镜头 ${row.shotNumber} 视频`, shotIndex: row.shotNumber, generationMode: "video", status: NODE_STATUS_IDLE });
             videoNode.title = `镜头 ${row.shotNumber} · 视频`;
+            videoNode.position = findAvailableGenerationGroupPosition(nextNodes, videoNode.position, videoNode);
             nextNodes.push(videoNode);
             nextConnections = reconcileStoryboardTargetConnections(nextConnections, scriptNode, row, videoNode.id, referenceIds);
             videoNodeByRowId.set(row.id, videoNode.id);
@@ -526,6 +530,7 @@ export function useCanvasStoryboard({
         const readyImages = new Set(nodesRef.current.filter(node => node.type === CanvasNodeType.Image &&
             (node.metadata?.content || node.metadata?.storageKey)).map(node => node.id));
         let offset = 0;
+        const occupied = [...nodesRef.current];
         const prepared = groups.map((ordered, batchIndex) => {
             const first = ordered[0]!;
             const groupFrames = frames.slice(offset, offset + ordered.length);
@@ -550,8 +555,10 @@ export function useCanvasStoryboard({
                 prompt, composerContent:prompt, videoStartFrameNodeId:first.imageNodeId, videoEditOperation:first.imageNodeId ? "image_to_video" : "reference_to_video",
                 workflowKind:"shot", generationMode:"video", status:NODE_STATUS_IDLE,
             });
+            owner.position = findAvailableGenerationGroupPosition(occupied, owner.position, owner);
+            occupied.push(owner);
             owner.title = (groups.length > 1 ? `第 ${batchIndex+1}/${groups.length} 批 · ` : "") + `连续段 · 镜头 ${first.shotNumber}–${timeline.shots.at(-1)!.shotNumber}`;
-            owner.metadata = {...owner.metadata, continuityJob:{scriptId:nodeId, timeline,outputIds:timeline.shots.map((_,i) => i ? nanoid() : owner.id)}};
+            owner.metadata = {...owner.metadata, continuityJob:{scriptId:nodeId, storyboardInputs:captureRows(script,ordered,nodesRef.current,connectionsRef.current), timeline,outputIds:timeline.shots.map((_,i) => i ? nanoid() : owner.id)}};
             return { owner, first, referenceIds };
         });
         const previous = nodesRef.current;
@@ -572,7 +579,7 @@ export function useCanvasStoryboard({
     }, [effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, nodesRef, connectionsRef, setNodes, setConnections]);
 
     const regenerateContinuousShot = useCallback((scriptId:string, edit:ShotRevision) => {
-        const runner = makeRevisionNode(nodesRef.current, scriptId, edit);
+        const runner = makeRevisionNode(nodesRef.current, scriptId, edit, connectionsRef.current);
         const model = runner.metadata!.model;
         if (!model || continuityModel(effectiveConfig, model) !== model || !isAiConfigReady(effectiveConfig,model)) throw new Error("请启用原连续段所用的 ComfyUI 工作流");
         const next = [...nodesRef.current,runner];
@@ -621,6 +628,7 @@ export function useCanvasStoryboard({
             imageNode.title = `镜头 ${row.shotNumber} · 动作板`;
             if (existingIndex >= 0) nextNodes[existingIndex] = imageNode;
             else {
+                imageNode.position = findAvailableGenerationGroupPosition(nextNodes, imageNode.position, imageNode);
                 nextNodes.push(imageNode);
                 nextConnections.push({ id: nanoid(), fromNodeId: scriptNode.id, toNodeId: imageNode.id, fromHandleId: `row:${row.id}` });
             }

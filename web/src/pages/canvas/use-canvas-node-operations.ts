@@ -1,3 +1,4 @@
+import { findAvailableGenerationGroupPosition } from "@/lib/canvas/canvas-generation-layout";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
 import copyToClipboard from "copy-to-clipboard";
@@ -184,6 +185,7 @@ export function useCanvasNodeOperations({
         const node = createCanvasNode(type, creationPosition, metadata);
         // Keep the processing controls below the card within the initial view.
         if (type === CanvasNodeType.Upscale && !position) node.position.y -= 220 / Math.max(0.5, viewportScale || 1);
+        node.position = findAvailableGenerationGroupPosition(nodesRef.current, node.position, node);
         if (type === CanvasNodeType.Text) {
             const nextNumber = nodesRef.current.filter((item) => item.type === CanvasNodeType.Text).length + 1;
             node.title = `文本节点 ${nextNumber}`;

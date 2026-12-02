@@ -205,7 +205,9 @@ const PUBLIC_TURN_ERROR_TEXT = {
   upstream_eof_before_first_byte: '模型服务连接在返回首字节前中断。已完成的改动会保留，可点击继续处理。',
   stream_idle_timeout: '模型输出长时间无响应，连接已超时中断。已完成的改动会保留，可点击继续处理。',
   provider_rate_limited: '模型服务当前请求较多（触发限流），请稍后点击继续处理。',
-  provider_unavailable: '模型服务暂时繁忙或不可用，已完成的改动会保留，请稍后点击继续处理。',
+  provider_unavailable: '上游服务异常（5xx 或服务繁忙），请稍后重试。',
+  model_auth_failed: '模型鉴权失败，请检查渠道凭据和模型访问权限。',
+  model_request_timeout: '模型请求超时，请稍后重试。',
   provider_quota_exhausted: '模型服务额度或余额不足，请检查账户余额后再试。',
 };
 
@@ -217,8 +219,13 @@ export function publicDurableTurn(active, running = false) {
   // thinking while streaming and lose it on reload.
   const keys = ['permissionMode', 'turnId', 'requestId', 'submissionId', 'continuationId', 'userText', 'selectedNodeIds', 'attachments', 'skills',
     'references', 'supplements', 'supplementInputs', 'createdAt', 'reply', 'toolCalls', 'change', 'proposals', 'proposalsInvalidated', 'scriptProposals', 'plan',
-    'reasoning', 'cancelled', 'error', 'errorReason', 'rawStopReason', 'sessionId', 'status'];
+    'reasoning', 'cancelled', 'error', 'errorReason', 'failedModel', 'rawStopReason', 'sessionId', 'status'];
   const result = Object.fromEntries(keys.filter((key) => active[key] !== undefined).map((key) => [key, active[key]]));
+  if (result.failedModel) {
+    const {id,channelName}=result.failedModel;
+    if (typeof id === 'string' && id) result.failedModel={id,channelName:typeof channelName === 'string' ? channelName : ''};
+    else delete result.failedModel;
+  }
   if ('rawStopReason' in result) {
     const safeStop = sanitizeRawStopReason(result.rawStopReason);
     if (safeStop) result.rawStopReason = safeStop;
@@ -262,6 +269,7 @@ export function durableCompletion(settled, assistant, budgetFailure, stopped = f
       reply: preservePartial ? partialReply : '',
       cancelled: false,
       error: detail,
+      ...(PUBLIC_TURN_ERROR_TEXT[errorReason] && process.env.BEEFTV_AGENT_MODEL && {failedModel:{id:process.env.BEEFTV_AGENT_MODEL,channelName:process.env.BEEFTV_AGENT_CHANNEL_NAME || ''}}),
       errorReason,
     });
   }

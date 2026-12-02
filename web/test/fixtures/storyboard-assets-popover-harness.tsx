@@ -66,7 +66,7 @@ function Harness() {
     const [chosen, setChosen] = useState(["row-1","row-2","row-3","row-4"]);
     const [submitted, setSubmitted] = useState("");
     const rows = Array.from({length:5}, (_,i) => ({ ...sampleRow, id:"row-"+(i+1), shotNumber:i+1,videoMotionPrompt:"shot" }));
-    const nodes = [scriptNode, assetNode];
+    const nodes = [scriptNode, assetNode, { ...assetNode, id: "motion-video", type: CanvasNodeType.Video, title: "转身参考", metadata: { workflowKind: "shot" as const, storageKey: "resource:motion" } }];
     const pipeline = deriveStoryboardPipelineProgress(scriptNode, nodes, []);
 
     return (

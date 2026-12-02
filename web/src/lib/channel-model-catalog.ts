@@ -1,3 +1,4 @@
+import { isPluginManagedChannel } from "@/lib/plugin-managed-channel";
 import { defaultModelCapabilityConfig, hasUserModelCapability, hasVersionedModelCapability, sanitizeServerImageCapability, versionedVideoCapability, type ModelCapabilityConfig, type VideoCapabilityConfig, type ImageCapabilityConfig } from "@/lib/model-capabilities";
 import { modelProtocolCapability, protocolForModelCatalog, protocolForBeefTVCatalog, type ModelProtocol } from "@/lib/model-protocols";
 import type { ModelChannel } from "@/stores/use-config-store";
@@ -272,6 +273,7 @@ export function applyFetchedChannelModelCatalog(
     channel: ModelChannel,
     result: { models: string[]; catalog: ChannelModelCatalogItem[] },
 ): ModelChannel {
+    if (isPluginManagedChannel(channel)) return channel;
     const unique = (models: string[]) => Array.from(new Set(models.map((model) => model.trim()).filter(Boolean)));
     const profiles = mergeFetchedChannelModelProfiles(channel, result.catalog);
     if (channel.id === "beeftv") return { ...channel, models: unique(result.models), modelProfiles: profiles };

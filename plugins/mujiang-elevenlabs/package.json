@@ -5,6 +5,7 @@
   "type": "module",
   "keywords": ["beeftv-plugin", "audio"],
   "files": ["provider.mjs", "billing.mjs", "billing.json"],
+  "mujiangModels": [{"id":"eleven_multilingual_v2","displayName":"ElevenLabs 角色配音","capability":"audio"}],
   "beeftv": {
     "name": "幕匠 ElevenLabs",
     "contributes": {

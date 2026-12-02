@@ -76,6 +76,9 @@ test("settings show the addresses the backend will request, for text models only
     const models = page.getByTestId("models");
     await models.getByText("https://gateway.example.com/api/v3/chat/completions").waitFor({ state: "visible", timeout: 5000 });
     await models.getByText("POST /v1/images/generations").waitFor({ state: "visible", timeout: 5000 });
+    const chatTest=models.getByRole("button",{name:/测试对话 /}).first();
+    await chatTest.click();
+    await models.getByRole("status").filter({hasText:/成功.*已收到文本响应.*\d+ ms/}).waitFor({timeout:5000});
     await shot(page, "settings-light");
     await page.close();
 }, 60000);

@@ -366,3 +366,27 @@ test("盖在下拉上的浮层接走点击时，诊断记下是谁挡住了", as
         expect(blocked?.message).toContain("div.ant-modal-mask");
     } finally { await page.close(); }
 }, 30000);
+
+test("插件渠道保存密钥后保留协议、鉴权与默认音频选项", async () => {
+    const page = await browser.newPage();
+    try {
+        await page.goto(server.url + "?plugin=1");
+        const card = page.locator('section[aria-labelledby="channel-mujiang-elevenlabs-title"]');
+        await card.waitFor();
+        expect(await card.getByRole("button", { name: "拉取模型" }).count()).toBe(0);
+        await card.getByRole("button", { name: /^编\s*辑$/ }).click();
+        const dialog = page.getByRole("dialog");
+        expect(await dialog.getByRole("textbox", { name: "渠道名称" }).count()).toBe(0);
+        expect(await dialog.getByText("高级模型设置与测试").count()).toBe(0);
+        await dialog.getByLabel("API Key").fill("fixture-only");
+        const persisted = page.waitForRequest(req => req.url().includes("model-config") && req.method() === "PUT");
+        await dialog.getByRole("button", { name: /^保\s*存$/ }).click();
+        const body = (await persisted).postDataJSON();
+        const profile = body.config.channels.find((c: { id: string }) => c.id === "mujiang-elevenlabs").modelProfiles[0];
+        expect([profile.capability, profile.protocol, profile.authType]).toEqual(["audio", "mujiang-elevenlabs", "header"]);
+        await dialog.waitFor({ state: "hidden" });
+        await page.locator('section[aria-labelledby="default-audio-title"] .model-default-select').click();
+        await page.locator(".model-default-select-popup:visible").getByText("eleven_multilingual_v2", { exact: true }).first().click();
+        expect(await page.getByTestId("audio-selection").textContent()).toBe("mujiang-elevenlabs::eleven_multilingual_v2");
+    } finally { await page.close(); }
+}, 18000);

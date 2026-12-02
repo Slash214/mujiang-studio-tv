@@ -20,12 +20,15 @@ export function storyboardRowReferenceNodeIds(
         .map((node) => node.id);
     const referenceIds = new Set([
         ...(scriptNode.metadata?.storyboard?.referenceNodeIds || []),
-        ...(row.assetBindings || []).map((binding) => binding.nodeId),
+        ...(row.assetBindings || []).filter(binding => binding.role !== "motion").map((binding) => binding.nodeId),
         ...characterNodeIds,
         ...connections.filter((connection) => connection.toNodeId === scriptNode.id && connection.toHandleId === `row:${row.id}`).map((connection) => connection.fromNodeId),
         ...(targetNodeId ? connections.filter((connection) => !connection.relation && connection.toNodeId === targetNodeId).map((connection) => connection.fromNodeId) : []),
         ...(includeFirstFrame && row.imageNodeId ? [row.imageNodeId] : []),
     ]);
+    for (const binding of row.assetBindings || []) {
+        if (binding.role === "motion") referenceIds.delete(binding.nodeId);
+    }
     if (!includeFirstFrame && row.imageNodeId) referenceIds.delete(row.imageNodeId);
     referenceIds.delete(scriptNode.id);
     if (targetNodeId) referenceIds.delete(targetNodeId);

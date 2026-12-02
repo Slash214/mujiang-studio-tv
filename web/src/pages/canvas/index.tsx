@@ -112,16 +112,29 @@ export default function CanvasPage() {
         },
         [forwardedQuery, navigate, preloadProject],
     );
-    const createAndEnter = () => {
+    const [projectName, setProjectName] = useState<string | null>(null);
+    const [creating, setCreating] = useState(false);
+    const creationInFlight = useRef(false);
+    const createAndEnter = () => setProjectName("");
+    const saveNamedProject = async () => {
+        const name = projectName?.trim();
+        if (!name || creationInFlight.current) return;
+        creationInFlight.current = true;
+        setCreating(true);
         setCreationError(false);
-        const { id, saved } = beginLocalCanvasProject("未命名项目");
-        void saved.then(() => {
-            // Only enter after the desktop repository has accepted the new canvas.
+        try {
+            const { id, saved } = beginLocalCanvasProject(name);
+            await saved;
+            setProjectName(null);
             if (searchParams.get("stay") !== "1") enterProject(id);
-        }).catch((error) => {
+            else if (mode) navigate("/canvas", { replace: true });
+        } catch (error) {
             setCreationError(true);
             message.error(error instanceof Error ? error.message : "创建项目失败，请重试");
-        });
+        } finally {
+            creationInFlight.current = false;
+            setCreating(false);
+        }
     };
     const duplicateCanvasProject = useCallback(async (project: CanvasLibrarySummary) => {
         try {
@@ -270,17 +283,17 @@ export default function CanvasPage() {
             enterProject(projects[0].id);
             return;
         }
-        const { id, saved } = beginLocalCanvasProject("未命名项目");
-        void saved.then(() => enterProject(id)).catch((error) => {
-            setCreationError(true);
-            message.error(error instanceof Error ? error.message : "创建项目失败，请重试");
-        });
+        setProjectName("");
     }, [hydrated, message, mode, projects, canvasHealth]);
 
-    if (!creationError && !canvasHealth.error && (mode === "new" || mode === "recent" || mode === "handoff")) return <main className="flex h-full items-center justify-center bg-background text-sm text-stone-500">正在打开画布...</main>;
+    if (projectName === null && !creationError && !canvasHealth.error && (mode === "new" || mode === "recent" || mode === "handoff")) return <main className="flex h-full items-center justify-center bg-background text-sm text-stone-500">正在打开画布...</main>;
 
     return (
         <WorkspacePage className="studio-collection-page lib-tv-project-page">
+            <Modal title="新建项目" open={projectName !== null} okText="创建" confirmLoading={creating} okButtonProps={{ disabled: !projectName?.trim() }} onOk={saveNamedProject}
+                onCancel={() => { if (creationInFlight.current) return; setProjectName(null); if (mode) navigate("/canvas", { replace: true }); }}>
+                <Input aria-label="项目名称" placeholder="项目名称" autoFocus value={projectName ?? ""} maxLength={120} onChange={event => setProjectName(event.target.value)} onPressEnter={saveNamedProject} />
+            </Modal>
             <PageHeader
                 title={activeFolder?.name || "全部项目"}
                 leading={activeFolder ? <button type="button" className="libtv-project-breadcrumb-button" onClick={() => setFolderFilter("all")}>全部项目 /</button> : undefined}

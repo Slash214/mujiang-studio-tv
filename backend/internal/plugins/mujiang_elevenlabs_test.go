@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -84,7 +85,11 @@ func (s *conflictingElevenLabsStore) SaveLocalModelConfigRevision(body []byte, r
 func TestElevenLabsBoundedCAS(t *testing.T) {
 	for _, conflicts := range []int{1, 2} {
 		s := &conflictingElevenLabsStore{conflicts: conflicts}
-		err := provisionElevenLabsChannel(s)
+		def, err := readAudioChannelDefinition("../../../plugins/mujiang-elevenlabs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = provisionElevenLabsChannel(s, def, true)
 		if s.reads != 2 || s.writes != 2 || (conflicts == 1 && err != nil) || (conflicts == 2 && !errors.Is(err, workspace.ErrProviderConfigRevisionConflict)) {
 			t.Fatalf("conflicts=%d reads=%d writes=%d err=%v", conflicts, s.reads, s.writes, err)
 		}
@@ -118,5 +123,56 @@ func TestElevenLabsRecoveredConfigDoesNotBlockStartup(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("recovered configuration was overwritten")
+	}
+}
+
+func TestElevenLabsRepairsCorruptSavedProfileWithoutReplacingCredentialsOrDisabledState(t *testing.T) {
+	root, err := filepath.Abs("../../../plugin-packages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CANVAS_OFFICIAL_PLUGIN_DIR", root)
+	for _, enabled := range []bool{false, true} {
+		dir := t.TempDir()
+		store, err := workspace.NewProviderConfig(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other := map[string]any{"id": "unrelated", "name": "keep"}
+		broken := map[string]any{"id": elevenLabsID, "enabled": enabled, "apiKey": "synthetic-only", "modelProfiles": []any{map[string]any{"model": "eleven_multilingual_v2", "capability": "image", "authType": "bearer", "protocol": "openai-image", "capabilityConfig": map[string]any{"image": map[string]any{"maxImages": 16}}}}}
+		body, err := json.Marshal(map[string]any{"channels": []any{other, broken}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = store.SaveLocalModelConfig(body); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = NewRuntime(dir); err != nil {
+			t.Fatal(err)
+		}
+		cfg, rev, err := store.ReadRedactedStoredModelConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		channels := cfg["channels"].([]any)
+		c := channels[1].(map[string]any)
+		profile := c["modelProfiles"].([]any)[0].(map[string]any)
+		if len(channels) != 2 || channels[0].(map[string]any)["name"] != "keep" || c["enabled"] != enabled || profile["capability"] != "audio" || profile["authType"] != "header" || profile["protocol"] != elevenLabsID || profile["capabilityConfig"] != nil {
+			t.Fatal("catalog repair did not preserve expected fields")
+		}
+		plain, err := store.ReadLocalModelConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(plain, []byte("synthetic-only")) {
+			t.Fatal("lost fixture credential")
+		}
+		if _, err = NewRuntime(dir); err != nil {
+			t.Fatal(err)
+		}
+		_, after, err := store.ReadRedactedStoredModelConfig()
+		if err != nil || after != rev {
+			t.Fatal("healthy config was written again")
+		}
 	}
 }

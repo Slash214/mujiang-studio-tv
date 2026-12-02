@@ -105,9 +105,11 @@ function classifyFailureText(text) {
   if (STREAM_NO_FINISH_REASON.test(text)) return 'stream_ended_without_finish_reason';
   if (STREAM_IDLE_TIMEOUT.test(text)) return 'stream_idle_timeout';
   if (NORMALIZED_FIRST_RESPONSE_EOF.test(text)) return 'upstream_eof_before_first_byte';
+  if (/\b(?:401|403)\b|invalid[ _-]?api[ _-]?key|authentication[_ ]error|unauth(?:orized|enticated)/i.test(text)) return 'model_auth_failed';
+  if (/\b(?:408|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT)\b|timed? out|request timeout|deadline exceeded/i.test(text)) return 'model_request_timeout';
   if (CONNECTION_FAILURE_PATTERN.test(text)) return 'model_network_error';
   if (RATE_LIMIT_PATTERN.test(text)) return 'provider_rate_limited';
-  if (PROVIDER_UNAVAILABLE_PATTERN.test(text)) return 'provider_unavailable';
+  if (/\b5\d\d\b/.test(text) || PROVIDER_UNAVAILABLE_PATTERN.test(text)) return 'provider_unavailable';
   return null;
 }
 

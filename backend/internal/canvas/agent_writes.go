@@ -23,6 +23,9 @@ type NodeDraft struct {
 	Type       string
 	Prompt     string
 	PluginData map[string]any
+	Metadata   NodeGenerationDraft
+	Position   *DraftPosition
+	References []string
 }
 
 // CreatedNode 是创建成功后由领域返回的节点身份。
@@ -191,7 +194,23 @@ func createCanvasNodes(doc map[string]any, drafts []NodeDraft) ([]CreatedNode, e
 		if height <= 0 {
 			height = 220
 		}
+		if draft.Metadata.Prompt != nil {
+			draft.Prompt = *draft.Metadata.Prompt
+		}
 		metadata := descriptor.Metadata(draft.Prompt)
+		if err := draft.Metadata.apply(metadata); err != nil {
+			return nil, err
+		}
+		if (draft.Type == "image" || draft.Type == "video") && draft.Metadata.Size != "" {
+			width, height = storyboardDraftSize(metadata)
+		}
+		x, y := cursorX, 160.0
+		if draft.Position != nil {
+			if draft.Position.X == nil || draft.Position.Y == nil {
+				return nil, kernel.NewAppError(http.StatusBadRequest, "position 需要 x 和 y")
+			}
+			x, y = availableDraftPosition(nodes, *draft.Position.X, *draft.Position.Y, width, height)
+		}
 		if strings.TrimSpace(draft.Prompt) != "" {
 			metadata["prompt"] = draft.Prompt
 		}
@@ -205,14 +224,21 @@ func createCanvasNodes(doc map[string]any, drafts []NodeDraft) ([]CreatedNode, e
 		nodeID := newCanvasNodeID()
 		nodes = append(nodes, map[string]any{
 			"id": nodeID, "type": draft.Type, "title": draft.Title,
-			"position": map[string]any{"x": cursorX, "y": 160},
+			"position": map[string]any{"x": x, "y": y},
 			"width":    width, "height": height, "metadata": metadata,
 			"createdAt": now, "updatedAt": now,
 		})
 		created = append(created, CreatedNode{ID: nodeID, Title: draft.Title, Type: draft.Type})
-		cursorX += width + nodePlacementGap
+		cursorX = max(cursorX, x+width+nodePlacementGap)
 	}
 	doc["nodes"] = nodes
+	for i, draft := range drafts {
+		for _, source := range draft.References {
+			if _, err := addReferenceConnection(doc, source, created[i].ID); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return created, nil
 }
 
@@ -362,17 +388,36 @@ func (s *Service) ConnectUserCanvasNodesAtRevision(userID, canvasID, fromNodeID,
 	if err != nil {
 		return UserDataSummary{}, err
 	}
+	added, err := addReferenceConnection(doc, fromNodeID, toNodeID)
+	if err != nil {
+		return UserDataSummary{}, err
+	}
+	if !added {
+		summary, err := s.canvasSummary(userID, canvasID)
+		if err != nil {
+			return UserDataSummary{}, err
+		}
+		// 无写入的返回路径也必须满足观察前提，不能将外部推进的版本记成本次新建。
+		if summary.Revision != expectedRevision {
+			return UserDataSummary{}, kernel.NewAppError(http.StatusConflict, "画布已更新，请重新读取后再连接")
+		}
+		return summary, nil
+	}
+	return s.saveCanvasDocWithRevision(userID, canvasID, doc, expectedRevision)
+}
+
+func addReferenceConnection(doc map[string]any, fromNodeID, toNodeID string) (bool, error) {
 	fromNode := findCanvasNode(doc, fromNodeID)
 	if fromNode == nil {
-		return UserDataSummary{}, kernel.NewAppError(http.StatusNotFound, "起点节点不存在: "+fromNodeID)
+		return false, kernel.NewAppError(http.StatusNotFound, "起点节点不存在: "+fromNodeID)
 	}
 	toNode := findCanvasNode(doc, toNodeID)
 	if toNode == nil {
-		return UserDataSummary{}, kernel.NewAppError(http.StatusNotFound, "终点节点不存在: "+toNodeID)
+		return false, kernel.NewAppError(http.StatusNotFound, "终点节点不存在: "+toNodeID)
 	}
 	// 方向判定交给共享能力校验：来源可作输入、目标可接收、类型被目标放行。
 	if err := canvasCapabilityRegistry.ValidateReferenceConnection(canvasNodeType(fromNode), canvasNodeType(toNode)); err != nil {
-		return UserDataSummary{}, kernel.NewAppError(http.StatusBadRequest, err.Error())
+		return false, kernel.NewAppError(http.StatusBadRequest, err.Error())
 	}
 	connections, _ := doc["connections"].([]any)
 	for _, rawEdge := range connections {
@@ -383,15 +428,7 @@ func (s *Service) ConnectUserCanvasNodesAtRevision(userID, canvasID, fromNodeID,
 		from, _ := edge["fromNodeId"].(string)
 		to, _ := edge["toNodeId"].(string)
 		if from == fromNodeID && to == toNodeID {
-			summary, err := s.canvasSummary(userID, canvasID)
-			if err != nil {
-				return UserDataSummary{}, err
-			}
-			// 无写入的返回路径也必须满足观察前提，不能将外部推进的版本记成本次新建。
-			if summary.Revision != expectedRevision {
-				return UserDataSummary{}, kernel.NewAppError(http.StatusConflict, "画布已更新，请重新读取后再连接")
-			}
-			return summary, nil
+			return false, nil
 		}
 	}
 	if maxInputs := canvasCapabilityRegistry.MaxReferenceInputCount(canvasNodeType(toNode)); maxInputs > 0 {
@@ -409,14 +446,14 @@ func (s *Service) ConnectUserCanvasNodesAtRevision(userID, canvasID, fromNodeID,
 		inputs[fromNodeID] = true
 		if len(inputs) > maxInputs {
 			label := canvasCapabilityRegistry.LabelFor(canvasNodeType(toNode))
-			return UserDataSummary{}, kernel.NewAppError(http.StatusBadRequest,
+			return false, kernel.NewAppError(http.StatusBadRequest,
 				label+"最多连接 "+strconv.Itoa(maxInputs)+" 个输入")
 		}
 	}
 	doc["connections"] = append(connections, map[string]any{
-		"id": "edge-" + strconv.FormatInt(time.Now().UnixNano(), 36), "fromNodeId": fromNodeID, "toNodeId": toNodeID,
+		"id": newStoryboardEdgeID(), "fromNodeId": fromNodeID, "toNodeId": toNodeID,
 	})
-	return s.saveCanvasDocWithRevision(userID, canvasID, doc, expectedRevision)
+	return true, nil
 }
 
 // canvasSummary 取回指定画布摘要（幂等情形返回既有状态）。

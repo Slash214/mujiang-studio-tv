@@ -13,6 +13,12 @@ import { getClientDiagnosticEvents } from "@/services/diagnostics/client-diagnos
 import { hydrateModelConfig } from "@/services/model-config-repository";
 import { createModelChannel, defaultConfig, normalizeConfigSnapshot, useConfigStore } from "@/stores/use-config-store";
 
+const pluginCase = new URLSearchParams(location.search).has("plugin");
+const speech = createModelChannel({
+    id: "mujiang-elevenlabs", name: "幕匠 ElevenLabs", ownerPluginId: "mujiang-elevenlabs",
+    models: ["eleven_multilingual_v2"], enabled: true,
+    modelProfiles: [{ model: "eleven_multilingual_v2", capability: "audio", protocol: "mujiang-elevenlabs", authType: "header" }],
+});
 const config = normalizeConfigSnapshot({
     config: {
         ...defaultConfig,
@@ -26,7 +32,7 @@ const config = normalizeConfigSnapshot({
             { model: "video-z", capability: "video", protocol: "newapi" },
             { model: "audio-y", capability: "audio", protocol: "openai-audio" },
             { model: "audio-z", capability: "audio", protocol: "openai-audio" },
-        ] })],
+        ] }), ...(pluginCase ? [speech] : [])],
         imageModel: "studio::image-y",
         videoModel: "studio::video-y",
         textModel: "studio::chat-x",
@@ -51,8 +57,9 @@ function Harness() {
     return <ConfigProvider theme={getAntThemeConfig(dark, DEFAULT_CLASSIC_SKIN)}><App><BeefTVConnectionProvider>
         <main style={{ padding: 20, maxWidth: 900 }}>
             <ChannelSettingsPane onOpenModels={() => {}} />
+            {pluginCase && <output hidden data-testid="audio-selection">{live.audioModel}</output>}
             <output data-testid="channel-count">{live.channels.length}</output>
-            <ModelDefaultGrid config={selected} onChange={(key, model) => setSelected((current) => ({ ...current, [key]: model }))} />
+            <ModelDefaultGrid config={pluginCase ? live : selected} onChange={(key, model) => pluginCase ? useConfigStore.getState().replaceConfig({ ...live, [key]: model }) : setSelected((current) => ({ ...current, [key]: model }))} />
             <output hidden data-testid="selected-models">{JSON.stringify(selected)}</output>
             <output hidden data-testid="overlay-motion-state" data-drawer-settled={drawerSettled} data-modal-settled={modalSettled} />
             <Button onClick={() => setCapabilitiesOpen(true)}>查看模型能力标签</Button>

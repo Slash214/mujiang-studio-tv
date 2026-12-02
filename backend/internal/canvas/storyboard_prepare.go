@@ -78,6 +78,9 @@ func (s *Service) PrepareUserCanvasStoryboard(userID, canvasID, nodeID string, i
 			metadata := findCanvasNode(doc, nodeID)["metadata"].(map[string]any)
 			storyboard = metadata["storyboard"].(map[string]any)
 			for i, draft := range input.Script.Rows {
+				if err := validateStoryboardStructure(doc, nil, draft); err != nil {
+					return UserDataSummary{}, result, err
+				}
 				row := buildStoryboardRow(i+1, draft)
 				if plot, _ := row["plotDescription"].(string); strings.TrimSpace(plot) == "" {
 					if imgPrompt, _ := row["imageGenerationPrompt"].(string); strings.TrimSpace(imgPrompt) != "" {
@@ -292,10 +295,19 @@ func (s *Service) PrepareUserCanvasStoryboard(userID, canvasID, nodeID string, i
 // materializer. Preparation supports image references; unsupported media must
 // be reported before saving rather than silently disappearing from the shot.
 func storyboardPreparationReferences(doc, storyboard, row map[string]any, scriptID string, explicit []string) ([]string, error) {
+	motion := map[string]bool{}
+	if items, ok := row["assetBindings"].([]any); ok {
+		for _, raw := range items {
+			if b, ok := raw.(map[string]any); ok && b["role"] == "motion" {
+				id, _ := b["nodeId"].(string)
+				motion[id] = true
+			}
+		}
+	}
 	refs := []string{}
 	seen := map[string]bool{}
 	add := func(value any) {
-		if id, ok := value.(string); ok && id != "" && id != scriptID && !seen[id] {
+		if id, ok := value.(string); ok && id != "" && id != scriptID && !seen[id] && !motion[id] {
 			seen[id] = true
 			refs = append(refs, id)
 		}
@@ -310,7 +322,7 @@ func storyboardPreparationReferences(doc, storyboard, row map[string]any, script
 	}
 	if items, ok := row["assetBindings"].([]any); ok {
 		for _, raw := range items {
-			if binding, ok := raw.(map[string]any); ok {
+			if binding, ok := raw.(map[string]any); ok && binding["role"] != "motion" {
 				add(binding["nodeId"])
 			}
 		}
