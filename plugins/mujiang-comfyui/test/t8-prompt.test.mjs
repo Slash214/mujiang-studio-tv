@@ -81,6 +81,10 @@ test("导演回复须保留原台词并仅引用本镜真实的图片", () => {
   const reply = {prompt: result.prompt, endLedger: "小满站在柜台后的地上"};
   const parse = (prompt) => parseDirectorReply(JSON.stringify({...reply, prompt}), input);
   assert.deepEqual(parse(reply.prompt), reply);
+  const anchored = parseDirectorReply(JSON.stringify({...reply, prompt:reply.prompt.replace("[Chinese] ", "")}),
+    {...input, backgrounds:["background matches <Picture 2>"]});
+  assert.match(anchored.prompt, /<d>\[Chinese\] 还在跑？<\/d>/);
+  assert.match(anchored.prompt, /background matches <Picture 2>/);
   assert.throws(() => parse(reply.prompt.replace("还在跑？", "还在跑吗？")), /台词/);
   assert.throws(() => parse(reply.prompt + "\n<Picture 99>"), /不存在的图片/);
   assert.throws(() => parseDirectorReply(JSON.stringify(reply), {...input, row: {}}), /台词/);

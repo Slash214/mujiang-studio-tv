@@ -53,7 +53,12 @@ export function parseDirectorReply(raw, input) {
   for (const [, number] of prompt.matchAll(/<Picture\s+(\d+)>/gi)) {
     if (Number(number) < 1 || Number(number) > count) throw new Error("导演编译引用了不存在的图片，请检查参考图");
   }
-  return { prompt: prompt.trim(), endLedger: endLedger.trim() };
+  const missingBackgrounds = (input.backgrounds ?? []).filter(binding => !prompt.toLowerCase().includes(binding.toLowerCase()));
+  const normalized = prompt.replace(/<d>\s*(?:\[Chinese\]\s*)?/gi, "<d>[Chinese] ");
+  const withBackgrounds = missingBackgrounds.length
+    ? normalized.replace("detailed_description:", "detailed_description:\n" + missingBackgrounds.join(". ") + ".")
+    : normalized;
+  return { prompt: withBackgrounds.trim(), endLedger: endLedger.trim() };
 }
 
 function lead(text, continuing) {
