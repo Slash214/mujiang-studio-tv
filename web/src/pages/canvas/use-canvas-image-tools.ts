@@ -23,13 +23,14 @@ import { fitNodeSize } from "@/lib/canvas/canvas-node-size";
 import { buildFullImageEmotionEdit } from "@/lib/canvas/canvas-emotion";
 import { DEFAULT_PORTRAIT_TEXTURE_SETTINGS } from "@/lib/canvas/canvas-portrait-texture";
 import { buildCharacterSheetDraft } from "@/mujiang/character-sheet/create-node";
-import { sceneViews, sceneViewPrompt, type SceneDirection } from "@/mujiang/storyboard/scene-views";
+import { exteriorSceneTitle, reverseInteriorGuide, sceneViews, sceneViewPrompt, type SceneDirection } from "@/mujiang/storyboard/scene-views";
 import { editId, localTextToImage } from "@/mujiang/comfyui/image-workflows";
 import { pluginModelId, COMFYUI_PLUGIN_CHANNEL_ID } from "@/mujiang/comfyui/contract";
 import { persistSceneViewNode } from "@/mujiang/storyboard/persist-scene-view";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import { characterSheetModel } from "@/mujiang/character-sheet/generation";
 import { getCharacterSheetPreset } from "@/services/api/character-sheet-preset";
+import { submitScenePack, type ScenePackPlan } from "@/mujiang/scene-pack/submit";
 import { getEffectiveReversePrompt } from "@/lib/reverse-prompt-preference";
 import { createPortraitTextureNode } from "@/lib/canvas/canvas-image-source";
 import { mediaResultMetadata } from "@/lib/canvas/canvas-node-semantics";
@@ -106,6 +107,7 @@ export function useCanvasImageTools({
     const [angleNodeId, setAngleNodeId] = useState<string | null>(null);
     const [lightingNodeId, setLightingNodeId] = useState<string | null>(null);
     const [emotionNodeId, setEmotionNodeId] = useState<string | null>(null);
+    const [scenePackNodeId, setScenePackNodeId] = useState<string | null>(null);
 
     const clearDeletedImageNodes = useCallback((removedIds: Set<string>) => {
         const clear = (current: string | null) => (current && removedIds.has(current) ? null : current);
@@ -116,6 +118,7 @@ export function useCanvasImageTools({
         setAngleNodeId(clear);
         setLightingNodeId(clear);
         setEmotionNodeId(clear);
+        setScenePackNodeId(clear);
     }, []);
 
     useEffect(() => {
@@ -126,6 +129,7 @@ export function useCanvasImageTools({
         setAngleNodeId(null);
         setLightingNodeId(null);
         setEmotionNodeId(null);
+        setScenePackNodeId(null);
     }, [projectId]);
 
     const resolveImageEditStyle = useCallback((node: CanvasNodeData, prompt: string, config: AiConfig) => {
@@ -287,6 +291,10 @@ export function useCanvasImageTools({
                 { ...effectiveConfig, ...baseGenerationConfig, imageModel: effectiveConfig.imageModel || baseGenerationConfig.imageModel, imageModels: effectiveConfig.imageModels, models: effectiveConfig.models },
                 requestedModel,
             );
+            if (payload.nodeMetadata?.scenePack && selectedModel !== requestedModel) {
+                message.error("本机 H3 多图参考编辑已停用，请重新检查模型设置");
+                return false;
+            }
             const modelDefaults = defaultImageParamsForModel(baseGenerationConfig, selectedModel);
             const selectedImageProfile = modelCapabilityConfigFor(baseGenerationConfig, selectedModel).image;
             if (selectedImageProfile?.references.maxImages === 0) {
@@ -475,7 +483,7 @@ export function useCanvasImageTools({
                             return { ...item, metadata: { ...item.metadata, status: NODE_STATUS_IDLE, errorDetails: undefined } };
                         });
                     });
-                    return true;
+                    return !isSceneView && !payload.nodeMetadata?.scenePack;
                 }
                 if (failureCount > 0) {
                     if (isSceneView && !hasSuccess) {
@@ -502,7 +510,7 @@ export function useCanvasImageTools({
                     setRunningNodeId(null);
                 }
             }
-            return isSceneView ? hasSuccess : true;
+            return isSceneView || payload.nodeMetadata?.scenePack ? hasSuccess : true;
         } catch (error) {
             if (operation.isCurrent()) throw error;
             return false;
@@ -534,7 +542,7 @@ export function useCanvasImageTools({
     }, [beginMediaOperation, pageUi, projectId, persistMediaNodes, setConnections, setNodes]);
 
     const generateSceneViews = useCallback(async (node: CanvasNodeData, interior?:CanvasNodeData,palette="") => {
-        if(/店外|室外|门口|屋檐|exterior/i.test(node.title) && !interior){message.error("请指定同一地点的室内场景图，再生成店外反打");return;}
+        if(exteriorSceneTitle(node.title) && !interior){message.error("请指定同一地点的室内场景图，再生成店外反打");return;}
         setNodes(current=>current.map(n=>n.id===node.id?{...n,metadata:{...n.metadata,scenePalette:palette,sceneInteriorId:interior?.id}}:n));
         const localSource = localTextToImage(node.metadata?.model);
         const model = localSource ? pluginModelId(editId) : undefined;
@@ -548,7 +556,7 @@ export function useCanvasImageTools({
                 if (exists) continue;
                 const succeeded = await generateImageEditNode(node, {
                     sceneReference:direction==="reverse" ? interior : undefined,
-                    prompt: [sceneViewPrompt(node,direction),palette && "场景设定主色："+palette,direction==="reverse" && interior && "Picture 1 fixes the camera location and exterior geometry. Picture 2 is the interior of this exact location. Match the colors of walls, shelves and fascia and their positions behind the windows."].filter(Boolean).join("\n"),
+                    prompt: [sceneViewPrompt(node,direction),palette && "场景设定主色："+palette,direction==="reverse" && interior && reverseInteriorGuide].filter(Boolean).join("\n"),
                     title: node.title + "_" + sceneViews[direction],
                     nodeMetadata: { sceneMasterId: node.id, sceneDirection: direction, scenePalette:palette, sceneInteriorId:direction==="reverse"?interior?.id:undefined },
                     generationConfig: { count: "1", size: "16:9", ...(model ? { model } : {}) },
@@ -567,6 +575,14 @@ export function useCanvasImageTools({
             onAccepted: () => setAngleNodeId(null),
         });
     }, [generateImageEditNode, setAngleNodeId]);
+
+    const generateScenePack = useCallback((master: CanvasNodeData, plan: ScenePackPlan) => {
+        setScenePackNodeId(null);
+        void submitScenePack(master, plan, {
+            tagMaster: (nodeId, scenePack) => setNodes((current) => current.map((item) => (item.id === nodeId ? { ...item, metadata: { ...item.metadata, scenePack } } : item))),
+            generate: generateImageEditNode,
+        }).catch(error => message.error(generationErrorMessage(error)));
+    }, [generateImageEditNode, message, setNodes]);
 
     const generateLightingNode = useCallback((node: CanvasNodeData, options: CanvasImageLightingOptions, prompt: string) => {
         if (!node.metadata?.content) return;
@@ -619,6 +635,7 @@ export function useCanvasImageTools({
         clearDeletedImageNodes, angleNodeId, lightingNodeId, emotionNodeId, annotationNodeId,
         createCharacterSheetNode, createImageReversePromptNodes, openPortraitTextureEditor, cropImageNode, cropNodeId,
         generateSceneViews, generateAngleNode, generateLightingNode, maskEditImageNode: generateImageEditNode, maskEditNodeId, saveAnnotatedImageNode,
+        scenePackNodeId, setScenePackNodeId, generateScenePack,
         setAngleNodeId, setLightingNodeId, generateEmotionNode, setEmotionNodeId, setAnnotationNodeId,
         setCropNodeId, setMaskEditNodeId, setUpscaleNodeId, splitImageNode, upscaleImageNode, upscaleNodeId,
     };

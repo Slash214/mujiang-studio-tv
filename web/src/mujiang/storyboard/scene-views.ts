@@ -2,6 +2,8 @@ import { resolveResourceUrl } from "@/services/api/resources";
 import type { CanvasNodeData, StoryboardRow } from "@/types/canvas";
 
 
+export const exteriorSceneTitle = (title:string) => /店外|室外|门口|屋檐|exterior/i.test(title);
+export const reverseInteriorGuide = "Picture 1 fixes the camera location and exterior geometry. Picture 2 is the interior of this exact location. Match the colors of walls, shelves and fascia and their positions behind the windows.";
 export const sceneViews = {reverse:"反打",left:"左侧",right:"右侧",overhead:"俯视"} as const;
 export type SceneDirection=keyof typeof sceneViews;
 export function isSceneMaster(node:CanvasNodeData) {
