@@ -617,6 +617,7 @@ export function useCanvasMediaTools({
     const { clearDeletedImageNodes, ...imageTools } = useCanvasImageTools({
         pageUi,
         projectId,
+        domainProjectId,
         nodesRef,
         setNodes,
         setConnections,

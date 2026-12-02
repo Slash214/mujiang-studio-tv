@@ -1,3 +1,8 @@
+import { suggestsEndAnchor } from "@/mujiang/storyboard/t8-row-prompt";
+import cameraPills from "../../../../plugins/mujiang-comfyui/camera-pills/catalog.json";
+import { t8ActionWarning } from "../../../../plugins/mujiang-comfyui/lib/t8-prompt.mjs";
+import { T8RowPreview } from "@/mujiang/storyboard/t8-row-preview";
+import type { T8ProjectStyle } from "@/mujiang/storyboard/t8-row-prompt";
 import { LocalImageControls } from "@/mujiang/comfyui/local-image-controls";
 import { isLocalImageId } from "@/mujiang/comfyui/image-workflows";
 import { workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
@@ -18,7 +23,7 @@ import { useEffectiveConfig } from "@/stores/use-config-store";
 import { createStoryboardRow } from "@/lib/canvas/canvas-project-domain";
 import { applyAssetsToStoryboardRows, collectSelectedBindableAssetNodes } from "@/lib/canvas/canvas-storyboard-assets";
 import { resolveStoryboardVisibleColumns } from "@/lib/canvas/canvas-storyboard-columns";
-import type { CanvasNodeData, StoryboardColumn, StoryboardRow, StoryboardVideoInputMode } from "@/types/canvas";
+import type { CanvasConnection, CanvasNodeData, StoryboardColumn, StoryboardRow, StoryboardVideoInputMode } from "@/types/canvas";
 
 const EMPTY_STORYBOARD_ROWS: StoryboardRow[] = [];
 
@@ -77,8 +82,9 @@ export function storyboardEditorVideoButtonLabel(
 
 export function CanvasScriptEditor({
     node,
-    nodes, connections = [],
+    nodes,
     selectedCanvasNodeIds,
+    connections = [],
     projectDefaults,
     readOnly = false,
     open,
@@ -87,14 +93,14 @@ export function CanvasScriptEditor({
     onVisibleColumnsChange,
     onGenerateImages,
     onGenerateVideos,
-    onGenerateContinuity, onRegenerateContinuity,
+    onGenerateContinuity, onRegenerateContinuity, onPrepareAnchor,onReviewAnchor,
     onVideoInputModeChange,
 }: {
     node: CanvasNodeData | null;
     nodes: CanvasNodeData[];
-    connections?: import("@/types/canvas").CanvasConnection[];
     selectedCanvasNodeIds?: Iterable<string>;
-    projectDefaults?: { defaultImageModel?: string; aspectRatio?: string };
+    connections?: CanvasConnection[];
+    projectDefaults?: T8ProjectStyle & {defaultImageModel?:string};
     readOnly?: boolean;
     open: boolean;
     onClose: () => void;
@@ -102,12 +108,16 @@ export function CanvasScriptEditor({
     onVisibleColumnsChange: (columns: StoryboardColumn[]) => void;
     onGenerateImages: (rowIds: string[]) => void;
     onGenerateVideos: (rowIds: string[]) => void;
+    onPrepareAnchor?:(rowId:string,firstInSequence?:boolean)=>Promise<void>;
+    onReviewAnchor?:(rowId:string,firstInSequence?:boolean)=>Promise<string[]>;
     onRegenerateContinuity?: (edit:ShotRevision) => void;
-    onGenerateContinuity?: (rowIds:string[], frames:number[]) => void;
+    onGenerateContinuity?: (rowIds:string[], frames:number[]) => Promise<void> | void;
     onVideoInputModeChange: (mode: StoryboardVideoInputMode) => void;
 }) {
-    const { message } = App.useApp();
+    const { message, modal } = App.useApp();
     const [query, setQuery] = useState("");
+    const [expandedCuts,setExpandedCuts] = useState<string[]>([]);
+    const [previewId,setPreviewId] = useState<string>();
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const rows = node?.metadata?.storyboard?.rows || EMPTY_STORYBOARD_ROWS;
     const visibleColumns = resolveStoryboardVisibleColumns(node?.metadata?.storyboard?.visibleColumns, rows, node?.metadata?.storyboardVisibleColumnsCustomized);
@@ -135,6 +145,7 @@ export function CanvasScriptEditor({
             return next.length === current.length && next.every((id, index) => id === current[index]) ? current : next;
         });
     }, [rows]);
+    const sequence = selectedIds.length >= 2 ? rows.filter(item => selectedIds.includes(item.id)) : rows;
     const targetRowIds = useMemo(
         () => resolveStoryboardGenerationRowIds(filteredRows, selectedIds),
         [filteredRows, selectedIds],
@@ -207,6 +218,35 @@ export function CanvasScriptEditor({
                     />
                 ),
         }));
+    columns.push({title:"运镜",key:"cameraPill",width:160,render:(_,row)=>
+        <Select aria-label={`镜头 ${row.shotNumber} 运镜`} value={row.cameraPill || ""} disabled={readOnly}
+            options={[{value:"",label:"不指定"},...cameraPills.map(p=>({value:p.id,label:p.label}))]}
+            onChange={cameraPill=>updateRow(row.id,{cameraPill})}/>});
+    columns.push({title:"连续段结尾锚点图",key:"endAnchor",width:195,render:(_,row)=><div>
+        <Select aria-label={`镜头 ${row.shotNumber} 结尾锚点图`} allowClear showSearch optionFilterProp="label" disabled={readOnly}
+            placeholder="选择画布图片" value={row.endAnchorNodeId}
+            options={nodes.filter(n=>n.type==="image" && (n.metadata?.content || n.metadata?.storageKey)).map(n=>({value:n.id,label:n.title}))}
+            onChange={endAnchorNodeId=>updateRow(row.id,{endAnchorNodeId})}/>
+        {onPrepareAnchor && <Button size="small" disabled={readOnly} onClick={()=>void onPrepareAnchor(row.id,sequence[0]?.id===row.id).catch(e=>message.error(e.message))}>准备锚点图</Button>}
+        {row.endAnchorNodeId && onReviewAnchor && <Button size="small" onClick={()=>void onReviewAnchor(row.id,sequence[0]?.id===row.id).then(warnings=>{modal.info({title:"锚点连续性核对",content:warnings.join(" ") || "起点和锚点的机位、服装、场景核对通过"});}).catch(e=>message.error(e.message))}>核对锚点</Button>}
+        {!row.endAnchorNodeId && suggestsEndAnchor(row) && <small>建议加结尾锚点图</small>}
+    </div>});
+    columns.push({title:"镜头衔接",key:"transition",width:132,render:(_,row)=>
+        <Select aria-label={`镜头 ${row.shotNumber} 衔接`} value={row.transition || "continuous"} disabled={readOnly}
+            options={[{value:"continuous",label:"连续跟拍"},{value:"time_jump",label:"时间跳跃"},{value:"location_change",label:"无关地点"}]}
+            onChange={transition=>updateRow(row.id,{transition})}/>});
+    columns.push({
+        title:"T8 提示词",key:"t8Prompt",width:170,
+        render:(_,row) => {
+            const warning = t8ActionWarning(row);
+            return <div className="grid gap-1">
+                <Button size="small" aria-expanded={previewId===row.id} onClick={()=>setPreviewId(previewId===row.id ? undefined : row.id)}>
+                    {previewId===row.id ? "收起预览" : "查看编译提示词"}
+                </Button>
+                {warning && <span className="rounded bg-amber-100 px-1.5 py-1 text-xs text-amber-900">{warning}</span>}
+            </div>;
+        },
+    });
     if (!readOnly) columns.push({
         title: "生图模型 / 画幅", key: "imageModel", width: 200,
         render: (_, row) => {
@@ -295,9 +335,18 @@ export function CanvasScriptEditor({
                 rowSelection={readOnly ? undefined : { selectedRowKeys: selectedIds, onChange: (keys) => setSelectedIds(keys.map(String)) }}
                 expandable={{
                     columnTitle: "分刀",
-                    expandedRowRender: (row) => (
-                        <ShotStructurePanel row={row} previous={previousRow(row.id)} nodes={nodes} readOnly={readOnly} onChange={(patch) => updateRow(row.id, patch)} />
-                    ),
+                    expandedRowKeys:[...new Set([...expandedCuts,...(previewId ? [previewId] : [])])],
+                    onExpand:(open,row)=>{
+                        if(!open && previewId===row.id) setPreviewId(undefined);
+                        setExpandedCuts(ids=>open ? [...ids,row.id] : ids.filter(id=>id!==row.id));
+                    },
+                    expandedRowRender:row=><>
+                        {expandedCuts.includes(row.id) && <ShotStructurePanel row={row} previous={previousRow(row.id)} nodes={nodes} readOnly={readOnly} onChange={patch=>updateRow(row.id,patch)} />}
+                        {node && previewId===row.id && <T8RowPreview onReviewAnchor={onReviewAnchor} row={row} nodes={nodes} script={node} connections={connections}
+                        project={projectDefaults} readOnly={readOnly}
+                        sequence={sequence}
+                        onEdit={value=>updateRow(row.id,{t8PromptOverride:value})}/>}
+                    </>,
                 }}
             />
         </Modal>

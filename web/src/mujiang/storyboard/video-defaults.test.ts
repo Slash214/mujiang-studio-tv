@@ -194,7 +194,7 @@ describe("连续段使用本地 ComfyUI 视频渠道",()=>{
         return {...applyComfyChannel(base,settings), videoModel:selected || ""};
     };
     const job = {scriptId:"script",outputIds:["node1","node2"],timeline:continuityPlan(
-        [createStoryboardRow(1,{id:"1",plotDescription:"开门"}),createStoryboardRow(2,{id:"2",plotDescription:"进屋"})],["1","2"],[141,102])};
+        [createStoryboardRow(1,{id:"1",plotDescription:"开门"}),createStoryboardRow(2,{id:"2",plotDescription:"进屋"})],["1","2"],[141,124])};
     test("仅启用 T2V 时用 T2V 承载连续段和首帧，远程默认不会参与执行",()=>{
         const config = enabled([t2v],"remote::video");
         config.channels.push({...config.channels[0]!,id:"remote",models:["video"]});
@@ -207,7 +207,7 @@ describe("连续段使用本地 ComfyUI 视频渠道",()=>{
         const cap = selected.channels[0].modelProfiles![0].capabilityConfig?.video;
         assert.equal(cap?.references.maxImages,16);
         assert.deepEqual(cap?.operations,["image_to_video","reference_to_video"]);
-        assert.equal(selected.videoSeconds,"10.125");
+        assert.equal(selected.videoSeconds,String((141+124)/24));
     });
     test("优先所选本地视频模型，失效的选项回退到首个启用模型",()=>{
         const config=enabled([t2v,iv2],pluginModelId(iv2));

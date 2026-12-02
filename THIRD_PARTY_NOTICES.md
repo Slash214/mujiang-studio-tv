@@ -15,6 +15,7 @@ possible combination or discharge corresponding-source obligations.
 
 Versions are locked by `web/bun.lock`.
 
+
 | License | Direct packages |
 | --- | --- |
 | GPL-2.0-or-later | `@ffmpeg/core` |
@@ -192,3 +193,5 @@ notice applies to that derived material:
 > LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
+
+Camera Pills motion-reference videos © 2026 Sirio Berati. Distributed under the [MIT license](plugins/mujiang-comfyui/camera-pills/LICENSE).

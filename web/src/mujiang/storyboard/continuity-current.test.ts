@@ -15,7 +15,7 @@ function base() {
     const script=createCanvasNode(T.Script,pos,{storyboard:{rows,referenceNodeIds:[],visibleColumns:[]}});
     const owner=createCanvasNode(T.Video,pos,{model:"local:iv2",status:"success",content:"old.mp4",storageKey:"resource:base"});
     const ids=rows.map(r=>r.id);
-    const timeline=continuityPlan(rows,ids,[141,102,102],{byShot:new Map(ids.map(id=>[id,["old"]]))});
+    const timeline=continuityPlan(rows,ids,[141,124,124],{byShot:new Map(ids.map(id=>[id,["old"]]))});
     owner.metadata!.continuityJob={scriptId:script.id,outputIds:[owner.id,"middle","last"],timeline,storyboardInputs:captureRows(script,rows,refs,[]),
         images:[{id:"old",name:"旧图",type:"image/png",dataUrl:"",storageKey:"resource:old"}]};
     const nodes=materializeContinuity([script,...refs,owner]);
@@ -76,4 +76,20 @@ it("多镜差异或确认后再次编辑时拒绝代用旧确认",()=>{
     assert.throws(()=>makeRevisionNode(nodes,script.id,edit),/重新确认/);
     rows[2].videoMotionPrompt="另一个修改";
     assert.throws(()=>makeRevisionNode(nodes,script.id,edit),/生成连续段/);
+});
+
+it("修订子镜头时使用确认的机位图顺序、切点和连续性，并同步中段导出帧数",()=>{
+    const {nodes,script,job,rows}=base();
+    rows[1].durationSeconds=8;
+    rows[1].continuity={start:"at gate",end:"inside"};
+    rows[1].subShots=[{id:"cut-a",startSec:0,shotSize:"WS",camera:"door",action:"enter",angleRefNodeId:"new"},
+        {id:"cut-b",startSec:2.25,shotSize:"CU",camera:"left",action:"stop"}];
+    const diff=revisionDifferences(job,script,nodes,[])[1];
+    const runner=makeRevisionNode(nodes,script.id,{rowId:"r2",prompt:"unused",useCurrent:true,expectedCurrent:JSON.stringify(diff.current)});
+    const shot=runner.metadata!.continuityJob!.timeline.shots[1];
+    assert.deepEqual(shot.referenceNodeIds,["new","old"]);
+    assert.match(shot.prompt,/At 00:02.250, the camera cuts to CU/);
+    assert.match(shot.prompt,/<Picture 1> is the camera angle for \[Shot 1\]/);
+    assert.match(shot.prompt,/End: inside/);
+    assert.equal(shot.exportFrames,shot.frames-5);
 });

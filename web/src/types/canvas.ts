@@ -160,6 +160,10 @@ export type ScenePackDirection = "N" | "E" | "S" | "W" | "top";
 export type ScenePackMembership = { packId: string; role: "master" | "angle"; label: string; direction?: ScenePackDirection };
 
 export type StoryboardRow = {
+    cameraPill?: string;
+    transition?: "continuous" | "time_jump" | "location_change";
+    endAnchorNodeId?: string;
+    t8PromptOverride?: string;
     id: string;
     videoModel?: string;
     imageModel?: string;
@@ -348,7 +352,14 @@ export type CanvasNodeMetadata = {
     fontSize?: number;
     generationMode?: CanvasGenerationMode;
     generationType?: CanvasImageGenerationType;
+    t8StoryboardPrompt?: string;
+    sceneMasterId?: string;
+    sceneInteriorId?: string;
+    scenePalette?: string;
+    sceneDirection?: "reverse"|"left"|"right"|"overhead";
     characterSheetSourceId?: string;
+    characterSheetTemplate?: string;
+    characterTraits?: import("@/mujiang/character-sheet/traits").CharacterTraits;
     scenePack?: ScenePackMembership;
     trimBorders?: boolean;
     model?: string;

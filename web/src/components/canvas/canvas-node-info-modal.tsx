@@ -1,3 +1,4 @@
+import { CharacterTraitsInspector } from "@/mujiang/character-sheet/traits-inspector";
 import { useEffect, useMemo, useState } from "react";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { imageQualityLabel } from "@/components/image-settings-panel";
@@ -122,6 +123,12 @@ export function CanvasNodeInfoModal({
                         </dl>
                     </section>
                 )}
+                {isImage && (assetCategory === "character" || /^角色_/.test(node.title) || metadata?.characterSheetSourceId || metadata?.characterTraits) &&
+                    <CharacterTraitsInspector traits={metadata?.characterTraits} readOnly={readOnly}
+                        save={traits => {
+                            onMetadataChange?.(node.id, { characterTraits: traits });
+                            if (metadata?.characterSheetSourceId) onMetadataChange?.(metadata.characterSheetSourceId, { characterTraits: traits });
+                        }} />}
                 {displayPrompt && (
                     <section>
                         <h3>提示词</h3>
