@@ -16,7 +16,7 @@ test("sections follow production order and headers have independent, stable anch
     for (const group of layout.groups) {
         const anchor = at(layout.nodes, group.anchorId);
         expect(group.x).toBe(anchor.position.x);
-        expect(group.y).toBe(anchor.position.y - 80);
+        expect(group.y).toBe(anchor.position.y - (group.key === "scene" ? 112 : 68));
     }
     expect(layout.nodes.map(n => n.id)).toEqual(input.map(n => n.id));
     expect(arrangeCanvasLayout(layout.nodes, [], 1400)).toEqual(layout);
@@ -26,10 +26,10 @@ test("wide layouts cap at eight columns and narrow widths wrap by each measured 
     const items = Array.from({ length: 10 }, (_, i) => node("道具_" + i, T.Image, i === 0 ? 190 : 85, i === 0 ? 170 : 60));
     const wide = arrangeCanvasLayout(items, [], 3000).nodes;
     expect(wide[7]!.position.y).toBe(wide[0]!.position.y);
-    expect(wide[8]!.position).toEqual({ x: -50, y: 230 });
-    const narrow = arrangeCanvasLayout(items, [], 315).nodes;
+    expect(wide[8]!.position).toEqual({ x: -50, y: 254 });
+    const narrow = arrangeCanvasLayout(items, [], 342).nodes;
     expect(narrow[1]!.position.x).toBe(180);
-    expect(narrow[2]!.position).toEqual({ x: -50, y: 230 });
+    expect(narrow[2]!.position).toEqual({ x: -50, y: 254 });
 });
 
 test("source images and their direct generated outputs stay together without folding the script into the group", () => {
@@ -41,9 +41,9 @@ test("source images and their direct generated outputs stay together without fol
     const { nodes, groups } = arrangeCanvasLayout(data, edges, 2000);
     for (const [from,to] of [["角色_一","一_四视图"],["角色_二","二_四视图"],["首帧01","镜头01"]]) {
         expect(at(nodes, to!).position.x).toBe(at(nodes, from!).position.x);
-        expect(at(nodes, to!).position.y).toBe(at(nodes, from!).position.y + 96 + 40);
+        expect(at(nodes, to!).position.y).toBe(at(nodes, from!).position.y + 96 + 24 + 40);
     }
-    expect(at(nodes,"独立输出").position.y).toBe(at(nodes,"一_四视图").position.y + 136);
+    expect(at(nodes,"独立输出").position.y).toBe(at(nodes,"一_四视图").position.y + 160);
     expect(groups.map(g => g.key)).toEqual(["script","shot","character"]);
 });
 
@@ -88,8 +88,8 @@ test("named generated images and videos prefer their recorded source among multi
     const edges = [edge(shot.id,video.id),edge(source.id,image.id)];
     const layout = arrangeCanvasLayout([source,shot,image,video],edges,1600);
     expect(layout.groups.map(g => g.key)).toEqual(["shot","character"]);
-    expect(at(layout.nodes, image.id).position.y).toBe(at(layout.nodes,source.id).position.y + 136);
-    expect(at(layout.nodes, video.id).position.y).toBe(at(layout.nodes,image.id).position.y + 136);
+    expect(at(layout.nodes, image.id).position.y).toBe(at(layout.nodes,source.id).position.y + 160);
+    expect(at(layout.nodes, video.id).position.y).toBe(at(layout.nodes,image.id).position.y + 160);
 });
 
 test("nested edits stay with their original source even when children arrive first", () => {
@@ -102,9 +102,9 @@ test("nested edits stay with their original source even when children arrive fir
     for (const input of [forward, [...forward].reverse()]) {
         const layout = arrangeCanvasLayout(input, edges, 1200);
         expect(layout.groups.map(group => group.key)).toEqual(["character","prop"]);
-        expect(at(layout.nodes,edit.id).position.y).toBe(at(layout.nodes,source.id).position.y + 136);
-        expect(at(layout.nodes,result.id).position.y).toBe(at(layout.nodes,edit.id).position.y + 136);
-        expect(at(layout.nodes,reference.id).position.y).toBeGreaterThan(at(layout.nodes,result.id).position.y + 136);
+        expect(at(layout.nodes,edit.id).position.y).toBe(at(layout.nodes,source.id).position.y + 160);
+        expect(at(layout.nodes,result.id).position.y).toBe(at(layout.nodes,edit.id).position.y + 160);
+        expect(at(layout.nodes,reference.id).position.y).toBeGreaterThan(at(layout.nodes,result.id).position.y + 160);
     }
 });
 
@@ -117,6 +117,46 @@ test("breaks only the cycle while retaining every descendant in both input order
     for (const input of [[d,c,b,a], [a,b,c,d]]) {
         const layout = arrangeCanvasLayout(input, [], 1200);
         expect(layout.groups.map(g => g.anchorId)).toEqual([a.id]);
-        expect([a,b,c,d].map(n => at(layout.nodes,n.id).position.y)).toEqual([20,156,292,428]);
+        expect([a,b,c,d].map(n => at(layout.nodes,n.id).position.y)).toEqual([20,180,340,500]);
+    }
+});
+
+test("scene families keep direct and pack-only angles in compass order ahead of other outputs", () => {
+    const master = node("铁匠铺"), separate = node("场景_石板街");
+    master.metadata = {scenePack:{packId:"shop",role:"master",label:"旧名称"}, generatedFromNodeId:separate.id};
+    const angles = (["top","E","W","S","N"] as const).map((direction,i) => {
+        const view = node("angle-"+i);
+        view.metadata = i === 2 ? { sceneMasterId:master.id, sceneDirection:"left" } : {
+            scenePack:{packId:"shop",role:"angle",label:view.title,direction},
+            generatedFromNodeId:separate.id,
+        };
+        return view;
+    });
+    const edit=node("extra");
+    edit.metadata={generatedFromNodeId:angles[3]!.id};
+    const orphan=node("失去母版"); orphan.metadata={sceneMasterId:"missing",generatedFromNodeId:master.id};
+    const input=[...angles,separate,orphan,edit,master];
+    const layout=arrangeCanvasLayout(input,[],1600);
+    expect([...layout.sceneRoots].sort()).toEqual([master.id,separate.id,orphan.id].sort());
+    const column=layout.nodes.filter(n=>n.position.x===at(layout.nodes,master.id).position.x).sort((a,b)=>a.position.y-b.position.y);
+    expect(column.map(n=>n.id)).toEqual([master.id,"angle-3","angle-2","angle-1","angle-0","angle-4",edit.id]);
+});
+
+test("at overview zoom every title plus body rectangle clears all other nodes and heading bands", () => {
+    const input=Array.from({length:10},(_,i)=>node("场景_"+i,T.Image,110+i*17,70+i*29));
+    input[3]!.metadata={sceneMasterId:input[1]!.id};
+    input.push(node("道具_书"));
+    for(const scale of [0.1,0.25,1,2]) {
+        const layout=arrangeCanvasLayout(input,[],1100,[],scale);
+        const title=24/scale, font=Math.max(32,12/scale);
+        const boxes=layout.nodes.map(n=>({x:n.position.x,y:n.position.y-title,w:Math.max(n.width,112/scale),h:n.height+title}));
+        for(const id of layout.sceneRoots) {
+            const n=at(layout.nodes,id);
+            boxes.push({x:n.position.x,y:n.position.y-title-font-12,w:n.width,h:font});
+        }
+        for(const g of layout.groups) boxes.push({x:g.x,y:g.y,w:at(layout.nodes,g.anchorId).width,h:font});
+        for(const [i,a] of boxes.entries()) for(const b of boxes.slice(i+1))
+            expect(a.x+a.w<=b.x || b.x+b.w<=a.x || a.y+a.h<=b.y || b.y+b.h<=a.y).toBe(true);
+        expect(arrangeCanvasLayout(layout.nodes,[],1100,[],scale)).toEqual(layout);
     }
 });

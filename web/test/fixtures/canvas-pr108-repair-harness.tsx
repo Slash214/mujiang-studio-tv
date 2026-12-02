@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "antd";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { CanvasZoomControls } from "../../src/components/canvas/canvas-zoom-controls";
 import { useCanvasNodeOperations } from "../../src/pages/canvas/use-canvas-node-operations";
 import { CanvasVersionHistory, useCanvasVersionHistory } from "../../src/pages/canvas/canvas-version-history";
 import { HistoryTaskCard } from "../../src/components/canvas/canvas-generation-history-picker";
@@ -35,17 +36,22 @@ function node(taskId: string): CanvasNodeData {
 function project(nodes: CanvasNodeData[]): CanvasProject {
     return { id: "canvas-a", title: "画布", nodes, connections: [], createdAt: "2026-10-10", updatedAt: "2026-10-10", revision: 2 };
 }
-function Editor() {
+function Editor({ arrange = false }: { arrange?: boolean }) {
     const [projectId, setProjectId] = useState("canvas-a");
-    const [nodes, setNodes] = useState([node("task-a")]);
+    const [nodes, setNodes] = useState<CanvasNodeData[]>(() => arrange ? ["场景_街道","道具_书"].map(id => ({ ...node(id), id, title:id, metadata:{} })) : [node("task-a")]);
     const nodesRef = useRef(nodes);
     nodesRef.current = nodes;
     const connectionsRef = useRef([]);
-    const selectedNodeIdsRef = useRef(new Set<string>());
+    const selectedNodeIdsRef = useRef(new Set<string>(arrange ? ["道具_书"] : []));
     const ops = useCanvasNodeOperations({ pageUi, projectId, nodesRef, connectionsRef, selectedNodeIdsRef, defaultDrawingEngine: "excalidraw",
         getCanvasCenter: () => ({ x: 0, y: 0 }), setNodes, setConnections: () => {},
         onNodesDeleted: (_ids, _next, removed) => harness.deleted.push({ projectId, tasks: removed.map(item => item.metadata?.taskId) }) });
     harness.switchCanvas = () => { setProjectId(value => value === "canvas-a" ? "canvas-b" : "canvas-a"); setNodes([node("task-b")]); };
+    if (arrange) return <>
+        <CanvasZoomControls scale={1} onScaleChange={()=>{}} onFitContent={()=>{}} onAutoArrange={ops.autoArrangeCanvasNodes}
+            snapToGrid={false} onSnapToGridChange={()=>{}} showConnections onToggleConnections={()=>{}} isMiniMapOpen={false} onToggleMiniMap={()=>{}} />
+        <output data-testid="layout">{JSON.stringify(nodes.map(n=>n.position))}</output>
+    </>;
     return <><button onClick={() => ops.deleteNodes(new Set(["shared-node"]))}>delete-node</button><output data-testid="nodes">{nodes.map(item => item.metadata?.taskId).join(",")}</output><output data-testid="canvas">{projectId}</output></>;
 }
 function Versions() {
@@ -63,6 +69,6 @@ function Harness() {
     harness.closeHistory = () => setActive(false);
     const mode = new URLSearchParams(location.search).get("mode");
     if (mode === "diagnostics") return <BeefTVConnectionProvider><MemoryRouter initialEntries={[`/settings${location.search}`]}><SettingsPage /></MemoryRouter></BeefTVConnectionProvider>;
-    return mode === "versions" ? <Versions /> : mode === "videos" ? <div>{tasks.map(task => <div key={task.id} style={{ width: 142, height: 100 }}><HistoryTaskCard task={task} active={active} selecting={false} onSelect={() => {}} /></div>)}</div> : mounted ? <Editor /> : <p>unmounted</p>;
+    return mode === "versions" ? <Versions /> : mode === "videos" ? <div>{tasks.map(task => <div key={task.id} style={{ width: 142, height: 100 }}><HistoryTaskCard task={task} active={active} selecting={false} onSelect={() => {}} /></div>)}</div> : mounted ? <Editor arrange={mode === "arrange"} /> : <p>unmounted</p>;
 }
 createRoot(document.getElementById("root")!).render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><App><Harness /></App></QueryClientProvider>);

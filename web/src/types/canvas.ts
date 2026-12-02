@@ -270,6 +270,7 @@ export type CanvasImageHistoryItem = {
 
 export type CanvasNodeMetadata = {
     layoutGroupTitle?: string;
+    layoutSceneGroup?: true;
     continuityRange?: StoryboardRow["continuityRange"];
     continuityJob?: import("@/mujiang/storyboard/continuity-replay").ContinuityJob;
     /** Deterministic canvas processing recipe, without runtime state or credentials. */

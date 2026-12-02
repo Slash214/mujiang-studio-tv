@@ -4,7 +4,7 @@ import { App } from "antd";
 import copyToClipboard from "copy-to-clipboard";
 import { nanoid } from "nanoid";
 
-import { arrangeCanvasGroups } from "@/mujiang/canvas-layout/groups";
+import { arrangeCanvasGroups, autoArrangeScope } from "@/mujiang/canvas-layout/groups";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { FOLDER_COLLAPSED_HEIGHT, FOLDER_COLLAPSED_WIDTH, FRAME_HEADER_HEIGHT, getFrameChildIds, getFrameChildren, isFrameNode, packNodesIntoCollapsedFolder } from "@/lib/canvas/canvas-frame";
 import { alignCanvasNodes, layoutCanvasFlow, layoutCanvasNodes, nextCanvasVersionLabel, spreadCanvasNodes, type CanvasAlignmentMode } from "@/lib/canvas/canvas-layout";
@@ -259,25 +259,21 @@ export function useCanvasNodeOperations({
 
     const autoArrangeCanvasNodes = useCallback(() => {
         const currentNodes = nodesRef.current;
-        const selectedIds = selectedNodeIdsRef.current;
-        const hasSelection = selectedIds.size > 0;
-        const candidates = currentNodes.filter((node) => {
-            if (node.parentId || node.metadata?.locked || isFrameNode(node) || isHiddenBatchChild(node, currentNodes)) return false;
-            return !hasSelection || selectedIds.has(node.id);
-        });
+        const { candidates, selectionOnly } = autoArrangeScope(currentNodes, selectedNodeIdsRef.current);
+        const key = "canvas-auto-arrange";
         if (candidates.length < 2) {
-            message.info(hasSelection ? "请至少选择两个可整理节点" : "画布中至少需要两个可整理节点");
+            message.info({ key, content: "画布中至少需要两个可整理节点" });
             return;
         }
 
-        const next = arrangeCanvasGroups(currentNodes, candidates, connectionsRef.current, viewportWidth ?? window.innerWidth / viewportScale);
+        const next = arrangeCanvasGroups(currentNodes, candidates, connectionsRef.current, viewportWidth ?? window.innerWidth / viewportScale, viewportScale);
         if (next.every((node, index) => node === currentNodes[index])) {
-            message.info("节点已按分组排列");
+            message.info({ key, content: "节点已按分组排列" });
             return;
         }
         recordNodeArrangement?.(currentNodes, next);
         commitNodes(next);
-        message.success(hasSelection ? "已分组整理选中节点" : "已分组整理画布");
+        message.success({ key, content: selectionOnly ? "已分组整理选中节点" : "已分组整理画布" });
     }, [commitNodes, connectionsRef, message, nodesRef, recordNodeArrangement, selectedNodeIdsRef, viewportScale, viewportWidth]);
 
     const spreadSelectedNodes = useCallback(() => {
