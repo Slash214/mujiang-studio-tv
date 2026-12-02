@@ -1,12 +1,24 @@
-
+import { useQueryClient } from "@tanstack/react-query";
+import { App, Button } from "antd";
 import { AudioLines, BadgeCheck, Image as ImageIcon, UserRound, Volume2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import { AppModal } from "@/components/ui/product/app-modal";
-import type { ReactNode } from "react";
-
+import { ElevenLabsVoiceModal } from "@/components/voice/elevenlabs-voice-modal";
+import { VoiceSamplePlayButton } from "@/components/voice/voice-sample-play-button";
+import { firstCharacterLine, type DialogueSource } from "@/lib/elevenlabs-voice-defaults";
 import type { CanvasNodeData } from "@/types/canvas";
 
-export function CanvasCharacterReferenceModal({ node, open, onClose }: { node: CanvasNodeData | null; open: boolean; onClose: () => void }) {
+export function CanvasCharacterReferenceModal({ node, open, nodes = [], linkedProjectId, onClose }: {
+    node: CanvasNodeData | null;
+    open: boolean;
+    /** 画布节点，用于从分镜表里取该角色的第一句台词。 */
+    nodes?: CanvasNodeData[];
+    /** 画布关联的项目；为空（未关联或只读）时只能试听，不能绑定。 */
+    linkedProjectId?: string;
+    onClose: () => void;
+}) {
     if (!node) return null;
     const metadata = node.metadata;
     const definition = metadata?.characterDefinition || {};
@@ -93,10 +105,44 @@ export function CanvasCharacterReferenceModal({ node, open, onClose }: { node: C
                             <DetailRow label="绑定声音" value={metadata?.characterVoiceName} emphasis={voiceReady} />
                             <DetailRow label="朗读要求" value={metadata?.characterVoiceInstructions} />
                         </DetailSection>
+                        <CharacterVoiceActions node={node} nodes={nodes} name={name} aliases={aliases} linkedProjectId={linkedProjectId} />
                     </div>
                 </aside>
             </div>
         </AppModal>
+    );
+}
+
+/** 分镜表里按顺序的台词，附这一镜登记的角色。 */
+export function canvasDialogueSources(nodes: CanvasNodeData[]): DialogueSource[] {
+    return nodes.flatMap(item => item.metadata?.storyboard?.rows ?? []).map(row => ({ dialogue: row.dialogue || "", characters: row.characters }));
+}
+
+function CharacterVoiceActions({ node, nodes, name, aliases, linkedProjectId }: { node: CanvasNodeData; nodes: CanvasNodeData[]; name: string; aliases: string[]; linkedProjectId?: string }) {
+    const { message } = App.useApp();
+    const queryClient = useQueryClient();
+    const [open, setOpen] = useState(false);
+    const metadata = node.metadata;
+    const sampleResourceId = metadata?.characterVoiceStatus === "ready" ? metadata.characterVoiceProfile?.sampleResourceId : undefined;
+    const assetId = metadata?.characterAssetId;
+    const character = { name, aliases, assetId, definition: metadata?.characterDefinition };
+    if (!sampleResourceId && !(linkedProjectId && assetId)) return null;
+    return (
+        <div className="-mt-4 flex items-center justify-end gap-2">
+            {sampleResourceId ? <span className="inline-flex items-center gap-1 text-[var(--fs-caption)] text-foreground/60">试听<VoiceSamplePlayButton resourceId={sampleResourceId} label={metadata?.characterVoiceName || "已绑定的声音"} /></span> : null}
+            {linkedProjectId && assetId ? <Button size="small" icon={<AudioLines className="size-3.5" />} onClick={() => setOpen(true)}>ElevenLabs 音色</Button> : null}
+            {open && linkedProjectId && assetId ? (
+                <ElevenLabsVoiceModal open target={{ projectId: linkedProjectId, characterAssetId: assetId }} character={character}
+                    defaultLine={firstCharacterLine(canvasDialogueSources(nodes), character)}
+                    onClose={() => setOpen(false)}
+                    onBound={(_, voiceName) => {
+                        setOpen(false);
+                        // 关联项目刷新后，画布角色引用节点会同步新的声音版本。
+                        void queryClient.invalidateQueries({ queryKey: ["project", linkedProjectId] });
+                        message.success(`已绑定 ElevenLabs 音色「${voiceName}」`);
+                    }} />
+            ) : null}
+        </div>
     );
 }
 

@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Square, Volume2 } from "lucide-react";
 
 import { ImageSettingsTheme } from "@/components/image-settings-panel";
-import { audioPitchLabel, audioSpeedLabel, audioSpeechProfile, audioVolumeLabel, normalizeAudioFormatValue, normalizeAudioPitchValue, normalizeAudioSpeedValue, normalizeAudioVolumeValue, normalizeAudioVoiceValue } from "@/lib/audio-generation";
+import { ELEVENLABS_VOICE_SOURCE_LABEL, audioPitchLabel, audioSpeedLabel, audioSpeechProfile, audioVolumeLabel, normalizeAudioFormatValue, normalizeAudioPitchValue, normalizeAudioSpeedValue, normalizeAudioVolumeValue, normalizeAudioVoiceValue } from "@/lib/audio-generation";
 import { type CanvasTheme } from "@/lib/canvas-theme";
 import { getPlayingAudioVoiceId, previewAudioVoice, stopAudioVoicePreview } from "@/lib/voice-preview-player";
 import type { AiConfig } from "@/stores/use-config-store";
@@ -35,6 +35,11 @@ export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = 
         <ImageSettingsTheme theme={theme}>
             <div className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
                 {showTitle ? <div className="text-lg font-semibold">音频设置</div> : null}
+                {profile.kind === "elevenlabs" ? (
+                    <SettingGroup title="音色" color={theme.node.muted}>
+                        <p className="m-0 text-xs leading-[18px]" role="note">{ELEVENLABS_VOICE_SOURCE_LABEL}：把已绑定 ElevenLabs 音色的角色卡连到这个音频节点。没有绑定时，在角色卡的「声音」里选择或设计。</p>
+                    </SettingGroup>
+                ) : null}
                 {profile.showVoice ? (
                     <SettingGroup
                         title="音色"

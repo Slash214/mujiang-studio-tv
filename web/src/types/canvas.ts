@@ -454,6 +454,7 @@ export type CanvasNodeMetadata = {
         provider: string;
         language: string;
         timbre: string;
+        sampleResourceId?: string;
     };
     characterVoiceInstructions?: string;
     characterCoverUrl?: string;

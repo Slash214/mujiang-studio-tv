@@ -691,6 +691,7 @@ function InfiniteCanvasPage() {
 
                             <CanvasProjectEditorDialogs
                                 projectId={projectId}
+                                linkedProjectId={linkedProjectId}
                                 readOnly={readOnly}
                                 theme={theme}
                                 config={effectiveConfig}

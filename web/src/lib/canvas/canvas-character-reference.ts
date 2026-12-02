@@ -44,6 +44,7 @@ export function refreshCanvasCharacterReferenceNodes(nodes: CanvasNodeData[], as
                 provider: card.voice.profile.provider,
                 language: card.voice.profile.language,
                 timbre: card.voice.profile.timbre,
+                ...(card.voice.profile.sampleResourceId ? { sampleResourceId: card.voice.profile.sampleResourceId } : {}),
             } : undefined,
             characterVoiceInstructions: card.voice?.instructions,
         };
