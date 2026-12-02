@@ -1,3 +1,5 @@
+import {guardDirectorText} from "./director-sampling-prompt.mjs";
+
 const continuingLead = "Continuing directly from the previous moment.";
 const value = text => typeof text === "string" ? text.trim() : "";
 
@@ -73,7 +75,7 @@ export function parseDirectorReply(raw, input) {
   const singleTake = withBackgrounds.slice(0,start) +
     " One unbroken camera take, with all action beats seen along the same continuous camera path.\n" +
     detail.trim() + "\n\n" + withBackgrounds.slice(end);
-  return { prompt: singleTake.trim(), endLedger: endLedger.trim() };
+  return { prompt: guardDirectorText(singleTake), endLedger: endLedger.trim() };
 }
 
 function lead(text, continuing) {
@@ -99,12 +101,12 @@ function render(input, fields) {
     "subject_definitions: " + (definitions.length ? definitions.join("; ")+ "." : "No picture references."),
     "summary: [reference generation] " + (fields.summary || fields.action),
     "retention_analysis: " + (retention.join("\n") || "Maintain visual continuity throughout the shot."),
-    "detailed_description: " + [fields.style,framing,"One smooth continuous take with no cuts; the camera moves slowly and fluidly.","No readable text anywhere.",
+    "detailed_description: " + [fields.style,framing,"One smooth continuous take with no cuts; the camera moves slowly and fluidly.",
       "[Shot 1] " + [fields.action,fields.beats,fields.camera].filter(Boolean).join(" "),dialogue].filter(Boolean).join("\n"),
     "overall_soundscape: " + [fields.sound || "Natural ambient sound.",soundRule].join(" "),
     "non_diegetic_music: N/A",
   ].join("\n\n");
-  return lead(prompt, input.continuing);
+  return guardDirectorText(lead(prompt, input.continuing));
 }
 
 function sourceFields(input) {

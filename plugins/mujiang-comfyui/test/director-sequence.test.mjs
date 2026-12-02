@@ -9,7 +9,7 @@ import {prepareDirectorSequence} from "../lib/director-sequence.mjs";
 test("Director renders ordered segments in one graph with native 22-frame guides and exact delivery length", async () => {
   const template=JSON.parse(readFileSync(new URL("../workflows/h3-allround-t8.api.json",import.meta.url)));
   const info=Object.fromEntries([...Object.values(template).map(n=>n.class_type),"ImageScale"].map(type=>[type,{}]));
-  const row=(id,referenceNodeIds,transition)=>({id,referenceNodeIds,transition,frames:192,prompt:id});
+  const row=(id,referenceNodeIds,transition)=>({id,referenceNodeIds,transition,frames:192,prompt:"[Shot 2] At 00:03.000, "+id});
   const shots=[row("one",["a","b"]),row("two",["b","a"]),row("three",["b"],"time_jump")];
   const uploads=[];
   const result=await prepareDirectorSequence({images:["a","b"].map(id=>({id})),extra:{idempotencyKey:"test"},
@@ -23,6 +23,7 @@ test("Director renders ordered segments in one graph with native 22-frame guides
   assert.equal(timeline.output.continuityOverlapFrames,22);
   assert.equal(timeline.output.continuityKeepTail,false);
   assert.deepEqual(timeline.segments.map(s=>s.continuityFromPrev),[false,true,false]);
+  assert.deepEqual(timeline.segments.map(s=>s.prompt.match(/At (\d\d:\d\d\.\d{3})/)[1]),["00:03.000","00:03.917","00:03.000"]);
   assert.deepEqual(timeline.segments[1].refs.map(r=>r.imageFile),["b.png","a.png"]);
   assert.deepEqual(timeline.batchWorkspaces.mixed.segments,timeline.segments);
   assert.deepEqual(result.outputs,["7"]);
@@ -97,7 +98,8 @@ test("end-only FL2VA continues the previous shot and shares its refinement canva
   assert.deepEqual(tail.endImage,{index:1,imageFile:"outside.png",fileName:"outside.png",type:"input"});
   assert.equal(tail.startImage,null);
   assert.deepEqual(tail.refs,[]);
-  assert.equal(tail.prompt,prompt);
+  assert.ok(tail.prompt.includes(prompt));
+  assert.equal(tail.prompt.match(/No subtitles, captions/g).length,2);
   assert.equal(graph["18"].inputs.skip_fl2v,false);
   await assert.rejects(prepareDirectorSequence({...request,images:[{id:"role"}]},info,upload),/缺少结尾锚点图/);
 });

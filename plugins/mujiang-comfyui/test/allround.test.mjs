@@ -36,7 +36,7 @@ test("built-in H3 maps all three tiers, frame counts, orientation, sound and ref
       assert.equal(Boolean(graph[18]),tier === undefined);
       assert.equal(Boolean(graph[6].inputs.audio),multi);
       const shot = timeline.segments[0];
-      assert.equal(shot.prompt,"开门");
+      assert.match(shot.prompt,/\n开门\n/);
       assert.equal(shot.taskType,multi ? "r2v" : "i2v");
       assert.match(shot.genImage.imageFile,/^[a-f0-9]{32}-image-1\.png$/);
       assert.deepEqual(timeline.batchWorkspaces.mixed.segments,[shot]);

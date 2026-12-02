@@ -1,3 +1,4 @@
+import {guardDirectorText} from "./director-sampling-prompt.mjs";
 import cameraPills from "../camera-pills/catalog.json" with {type:"json"};
 import {readFile} from "node:fs/promises";
 import {createHash,randomUUID} from "node:crypto";
@@ -73,6 +74,7 @@ export async function prepareAllround(request, info, upload, signal) {
     const direction="Use <Video 1> for camera placement, motion, shot size, timing and blocking only. Replace every capsule with its corresponding person, never depict capsules or stripes. Rebuild the entire gray set from the scene pictures.";
     if (!shot.prompt.includes(direction)) shot.prompt += "\n"+direction;
   }
+  shot.prompt = guardDirectorText(shot.prompt);
   timeline.batchWorkspaces.mixed.segments = [structuredClone(shot)];
   director.timeline_data = JSON.stringify(timeline);
   return {graph, outputs:["7"]};

@@ -1,6 +1,9 @@
+import {samplingTimecodes} from "./director-sampling-prompt.mjs";
 import {addTimeJumpCards} from "./time-jump.mjs";
 import {createHash, randomUUID} from "node:crypto";
 import {prepareAllround} from "./allround.mjs";
+
+const directorOverlapFrames = 22;
 
 export async function prepareDirectorSequence(request, info, upload, signal) {
   const options = request.providerOptions["mujiang-comfyui"];
@@ -45,9 +48,10 @@ export async function prepareDirectorSequence(request, info, upload, signal) {
       if (!cache.has(image.id)) cache.set(image.id,await upload(image,"mujiang-end-anchor-"+index));
       const file = cache.get(image.id).annotated;
       Object.assign(segment,{taskType:"fl2v",startImage:opening ? (segment.genImage || segment.refs[0]) : null,
-        genImage:null, endImage:{index:1,imageFile:file,fileName:file,type:"input"},refs:[],refVideos:[],prompt:shot.prompt});
+        genImage:null, endImage:{index:1,imageFile:file,fileName:file,type:"input"},refs:[],refVideos:[]});
     }
     const carry=index>0 && !["time_jump","location_change"].includes(shot.transition);
+    segment.prompt = samplingTimecodes(segment.prompt, carry ? directorOverlapFrames : 0, plan.fps);
     segments.push({...segment,id:shot.id,start:cursor,length:count,frameCount:count,_videoFrameCount:count,
       frameRate:24,durationSec:count/24,continuityFromPrev:carry});
     cursor+=count;
@@ -61,7 +65,7 @@ export async function prepareDirectorSequence(request, info, upload, signal) {
   const timeline=JSON.parse(director.timeline_data);
   Object.assign(timeline,{segments,totalFrames:cursor,durationSec:cursor/24,runSelectEnabled:false,runSelection:[]});
   Object.assign(timeline.batchWorkspaces.mixed,{segments:structuredClone(segments),runSelectEnabled:false,runSelection:[]});
-  Object.assign(timeline.output,{continuityEnabled:true,continuityOverlapFrames:22,continuityMode:"guide",continuityKeepTail:false,exportMode:"all"});
+  Object.assign(timeline.output,{continuityEnabled:true,continuityOverlapFrames:directorOverlapFrames,continuityMode:"guide",continuityKeepTail:false,exportMode:"all"});
   const key=createHash("sha256").update(request.extra?.idempotencyKey || randomUUID()).digest("hex").slice(0,32);
   Object.assign(director,{global_prompt:"",seed:plan.rootSeed,total_frames:cursor,cache_name:"mujiang-"+key,timeline_data:JSON.stringify(timeline)});
   await addTimeJumpCards(graph,plan,info,upload);
