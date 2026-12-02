@@ -17,6 +17,12 @@ function fixture() {
     return {row,script,nodes:[script,character,sheet,scene,style]};
 }
 
+test("缺角度时提示在母版的图片工具打开场景包",async()=>{
+    const {row,script,nodes}=fixture();
+    const {input}=t8RowInput({...row,camera:"从左侧"},script,nodes,[]);
+    await assert.rejects(compiledT8Row(input), /当前机位缺少场景角度图，请在场景母版图选择「图片工具 → 场景包」：shop counter · 左侧/);
+});
+
 test("preview and generation share fresh source, picture order, style and persisted edits",async()=>{
     const {row,script,nodes}=fixture();
     const prepare=(data= row,continuing=false)=>t8RowInput(data,script,nodes,[],undefined,{continuing});

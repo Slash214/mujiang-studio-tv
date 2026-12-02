@@ -111,7 +111,7 @@ export function CanvasScriptEditor({
     onPrepareAnchor?:(rowId:string,firstInSequence?:boolean)=>Promise<void>;
     onReviewAnchor?:(rowId:string,firstInSequence?:boolean)=>Promise<string[]>;
     onRegenerateContinuity?: (edit:ShotRevision) => void;
-    onGenerateContinuity?: (rowIds:string[], frames:number[]) => Promise<void> | void;
+    onGenerateContinuity?: (rowIds:string[], frames:number[], cuts:string[]) => Promise<void> | void;
     onVideoInputModeChange: (mode: StoryboardVideoInputMode) => void;
 }) {
     const { message, modal } = App.useApp();
@@ -318,7 +318,7 @@ export function CanvasScriptEditor({
                     onChange={onVideoInputModeChange}
                 />
                 {node && onRegenerateContinuity && <ContinuityReplayButton connections={connections} nodes={nodes} scriptId={node.id} rowId={selectedIds.length === 1 ? selectedIds[0] : undefined} disabled={Boolean(readOnly)} onSubmit={onRegenerateContinuity}/>}
-                {onGenerateContinuity && <ContinuityButton rows={rows} selected={selectedIds} disabled={Boolean(readOnly)} onGenerate={onGenerateContinuity} />}
+                {onGenerateContinuity && <ContinuityButton rows={rows} nodes={nodes} selected={selectedIds} disabled={Boolean(readOnly)} onGenerate={onGenerateContinuity} />}
                 <Button type="primary" icon={<Film className="size-4" />} disabled={readOnly || !targetRowIds.length} onClick={() => onGenerateVideos(targetRowIds)}>
                     {storyboardEditorVideoButtonLabel(videoInputMode, selectedIds.length, filteredRows.length)}
                 </Button>

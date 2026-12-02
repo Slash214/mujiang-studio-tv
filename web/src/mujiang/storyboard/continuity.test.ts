@@ -1,9 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import {hasIncompleteContinuityRun, continuityGroups, nearestDisplayFrames, adjacentShots, continuityClipTiming, continuityPlan, materializeContinuity} from "./continuity";
+import {hasIncompleteContinuityRun, nearestDisplayFrames, adjacentShots, continuityClipTiming, continuityPlan, materializeContinuity} from "./continuity";
 import {buildTimelineFromNodes} from "@/lib/timeline/timeline-build";
 import {createCanvasNode,createStoryboardRow} from "@/lib/canvas/canvas-project-domain";
 import {CanvasNodeType} from "@/types/canvas";
+
+import { automaticCuts, groupsAtCuts, moveFirstShotBack } from "./continuity-groups";
 
 const rows = [1,2,3].map(i=>createStoryboardRow(i,{id:"s"+i, videoMotionPrompt:"镜头 "+i}));
 const ids = rows.map(row=>row.id);
@@ -48,13 +50,43 @@ it("groups long selections by bound scene and four-shot capacity, including a on
         id: "s"+(n+1), videoMotionPrompt: "shot "+(n+1), durationSeconds: 6,
         assetBindings: [{nodeId: n < 5 ? "shop" : "street", role:"environment",priority:90}],
     }));
-    const groups = continuityGroups(board,board.map(r=>r.id).reverse());
+    const ids = board.map(r=>r.id);
+    const cuts = automaticCuts(board,[]);
+    assert.deepEqual(cuts.map(c=>c.reason),["满 4 镜","换场：shop → street","满 4 镜"]);
+    const groups = groupsAtCuts(board,ids,cuts.map(c=>c.rowId));
     assert.deepEqual(groups.map(g=>g.map(r=>r.shotNumber)), [[1,2,3,4],[5],[6,7,8,9],[10]]);
     const plans = groups.map(g=>continuityPlan(board,g.map(r=>r.id),g.map((r,i)=>nearestDisplayFrames(r.durationSeconds,i))));
     assert.deepEqual(plans.map(p=>p.shots[0].contextFrames),[0,0,0,0]);
     assert.equal(plans.flatMap(p=>p.shots).length,10);
-    assert.deepEqual(continuityGroups(board,["s4","s5","s6","s7"]).map(g=>g.length),[4]);
-    assert.throws(()=>continuityGroups(board,["s1","s3","s4","s5","s6"]), /相邻/);
+    assert.deepEqual(automaticCuts(board.slice(3,7),[]).map(c=>c.rowId),["s6"]);
+    assert.throws(()=>groupsAtCuts(board,["s1","s3","s4","s5","s6"],[]), /相邻/);
+});
+
+it("雷火学徒的窗外景与反打参考留在本批，手动调整后的边界用于提交",()=>{
+    const shop="铁匠铺内", street="石板街_雷兽过后", reverse="铁匠铺门口_反打", top="石板街_俯视方位图";
+    const bindings=[[shop],[shop],[shop,"石板街"],[shop,reverse],[street,top],[street,top],[street,reverse]];
+    const board=bindings.map((refs,i)=>createStoryboardRow(i+1,{id:"s"+(i+1),
+        assetBindings:refs.map(nodeId=>({nodeId,role:"environment",priority:90}))}));
+    const ids=board.map(row=>row.id);
+    const numbers=(cuts: string[])=>groupsAtCuts(board,ids,cuts).map(g=>g.map(r=>r.shotNumber));
+    const cuts=automaticCuts(board,[]);
+    assert.deepEqual(numbers(cuts.map(c=>c.rowId)),[[1,2,3,4],[5,6,7]]);
+    const split=[...cuts,{rowId:"s3",reason:"手动切分"}];
+    assert.deepEqual(numbers(split.map(c=>c.rowId)),[[1,2],[3,4],[5,6,7]]);
+    const moved=moveFirstShotBack(split,board.slice(2,4));
+    assert.deepEqual(numbers(moved.map(c=>c.rowId)),[[1,2,3],[4],[5,6,7]]);
+    assert.deepEqual(numbers(moveFirstShotBack(moved,[board[3]]).map(c=>c.rowId)),[[1,2,3,4],[5,6,7]]);
+    assert.throws(()=>numbers([]),/最多 4 镜/);
+});
+
+it("场景包角度、旧母版关联与交集均保持衔接",()=>{
+    const node=(id:string,metadata: Parameters<typeof createCanvasNode>[2])=>({...createCanvasNode(CanvasNodeType.Image,{x:0,y:0},metadata),id,title:id});
+    const nodes=[node("master",{scenePack:{packId:"pack",role:"master",label:"店内"}}),
+        node("side",{scenePack:{packId:"pack",role:"angle",label:"侧面"}}),node("legacy",{sceneMasterId:"master"})];
+    const board=[["master"],["side","window"],["legacy"],["window"],["new"]].map((refs,i)=>createStoryboardRow(i+1,{
+        id:"s"+(i+1),assetBindings:refs.map(nodeId=>({nodeId,role:"environment",priority:90}))}));
+    assert.deepEqual(automaticCuts(board,nodes),[{rowId:"s5",reason:"满 4 镜"}]);
+    assert.deepEqual(automaticCuts(board.slice(2),nodes).map(c=>c.rowId),["s4","s5"]);
 });
 
 it("a second click after a partial failure keeps the first completed batch and directs retry to the queue", () => {
