@@ -1,3 +1,4 @@
+import { isPluginManagedChannel, updatePluginChannelAccess } from "@/lib/plugin-managed-channel";
 import type { AiConfig, ModelChannel, ModelCapability } from "@/stores/use-config-store";
 import { createModelChannel } from "@/stores/use-config-store";
 import { defaultModelCapabilityConfig, hasUserModelCapability, hasVersionedModelCapability } from "@/lib/model-capabilities";
@@ -214,9 +215,10 @@ export function mergeSavedServiceChannel<T extends Pick<AiConfig, "channels" | "
     latest: T,
     channel: ModelChannel,
 ): { channels: ModelChannel[]; baseConfig: T; mergedChannel: ModelChannel } {
-    const channels = latest.channels.some(item => item.id === channel.id)
-        ? latest.channels.map(item => item.id === channel.id ? channel : item)
-        : [...latest.channels, channel];
-    return { channels, baseConfig: latest, mergedChannel: channel };
+    const current = latest.channels.find(item => item.id === channel.id);
+    if (!current && isPluginManagedChannel(channel)) throw new Error("插件渠道已关闭，请重新打开设置");
+    const mergedChannel = current && isPluginManagedChannel(current) ? updatePluginChannelAccess(current, channel) : channel;
+    const channels = current ? latest.channels.map(item => item.id === channel.id ? mergedChannel : item) : [...latest.channels, mergedChannel];
+    return { channels, baseConfig: latest, mergedChannel };
 }
 

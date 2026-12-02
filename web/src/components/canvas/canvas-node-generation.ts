@@ -162,7 +162,7 @@ export function buildNodeGenerationContext(
         const script = edge && nodes.find(item => item.id === edge.fromNodeId)?.metadata?.storyboard;
         const row = script?.rows.find(item => item.id === edge?.storyboardRowId);
         if (row) {
-            const referenceIds = [...(script?.referenceNodeIds ?? []), ...(row.assetBindings ?? []).map(item => item.nodeId),
+            const referenceIds = [...(script?.referenceNodeIds ?? []), ...(row.assetBindings ?? []).filter(binding => binding.role !== "motion").map(item => item.nodeId),
                 ...(row.characters ?? []).flatMap(character => character.characterImageNodeId ? [character.characterImageNodeId] : [])];
             return { ...context, storyboardReferenceOnlyIds: referenceIds };
         }

@@ -77,7 +77,7 @@ export function storyboardEditorVideoButtonLabel(
 
 export function CanvasScriptEditor({
     node,
-    nodes,
+    nodes, connections = [],
     selectedCanvasNodeIds,
     projectDefaults,
     readOnly = false,
@@ -92,6 +92,7 @@ export function CanvasScriptEditor({
 }: {
     node: CanvasNodeData | null;
     nodes: CanvasNodeData[];
+    connections?: import("@/types/canvas").CanvasConnection[];
     selectedCanvasNodeIds?: Iterable<string>;
     projectDefaults?: { defaultImageModel?: string; aspectRatio?: string };
     readOnly?: boolean;
@@ -276,7 +277,7 @@ export function CanvasScriptEditor({
                     ]}
                     onChange={onVideoInputModeChange}
                 />
-                {node && onRegenerateContinuity && <ContinuityReplayButton nodes={nodes} scriptId={node.id} rowId={selectedIds.length === 1 ? selectedIds[0] : undefined} disabled={Boolean(readOnly)} onSubmit={onRegenerateContinuity}/>}
+                {node && onRegenerateContinuity && <ContinuityReplayButton connections={connections} nodes={nodes} scriptId={node.id} rowId={selectedIds.length === 1 ? selectedIds[0] : undefined} disabled={Boolean(readOnly)} onSubmit={onRegenerateContinuity}/>}
                 {onGenerateContinuity && <ContinuityButton rows={rows} selected={selectedIds} disabled={Boolean(readOnly)} onGenerate={onGenerateContinuity} />}
                 <Button type="primary" icon={<Film className="size-4" />} disabled={readOnly || !targetRowIds.length} onClick={() => onGenerateVideos(targetRowIds)}>
                     {storyboardEditorVideoButtonLabel(videoInputMode, selectedIds.length, filteredRows.length)}

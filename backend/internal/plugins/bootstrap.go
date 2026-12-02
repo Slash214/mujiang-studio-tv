@@ -168,7 +168,7 @@ func (c *Runtime) reconcileBuiltIns(stored []RegistryRecord) ([]RegistryRecord, 
 		if err != nil {
 			return nil, fmt.Errorf("编码官方插件包 %q：%w", id, err)
 		}
-		provisionShippedElevenLabs(id, manifest.Metadata.Enabled, c.dataDir) // MUJIANG: fill missing audio channel (#19).
+		provisionShippedElevenLabs(id, manifest.Metadata.Enabled, c.dataDir, pkgRoot) // Reconcile stored routing with the shipped audio provider.
 		now := time.Now().UTC()
 		next := RegistryRecord{
 			ID:            id,

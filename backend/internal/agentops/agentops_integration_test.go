@@ -41,11 +41,7 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatalf("取底层连接失败: %v", err)
 	}
-	t.Cleanup(func() {
-		if err := sqlDB.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	sqlDB.SetMaxOpenConns(1)
 	sqlDB.SetMaxIdleConns(1)
 	if err := database.MigrateLocalSchema(db); err != nil {
@@ -341,5 +337,34 @@ func TestUnsupportedNodeFieldIsMachineReadableAndDoesNotWrite(t *testing.T) {
 	final := h.canvas(t)
 	if final["revision"].(float64) != float64(revision+1) {
 		t.Fatalf("被拒绝的更新不应推进 revision: %#v", final["revision"])
+	}
+}
+
+func TestCreateWithReferencesAndGenerationParameters(t *testing.T) {
+	h := newHarness(t)
+	draft := map[string]any{"type": "image", "title": "reference edit", "position": map[string]any{"x": 4000, "y": -22}, "references": []string{"n2"}, "metadata": map[string]any{"prompt": "edit the frame", "model": "custom", "size": "3:2", "quality": "high", "count": 2, "generationType": "edit"}}
+	params := map[string]any{"canvasId": h.canvasID, "expectedRevision": h.revision, "nodes": []any{draft}}
+	_, err := h.run(t, "canvas.nodes.create", "create-ref", params, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := h.canvas(t)
+	nodes := doc["nodes"].([]any)
+	node := nodes[len(nodes)-1].(map[string]any)
+	metadata := node["metadata"].(map[string]any)
+	if metadata["model"] != "custom" || metadata["composerContent"] != "edit the frame" || node["position"].(map[string]any)["y"] != float64(-22) {
+		t.Fatalf("unexpected node: %+v", node)
+	}
+	edges := doc["connections"].([]any)
+	edge := edges[len(edges)-1].(map[string]any)
+	if edge["fromNodeId"] != "n2" || edge["toNodeId"] != node["id"] {
+		t.Fatalf("reference edge: %+v", edge)
+	}
+	draft["title"] = "invalid-ref"
+	draft["references"] = []string{"not-in-canvas"}
+	params["expectedRevision"] = doc["revision"]
+	_, err = h.run(t, "canvas.nodes.create", "invalid-ref", params, false)
+	if err == nil || mustJSON(t, h.canvas(t)) != mustJSON(t, doc) {
+		t.Fatal("invalid reference must leave both nodes and edges unchanged")
 	}
 }

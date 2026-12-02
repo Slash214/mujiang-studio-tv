@@ -55,7 +55,7 @@ func TestStoryboardRowUpdateBindsOutputNodesAndUndoRestores(t *testing.T) {
 		}
 		return result.Result.(map[string]any), nil
 	}
-	receipt, err := update("bind", before["revision"], map[string]any{"rowId": "shot-a", "imageNodeId": "img-new", "videoNodeId": "vid"})
+	receipt, err := update("bind", before["revision"], map[string]any{"rowId": "shot-a", "imageNodeId": "img-new", "videoNodeId": "vid", "assetBindings": []any{map[string]any{"nodeId": "vid-b", "role": "motion", "priority": 70}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,6 +67,10 @@ func TestStoryboardRowUpdateBindsOutputNodesAndUndoRestores(t *testing.T) {
 	rows := bound["nodes"].([]any)[0].(map[string]any)["metadata"].(map[string]any)["storyboard"].(map[string]any)["rows"].([]any)
 	if row := rows[0].(map[string]any); row["imageNodeId"] != "img-new" || row["videoNodeId"] != "vid" || row["dialogue"] != "a" {
 		t.Fatalf("bound row: %#v", row)
+	}
+	bindings := rows[0].(map[string]any)["assetBindings"].([]any)
+	if len(bindings) != 1 || bindings[0].(map[string]any)["role"] != "motion" {
+		t.Fatalf("motion binding: %#v", bindings)
 	}
 	if !reflect.DeepEqual(rows[1], before["nodes"].([]any)[0].(map[string]any)["metadata"].(map[string]any)["storyboard"].(map[string]any)["rows"].([]any)[1]) {
 		t.Fatalf("untouched row changed: %#v", rows[1])

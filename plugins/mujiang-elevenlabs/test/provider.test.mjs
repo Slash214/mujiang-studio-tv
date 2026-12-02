@@ -49,7 +49,7 @@ test("预估累加同角色台词，包含空格标点、换行和超限行号",
 test("配置可降低上限，配置损坏时拒绝请求", async t => {
   const dir = mkdtempSync(join(tmpdir(), "elevenlabs-limit-"));
   t.after(() => rmSync(dir, {recursive: true, force: true}));
-  for (const file of ["provider.mjs", "billing.mjs"]) cpSync(new URL("../" + file, import.meta.url), join(dir, file));
+  for (const file of ["provider.mjs", "billing.mjs", "package.json"]) cpSync(new URL("../" + file, import.meta.url), join(dir, file));
   const local = await import(pathToFileURL(join(dir, "provider.mjs")).href);
   t.mock.method(globalThis, "fetch", () => assert.fail("should not submit"));
   writeFileSync(join(dir, "billing.json"), JSON.stringify({maxCharactersPerRequest: 1}));

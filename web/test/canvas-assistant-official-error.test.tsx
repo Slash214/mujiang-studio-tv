@@ -111,9 +111,18 @@ test("stream interruption, truncation, content filter and transport reasons rend
         ["upstream_eof_before_first_byte", "返回首字节前中断"],
         ["stream_idle_timeout", "长时间无响应"],
         ["provider_rate_limited", "触发限流"],
-        ["provider_unavailable", "暂时繁忙或不可用"],
+        ["provider_unavailable", "上游服务异常"],
+        ["model_auth_failed", "鉴权"],
+        ["model_request_timeout", "超时"],
     ] as const) {
         expect(agentAssistantFailureText(reason)).toContain(expected);
         expect(assistantTurnCanContinue(reason)).toBe(true);
     }
+});
+
+test("历史回合显示执行时的渠道和模型", () => {
+    const turn={...makeTurn("provider_unavailable"),failedModel:{id:"fixture-text",channelName:"测试渠道"}};
+    const html=renderToStaticMarkup(<CanvasAssistantTurnView turn={turn} handledProposals={new Set()} onLocate={()=>{}} onUndo={()=>{}} onRunProposal={()=>{}} onDismissProposal={()=>{}} />);
+    expect(html).toContain("测试渠道 · fixture-text");
+    expect(html).toContain("上游服务异常");
 });

@@ -162,7 +162,7 @@ export function CanvasAssistantTurnView({ turn, canvasId, sessionId, status, han
             {turn.error ? (
                 <div className={canContinue ? "canvas-assistant-incomplete" : "canvas-assistant-feedback"} role="status">
                     <strong>{canContinue ? "尚未完成" : "这一步没有完成"}</strong>
-                    <span className={canContinue ? undefined : "canvas-assistant-failed"}>{undone ? ASSISTANT_UNDONE_INCOMPLETE_TEXT : agentAssistantFailureText(turn.errorReason ?? undefined, "这一轮没有全部完成，请核对已经落地的改动。")}</span>
+                    <span className={canContinue ? undefined : "canvas-assistant-failed"}>{!undone && turn.failedModel && <strong>{[turn.failedModel.channelName,turn.failedModel.id].filter(Boolean).join(" · ")}　</strong>}{undone ? ASSISTANT_UNDONE_INCOMPLETE_TEXT : agentAssistantFailureText(turn.errorReason ?? undefined, "这一轮没有全部完成，请核对已经落地的改动。")}</span>
                     {canContinue && onContinue && !undone ? <>
                         <Button size="small" onClick={onContinue}>继续处理</Button>
                         <span className="canvas-assistant-meta">在输入框里确认或补充要求后发送。</span>

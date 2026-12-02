@@ -205,6 +205,7 @@ func preserveManagedModelConfig(c *gin.Context, bootstrap workspaceBootstrap, ra
 	if _, external := externalBusiness(c); external {
 		preserveExternalConfigSecrets(incoming, existing)
 	}
+	workspace.PreserveManagedPluginChannelFields(incoming, existing)
 	if connection, err := requestBeefTV(c, bootstrap); err == nil && connection != nil {
 		managed = connection.HasManagedCredential()
 		connection.PreserveWrite(incoming, existing)
