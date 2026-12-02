@@ -503,6 +503,8 @@ export function assistantTurnCanContinue(reason: string | null | undefined): boo
         "stream_idle_timeout",
         "provider_rate_limited",
         "provider_unavailable",
+        "model_auth_failed",
+        "model_request_timeout",
         "model_request_failed",
         "model_error",
         "model_network_error",

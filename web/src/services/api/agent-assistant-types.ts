@@ -379,6 +379,7 @@ export type AgentTurnEnd = {
     outputs?: AssistantTurnOutput[];
     plan?: AssistantPlan | null;
     error: string | null;
+    failedModel?: Pick<AssistantModelInfo,"id" | "channelName">;
     errorReason?: string | null;
     rawStopReason?: string | null;
     cancelled: boolean;
@@ -407,6 +408,7 @@ export type AssistantTurn = {
     outputs?: AssistantTurnOutput[];
     plan?: AssistantPlan | null;
     error: string | null;
+    failedModel?: Pick<AssistantModelInfo,"id" | "channelName">;
     errorReason?: string | null;
     rawStopReason?: string | null;
     cancelled: boolean;
@@ -552,7 +554,11 @@ export function agentAssistantFailureText(reason: string | undefined, fallback =
         case "provider_rate_limited":
             return "模型服务当前请求较多（触发限流），请稍后点击继续处理。";
         case "provider_unavailable":
-            return "模型服务暂时繁忙或不可用，已完成的改动会保留，请稍后点击继续处理。";
+            return "上游服务异常（5xx 或服务繁忙），请稍后重试。";
+        case "model_auth_failed":
+            return "模型鉴权失败，请检查渠道凭据和模型访问权限。";
+        case "model_request_timeout":
+            return "模型请求超时，请稍后重试。";
         case "provider_quota_exhausted":
             return "模型服务额度或余额不足，请检查账户余额后再试。";
         case "model_network_error":

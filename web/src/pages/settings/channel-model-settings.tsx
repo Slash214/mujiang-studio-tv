@@ -159,12 +159,14 @@ export function ChannelModelSettings({
 
     const testModel = async (model: string, capability: ModelProfile["capability"], protocol: ModelProtocol) => {
         setTestingModel(model);
+        const start = performance.now();
+        const timed = (detail: string) => `${detail}（${Math.round(performance.now() - start)} ms）`;
         try {
-            const detail = await testChannelModelConnection(channel, model, capability, protocol);
+            const detail = timed(await testChannelModelConnection(channel, model, capability, protocol));
             record(channel, model, { success: true, detail });
             message.success(`模型测试通过：${detail}`);
         } catch (error) {
-            const detail = error instanceof Error ? error.message : "模型测试失败";
+            const detail = timed(error instanceof Error ? error.message : "模型测试失败");
             record(channel, model, { success: false, detail });
             message.error(detail);
         } finally {
@@ -217,6 +219,7 @@ export function ChannelModelSettings({
             </div>}
             <div className={compact ? "channel-editor-model-rows" : "space-y-2"}>
                 {visibleRows.map(({ model, protocol, capability, displayName }) => {
+                    const receipt = currentModelConnectionReceipt(receipts, channel, model);
                     const requestPath = (capability === "text" ? textRequestUrl(model) : undefined) || modelProtocolDefinition(protocol, availableProtocols)?.create;
                     return (
                         <div key={model} className={compact ? "channel-editor-model-row" : "flex min-w-0 items-center gap-3 rounded-md bg-surface-active px-3 py-2.5 transition-colors hover:bg-surface-hover"}>
@@ -237,6 +240,10 @@ export function ChannelModelSettings({
                                     </span>
                                 </div>
                             </div>
+                            {capability === "text" && <div className="flex flex-col items-end gap-1">
+                                <Button size="small" aria-label={`测试对话 ${model}`} loading={testingModel === model} disabled={!protocol || Boolean(testingModel)} onClick={() => { if (protocol) void testModel(model, "text", protocol); }}>测试对话</Button>
+                                {receipt && <span role="status" className="text-xs" title={receipt.detail}>{receipt.success ? "成功" : "失败"} · {receipt.detail}</span>}
+                            </div>}
                             <Button type={compact ? "default" : "text"} size="small" aria-label={compact ? `配置模型 ${model}` : undefined} icon={<ChevronRight className="size-4" />} iconPosition="end" onClick={() => { setEditorTab("protocol"); setInterfaceOpen(false); setActiveModel(model); }}>
                                 {compact ? "配置" : "配置使用"}
                             </Button>
@@ -257,7 +264,7 @@ export function ChannelModelSettings({
                     <div className="model-editor-footer">
                         <span className="text-xs text-foreground/50">{draft ? "完成后，点击「保存并使用」保存更改" : "更改实时保存到本地工作区"}</span>
                         <div className="model-editor-footer-actions">
-                            <Popconfirm title="生成一次测试结果？" description="会向当前服务商提交真实生成任务，费用由服务商收取。结果可在任务中心查看。" okText="开始生成" cancelText="取消" disabled={Boolean(testDisabledReason) || detecting} onConfirm={() => { if (activeModel && activeProtocol) void testModel(activeModel, activeCapability, activeProtocol); }}>
+                            {activeCapability !== "text" && <Popconfirm title="生成一次测试结果？" description="会向当前服务商提交真实生成任务，费用由服务商收取。结果可在任务中心查看。" okText="开始生成" cancelText="取消" disabled={Boolean(testDisabledReason) || detecting} onConfirm={() => { if (activeModel && activeProtocol) void testModel(activeModel, activeCapability, activeProtocol); }}>
                             <Tooltip title={testDisabledReason}>
                                 <Button
                                     icon={<FlaskConical className="size-4" />}
@@ -267,7 +274,7 @@ export function ChannelModelSettings({
                                     生成测试
                                 </Button>
                             </Tooltip>
-                            </Popconfirm>
+                            </Popconfirm>}
                             <Button disabled={Boolean(testingModel) || detecting} onClick={() => setActiveModel(null)}>完成</Button>
                         </div>
                     </div>

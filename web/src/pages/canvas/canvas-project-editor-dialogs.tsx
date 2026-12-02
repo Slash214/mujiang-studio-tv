@@ -256,6 +256,7 @@ export function CanvasProjectEditorDialogs({
                 </Suspense>
             ) : null}
             <CanvasScriptEditor
+                connections={connections}
                 projectDefaults={generation.storyboardProjectDefaults}
                 node={activeScriptNode}
                 nodes={nodes}

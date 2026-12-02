@@ -68,6 +68,10 @@ beeftv mcp serve --all-ops --all-business-tools
 - **`media.overview` / `media.inspect`**：读取到的图片作为 **MCP 图片内容块（`ImageContent`）** 返回，音频作为 **MCP 音频内容块（`AudioContent`）** 返回，支持看图的外部 Agent（如 Codex、Claude、Cursor）可以直接看到画面；JSON 文本块中只保留 `type`、`mimeType`、`sha256`、`source` 与 `attached: "image" | "audio"` 等事实信息。因为 MCP 协议本身没有视频内容类型，`media.*` 操作不会附带视频二进制片段，而是保留提示说明：查看视频画面请使用 `media.inspect` 并指定 `mode=frames` 抽帧看图，查看连续动作或核对声音请使用 `media.review`。
 - **`business.call` 读取媒体文件**：通过底层接口直接读取图片（`image/*`）或音频（`audio/*`）文件响应时，同样转换为 MCP 图片或音频内容块返回，文本块只保留 `{"mimeType", "bytes"}`。注意其他非 JSON 二进制响应（例如直接调用 `GET /resources/:id/file` 读取原始视频文件）仍会按 `{"mimeType", "data": "<base64>"}` 文本返回，因此检查视频内容时应使用 `media.inspect`（`mode=frames`）或 `media.review`，避免把整段视频读进上下文。
 
+通过 HTTP 调用画布写操作时，提供顶层 `opId` 或 `params.operationId` 其中一个即可；同时提供时，两者必须一致。只读操作应省略这两个字段。
+
+`canvas.nodes.create` 的每个节点可带 `metadata`（model、size、prompt、generationType、quality、count）、`position: {x, y}` 及 `references: [nodeId]`。节点和输入连线随同一次 revision 提交。`canvas.script.row.update` 的每个 patch 可用 `assetBindings: [{nodeId, role, priority}]` 替换该行绑定，空数组清空，省略则保留。role 支持 character、environment、prop、weapon、wardrobe、style、motion、audio。
+
 ## 4. 写操作 `operationId` 与提交生成防重复扣费
 
 配置视频节点前，先从 `model.catalog` 读取该模型的画幅比例、分辨率与时长能力，再调用 `canvas.node.configure`。`patch.size` 表示视频画幅比例，例如 `16:9`，`patch.vquality` 表示视频分辨率，例如 `480p`，`patch.seconds` 以字符串表示输出秒数。一轮里要改多个媒体节点时改用 `canvas.nodes.configure`：一次传入多个 `{ nodeId, kind, patch }`，共用同一个 `expectedRevision`，全部校验通过才写入，画布版本只增加一次；任何一个节点不合法会整批拒绝，错误里写明第几个节点和哪个 `nodeId`。只想读回指定节点时用 `canvas.nodes.get`，按需传入多个 `nodeIds`，返回这些节点和 `missingNodeIds`，不返回整张画布。配置返回里已经包含写入后的节点、参数和版本，直接使用；只有返回缺少字段或改动牵连其他节点时才按节点读回。然后调用 `canvas.generation.propose` 冻结生成单。提交前核对生成单的 `targets.parameters` 与 `estimate`，发现参数或报价与计划有差异时，先修正节点并重新提出生成单。

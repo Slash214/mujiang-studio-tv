@@ -134,7 +134,7 @@ function storyboardRowAssetVersionIds(row: StoryboardRow, versionByAssetId: Map<
 
 function storyboardRowAssetIds(row: StoryboardRow) {
     return Array.from(new Set([
-        ...row.assetBindings.map((binding) => binding.nodeId),
+        ...row.assetBindings.filter(binding => binding.role !== "motion").map((binding) => binding.nodeId),
         ...row.characters.flatMap((character) => character.characterAssetId ? [character.characterAssetId] : []),
     ])).slice(0, 6);
 }

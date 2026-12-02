@@ -114,7 +114,7 @@ test('exhausted header timeout retries at most twice and retains completed tools
   const events = [];
   const record = await f.store.wait(f.entry, f.submission, {onEvent: event => {events.push(event);}});
   assert.match(record.error, /timed out/i);
-  assert.equal(record.errorReason, 'model_error');
+  assert.equal(record.errorReason, 'model_request_timeout');
   assert.equal(record.reply, '');
   assert.equal(record.submissionId, f.submission.id);
   assert.equal(record.requestId, 'transport-request');
@@ -139,7 +139,7 @@ test('exhausted header timeout retries at most twice and retains completed tools
   assert.deepEqual(wireResults, wireCalls);
   const history = await f.reopenHistory();
   assert.equal(history.turns.length, 2);
-  assert.equal(history.turns[0].error, '模型没有完成回复。已经完成的操作会保留，请检查结果后再继续。');
+  assert.equal(history.turns[0].error, '模型请求超时，请稍后重试。');
   assert.equal(history.turns[0].errorReason, record.errorReason);
   assert.equal(history.turns[0].submissionId, f.submission.id);
   assert.equal(history.turns[1].reply, 'completed after explicit next request');
@@ -609,7 +609,7 @@ test('delayed headers beyond idle allowance and normal tool continuation both su
 });
 
 for (const [label, message, expectedDetail, expectedReason] of [
-  ['authentication', '401 Unauthorized: invalid API key', '401 Unauthorized: invalid API key', 'model_error'],
+  ['authentication', '401 Unauthorized: invalid API key', '401 Unauthorized: invalid API key', 'model_auth_failed'],
   ['quota', `insufficient_quota: ${EOF_MESSAGE}`, 'provider_quota_exhausted', 'provider_quota_exhausted'],
   ['balance', `insufficient balance: ${EOF_MESSAGE}`, 'provider_quota_exhausted', 'provider_quota_exhausted'],
   ['billing', `billing account disabled: ${EOF_MESSAGE}`, 'provider_quota_exhausted', 'provider_quota_exhausted'],
