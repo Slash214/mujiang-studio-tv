@@ -71,6 +71,21 @@ async function waitFor(predicate: () => boolean) {
     expect(predicate()).toBe(true);
 }
 
+test("one selected node rearranges the whole canvas on the first click and repeated clicks reuse one notice", async () => {
+    await page.goto(new URL("?mode=arrange",server.url).toString());
+    const arrange=page.getByRole("button",{name:"自动整理节点",exact:true});
+    await arrange.click();
+    await page.getByText("已分组整理画布",{exact:true}).waitFor();
+    const layout=await page.getByTestId("layout").textContent();
+    const [scene,prop]=JSON.parse(layout!);
+    expect(prop.y).toBeGreaterThan(scene.y);
+    await arrange.click();
+    await arrange.click();
+    await page.getByText("节点已按分组排列",{exact:true}).waitFor();
+    expect(await page.locator(".ant-message-notice").count()).toBe(1);
+    expect(await page.getByTestId("layout").textContent()).toBe(layout);
+},15000);
+
 test("pending deletion cannot delete another canvas, including A→B→A with copied node IDs", async () => {
     await page.goto(server.url.toString());
     await page.getByRole("button", { name: "delete-node", exact: true }).click();
