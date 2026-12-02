@@ -43,6 +43,11 @@ function copyStoryboardRow(row: StoryboardRow, idMap: ReadonlyMap<string, string
             characterImageNodeId: remapReferenceId(character.characterImageNodeId, idMap),
         })),
         assetBindings: (row.assetBindings || []).map((binding) => ({ ...binding, nodeId: remapReferenceId(binding.nodeId, idMap)! })),
+        subShots: row.subShots?.map((subShot) => ({
+            ...subShot,
+            angleRefNodeId: remapReferenceId(subShot.angleRefNodeId, idMap),
+            refs: subShot.refs?.map((ref) => ({ ...ref, nodeId: remapReferenceId(ref.nodeId, idMap)! })),
+        })),
         imageNodeId,
         videoNodeId,
         status: hasCopiedOutput ? row.status : "idle",
