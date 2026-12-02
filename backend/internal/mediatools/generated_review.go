@@ -1,30 +1,42 @@
 package mediatools
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"fmt"
 	"math"
 	"os/exec"
-	"strconv"
-	"strings"
 	"time"
 )
 
 type ReviewRequest struct {
-	ID          string `json:"id"`
-	Frames      int    `json:"frames"`
-	HasDialogue *bool  `json:"hasDialogue"`
+	CardFrames  int               `json:"cardFrames,omitempty"`
+	ID          string            `json:"id"`
+	Frames      int               `json:"frames"`
+	Transition  string            `json:"transition,omitempty"`
+	Dialogue    string            `json:"dialogue,omitempty"`
+	References  []ReviewReference `json:"references,omitempty"`
+	HasDialogue *bool             `json:"hasDialogue"`
+}
+type ReviewReference struct {
+	Name    string `json:"name"`
+	ImageID string `json:"imageId,omitempty"`
+	VoiceID string `json:"voiceId,omitempty"`
+}
+type QualityCheck struct {
+	Kind   string `json:"kind"`
+	Status string `json:"status"`
+	Detail string `json:"detail"`
 }
 type ShotReview struct {
-	ID              string    `json:"id"`
-	StartSeconds    float64   `json:"startSeconds"`
-	EndSeconds      float64   `json:"endSeconds"`
-	ContactSheetURL string    `json:"contactSheetUrl,omitempty"`
-	SceneCuts       []float64 `json:"sceneCuts"`
-	SpeechDetected  *bool     `json:"speechDetected,omitempty"`
-	Warnings        []string  `json:"warnings"`
+	QualityChecks   []QualityCheck `json:"qualityChecks,omitempty"`
+	BoundaryCut     bool           `json:"boundaryCut,omitempty"`
+	ID              string         `json:"id"`
+	StartSeconds    float64        `json:"startSeconds"`
+	EndSeconds      float64        `json:"endSeconds"`
+	ContactSheetURL string         `json:"contactSheetUrl,omitempty"`
+	SceneCuts       []float64      `json:"sceneCuts"`
+	SpeechDetected  *bool          `json:"speechDetected,omitempty"`
+	Warnings        []string       `json:"warnings"`
 }
 type VideoReview struct {
 	Status string       `json:"status"`
@@ -38,7 +50,7 @@ func newReview(requests []ReviewRequest) VideoReview {
 	for _, s := range requests {
 		begin := frame
 		frame += s.Frames
-		r.Shots = append(r.Shots, ShotReview{ID: s.ID, StartSeconds: float64(begin) / 24, EndSeconds: float64(frame) / 24, SceneCuts: []float64{}, Warnings: []string{}})
+		r.Shots = append(r.Shots, ShotReview{ID: s.ID, StartSeconds: float64(begin+s.CardFrames) / 24, EndSeconds: float64(frame) / 24, SceneCuts: []float64{}, Warnings: []string{}})
 	}
 	return r
 }
@@ -52,8 +64,7 @@ func UnavailableReview(requests []ReviewRequest, warning string) VideoReview {
 	return r
 }
 
-// ReviewLocalVideo only reads a materialized owned video. Split before scene
-// detection so the edit between storyboard rows never counts as an in-shot cut.
+// ReviewLocalVideo only reads a materialized owned video.
 func ReviewLocalVideo(ctx context.Context, path string, requests []ReviewRequest, save SaveSheet) VideoReview {
 	r := newReview(requests)
 	info, err := ProbeLocal(ctx, path)
@@ -68,6 +79,7 @@ func ReviewLocalVideo(ctx context.Context, path string, requests []ReviewRequest
 	if duration <= 0 {
 		duration = float64(info.DurationMs) / 1000
 	}
+	scanCuts(ctx, bin, path, &r, requests)
 	for i := range r.Shots {
 		s := &r.Shots[i]
 		if len(r.Shots) == 1 {
@@ -92,7 +104,7 @@ func reviewShot(ctx context.Context, bin, path string, s *ShotReview, dialogue *
 	duration := s.EndSeconds - s.StartSeconds
 	// trim precedes all temporal filters, which otherwise see subsequent shots.
 	trim := fmt.Sprintf("trim=duration=%.6f,setpts=PTS-STARTPTS,", duration)
-	input := []string{"-nostdin", "-hide_banner", "-ss", fmt.Sprintf("%.6f", s.StartSeconds), "-i", path}
+	input := []string{"-nostdin", "-hide_banner", "-protocol_whitelist", "file,pipe", "-ss", fmt.Sprintf("%.6f", s.StartSeconds), "-i", path}
 	run := func(args ...string) ([]byte, error) {
 		c, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
@@ -107,24 +119,6 @@ func reviewShot(ctx context.Context, bin, path string, s *ShotReview, dialogue *
 	}
 	if err != nil || s.ContactSheetURL == "" {
 		s.Warnings = append(s.Warnings, "12 帧缩略图不可用")
-	}
-	cuts, err := run("-an", "-vf", trim+"select='gt(scene,0.15)',metadata=mode=print:key=lavfi.scene_score:file=-", "-f", "null", "-")
-	if err != nil {
-		s.Warnings = append(s.Warnings, "镜内硬切检测不可用")
-	} else {
-		scanner := bufio.NewScanner(bytes.NewReader(cuts))
-		for scanner.Scan() {
-			for _, field := range strings.Fields(scanner.Text()) {
-				if raw, ok := strings.CutPrefix(field, "pts_time:"); ok {
-					if n, e := strconv.ParseFloat(raw, 64); e == nil {
-						s.SceneCuts = append(s.SceneCuts, s.StartSeconds+n)
-					}
-				}
-			}
-		}
-		if n := len(s.SceneCuts); n > 0 {
-			s.Warnings = append(s.Warnings, fmt.Sprintf("镜头内切换 %d 次", n))
-		}
 	}
 	if dialogue == nil {
 		s.Warnings = append(s.Warnings, "缺少台词信息，人声检测不可用")

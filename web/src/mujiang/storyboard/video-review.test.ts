@@ -30,6 +30,20 @@ it("单镜任务收片即保存审片结果，输入台词决定是否检测多�
     assert.deepEqual(result.metadata?.t8Review,review);
     assert.equal(result.metadata?.storageKey,"resource:single");
 });
+it("质检使用持久化原图和台词，并仅在开启时间卡时传入 48 帧排除范围",()=>{
+    const actor=createCanvasNode(T.Image,position,{storageKey:"resource:owned-image"});
+    const sheet=createCanvasNode(T.Image,position,{characterSheetSourceId:actor.id,storageKey:"resource:sheet"});
+    const rows=[1,2].map(i=>({...createStoryboardRow(i,{id:"r"+i,videoMotionPrompt:"动作",dialogue:"小满：等等",characters:[{characterName:"小满",characterImageNodeId:sheet.id}]}),transition:"time_jump" as const}));
+    const script=createCanvasNode(T.Script,position,{storyboard:{rows,referenceNodeIds:[],visibleColumns:[]}});
+    const owner=createCanvasNode(T.Video,position,{});
+    const timeline={...continuityPlan(rows,rows.map(r=>r.id),[141,102]),timeJumpCards:true};
+    owner.metadata!.continuityJob={scriptId:script.id,outputIds:[owner.id,"b"],timeline};
+    const shots=reviewShotsForNode(owner,[actor,sheet,script]);
+    assert.equal("cardFrames" in shots[0],false);
+    assert.equal("cardFrames" in shots[1] && shots[1].cardFrames,48);
+    assert.equal(shots[1].dialogue,"小满：等等");
+    assert.deepEqual(shots[1].references,[{name:"小满",imageId:"owned-image"}]);
+});
 it("四镜分别收片、时间线正常可用，重生成只更新目标镜的审片",async()=>{
     const rows=[1,2,3,4].map(i=>createStoryboardRow(i,{id:"r"+i,videoMotionPrompt:"镜头"+i,dialogue:i===3?"小满：等我":"无台词"}));
     const ids=rows.map(r=>r.id);

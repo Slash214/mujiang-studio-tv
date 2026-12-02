@@ -57,8 +57,8 @@ func (s StoryboardReviewer) attachGeneratedVideoReview(task model.Task, result m
 		result["t8Review"] = mediatools.UnavailableReview(shots[:32], "分镜数量超出审片范围")
 		return
 	}
-	for _, shot := range shots {
-		if shot.ID == "" || shot.Frames < 0 || shot.Frames > 2880 || (len(shots) > 1 && shot.Frames == 0) {
+	for index, shot := range shots {
+		if (shot.CardFrames != 0 && (index == 0 || shot.CardFrames != 48 || shot.Transition != "time_jump" || shot.Frames <= 48)) || shot.ID == "" || shot.Frames < 0 || shot.Frames > 2880 || (len(shots) > 1 && shot.Frames == 0) {
 			result["t8Review"] = mediatools.UnavailableReview(shots, "分镜时长或标识无效，审片不可用")
 			return
 		}
@@ -73,8 +73,12 @@ func (s StoryboardReviewer) attachGeneratedVideoReview(task model.Task, result m
 		url, _ := video["url"].(string)
 		id = assets.ResourceID(url)
 	}
+	if !ownedID.MatchString(id) {
+		result["t8Review"] = mediatools.UnavailableReview(shots, "视频资源标识无效，审片不可评分")
+		return
+	}
 	resource, err := s.Lookup(task.UserID, id)
-	if err != nil || resource == nil || resource.Kind != "video" {
+	if err != nil || resource == nil || resource.Kind != "video" || resource.UserID != task.UserID {
 		result["t8Review"] = mediatools.UnavailableReview(shots, "视频尚未保存为可读取的本地资源，审片不可用")
 		return
 	}
@@ -84,9 +88,13 @@ func (s StoryboardReviewer) attachGeneratedVideoReview(task model.Task, result m
 		return
 	}
 	defer file.Close()
+	if !reviewFileKind(file, "video") {
+		result["t8Review"] = mediatools.UnavailableReview(shots, "视频不是可独立读取的本地媒体，审片不可评分")
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	result["t8Review"] = mediatools.ReviewLocalVideo(ctx, file.Name(), shots, func(index int, image []byte) (string, error) {
+	report := mediatools.ReviewLocalVideo(ctx, file.Name(), shots, func(index int, image []byte) (string, error) {
 		identity := fmt.Sprintf("%s:review:%s:%d", task.ID, resource.ID, index)
 		sheet, err := s.Resources.UploadLocalFile(task.UserID, "storyboard-review.jpg", int64(len(image)), "image", 960, 480, 0, bytes.NewReader(image), identity)
 		if err != nil {
@@ -94,4 +102,6 @@ func (s StoryboardReviewer) attachGeneratedVideoReview(task model.Task, result m
 		}
 		return assets.FileURL(sheet.ID), nil
 	})
+	s.directorQuality(context.Background(), task.UserID, file.Name(), shots, &report)
+	result["t8Review"] = report
 }

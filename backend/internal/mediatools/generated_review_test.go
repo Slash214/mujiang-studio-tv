@@ -33,12 +33,12 @@ func TestReviewCutsStayInsideShotAndPersistTwelveFrameSheet(t *testing.T) {
 		}
 		return "/api/resources/sheet/file", nil
 	}
-	one := ReviewLocalVideo(context.Background(), path, []ReviewRequest{{"shot", 48, &silent}}, save)
+	one := ReviewLocalVideo(context.Background(), path, []ReviewRequest{{ID: "shot", Frames: 48, HasDialogue: &silent}}, save)
 	if len(one.Shots[0].SceneCuts) != 1 || math.Abs(one.Shots[0].SceneCuts[0]-1) > .05 || one.Status != "warning" || one.Shots[0].ContactSheetURL == "" {
 		t.Fatalf("%+v", one)
 	}
-	two := ReviewLocalVideo(context.Background(), path, []ReviewRequest{{"first", 24, &silent}, {"second", 24, &silent}}, save)
-	if two.Status != "ok" || two.Shots[1].SpeechDetected == nil || *two.Shots[1].SpeechDetected {
+	two := ReviewLocalVideo(context.Background(), path, []ReviewRequest{{ID: "first", Frames: 24, HasDialogue: &silent}, {ID: "second", Frames: 24, HasDialogue: &silent}}, save)
+	if !two.Shots[1].BoundaryCut || two.Status != "warning" || two.Shots[1].SpeechDetected == nil || *two.Shots[1].SpeechDetected {
 		t.Fatalf("%+v", two)
 	}
 }
