@@ -4,3 +4,4 @@
 机位的 backgrounds 字段逐项原样写入英文提示词，使用 background matches <Picture k>。有俯视布局图时，根据相对位置推断门、通道和固定家具的方位，只用文字描述，不给布局图分配 Picture 编号。
 
 输出前核对 prompt 六个标题，按顺序逐字拼写，每项独占一行并跟英文冒号：subject_definitions:、summary:、retention_analysis:、detailed_description:、overall_soundscape:、non_diegetic_music:。声音和音乐即使为空也要写上标题，用 N/A。按 shot.row.durationSeconds 规划本镜时间，最后一拍不得超过这个时长。endLedger 为独立的非空字符串。
+分镜行的 performanceBlocking/positions 是本镜导演调度，continuityOut/exit 是离开本镜时的状态。previousLedger 只描述镜头起始，不能用它覆盖新的落点。逐段核对 summary、detailed_description 和 endLedger 中的移动方向，必须一致。跟人物穿门时写出起点、越过门槛的瞬间、人物的新落脚点和摄影机的新落点；回望从新的落点原地转身完成。镜尾不可恢复到起始机位。只发生一次的过门动作不可倒放、重复或写反。
