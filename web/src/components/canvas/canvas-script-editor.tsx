@@ -1,3 +1,4 @@
+import { suggestsEndAnchor } from "@/mujiang/storyboard/t8-row-prompt";
 import cameraPills from "../../../../plugins/mujiang-comfyui/camera-pills/catalog.json";
 import { t8ActionWarning } from "../../../../plugins/mujiang-comfyui/lib/t8-prompt.mjs";
 import { T8RowPreview } from "@/mujiang/storyboard/t8-row-preview";
@@ -214,6 +215,13 @@ export function CanvasScriptEditor({
         <Select aria-label={`镜头 ${row.shotNumber} 运镜`} value={row.cameraPill || ""} disabled={readOnly}
             options={[{value:"",label:"不指定"},...cameraPills.map(p=>({value:p.id,label:p.label}))]}
             onChange={cameraPill=>updateRow(row.id,{cameraPill})}/>});
+    columns.push({title:"连续段结尾锚点图",key:"endAnchor",width:195,render:(_,row)=><div>
+        <Select aria-label={`镜头 ${row.shotNumber} 结尾锚点图`} allowClear showSearch optionFilterProp="label" disabled={readOnly}
+            placeholder="选择画布图片" value={row.endAnchorNodeId}
+            options={nodes.filter(n=>n.type==="image" && (n.metadata?.content || n.metadata?.storageKey)).map(n=>({value:n.id,label:n.title}))}
+            onChange={endAnchorNodeId=>updateRow(row.id,{endAnchorNodeId})}/>
+        {!row.endAnchorNodeId && suggestsEndAnchor(row) && <small>建议加结尾锚点图</small>}
+    </div>});
     columns.push({title:"镜头衔接",key:"transition",width:132,render:(_,row)=>
         <Select aria-label={`镜头 ${row.shotNumber} 衔接`} value={row.transition || "continuous"} disabled={readOnly}
             options={[{value:"continuous",label:"连续跟拍"},{value:"time_jump",label:"时间跳跃"},{value:"location_change",label:"无关地点"}]}

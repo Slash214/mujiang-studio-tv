@@ -51,7 +51,7 @@ export function makeRevisionNode(nodes: CanvasNodeData[], scriptId: string, edit
     if (!job.images) {
         // Older jobs retained their original ordered resource URLs in the output node.
         const sourceIds = [...new Set([job.timeline.firstFrameNodeId ?? owner.metadata?.videoStartFrameNodeId,
-            ...job.timeline.shots.flatMap(part => part.referenceNodeIds ?? [])].filter((id):id is string => Boolean(id)))];
+            ...job.timeline.shots.flatMap(part => part.referenceNodeIds ?? []), ...job.timeline.shots.map(part=>part.endAnchorNodeId)].filter((id):id is string => Boolean(id)))];
         const keys = (owner.metadata?.references ?? []).map(ref => ref.startsWith("resource:") ? ref : ownedResourceStorageKey("",ref));
         if (!sourceIds.length || !keys.length || keys.some(key => !key)) throw new Error("原任务缺少参考图快照，请先重新生成整段");
         for (const id of sourceIds) {
@@ -64,7 +64,7 @@ export function makeRevisionNode(nodes: CanvasNodeData[], scriptId: string, edit
     const shot = job.timeline.shots[index]!;
     let referenceNodeIds = shot.referenceNodeIds;
     const originalSlots = job.timeline.imageSlotNodeIds ?? [...new Set([job.timeline.firstFrameNodeId,
-        ...job.timeline.shots.flatMap(part => part.referenceNodeIds ?? [])].filter((id):id is string => Boolean(id)))];
+        ...job.timeline.shots.flatMap(part => part.referenceNodeIds ?? []), ...job.timeline.shots.map(part=>part.endAnchorNodeId)].filter((id):id is string => Boolean(id)))];
     const slots = [...originalSlots];
     if (!slots.length && images[0]) slots.push(images[0].id);
     let firstFrameNodeId = job.timeline.firstFrameNodeId;
@@ -84,6 +84,7 @@ export function makeRevisionNode(nodes: CanvasNodeData[], scriptId: string, edit
         }
         if (!slots.includes(imageId)) {
             const used = new Set(job.timeline.shots.flatMap((part,i) => i === index ? referenceNodeIds ?? [] : part.referenceNodeIds ?? []));
+            for (const part of job.timeline.shots) if (part.endAnchorNodeId) used.add(part.endAnchorNodeId);
             if (firstFrameNodeId) used.add(firstFrameNodeId);
             const reusable = slots.findIndex(id => !used.has(id));
             if (reusable < 0) slots.push(imageId);

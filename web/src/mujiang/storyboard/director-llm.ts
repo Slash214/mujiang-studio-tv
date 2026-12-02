@@ -20,10 +20,10 @@ async function layoutDataUrl(url:string) {
     return new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error("布局图读取失败"));reader.readAsDataURL(blob);});
 }
 
-export async function directShot(input:T8PromptInput & {layoutGuides:string[]}, previousLedger:string, config:ReturnType<typeof directorConfig>) {
-    const {layoutGuides,...shot}=input;
+export async function directShot(input:T8PromptInput & {layoutGuides:string[];endAnchor?:string}, previousLedger:string, config:ReturnType<typeof directorConfig>) {
+    const {layoutGuides,endAnchor,...shot}=input;
     const guides=await Promise.all(layoutGuides.map(layoutDataUrl));
     const raw = await requestImageQuestion({...config,model:config.textModel,systemPrompt:method+"\n\n"+currentRules},
-        [{role:"user",content:[{type:"text",text:JSON.stringify({shot,previousLedger})},...guides.map(url=>({type:"image_url" as const,image_url:{url}}))]}],()=>{});
+        [{role:"user",content:[{type:"text",text:JSON.stringify({shot,previousLedger})},...guides.map(url=>({type:"image_url" as const,image_url:{url}})), ...(endAnchor ? [{type:"text" as const,text:"下一张是结尾锚点图。镜尾逐项匹配图中的人物、服装、动作、朝向、遮挡、机位及站位，把可见落点写入正文与 endLedger。用自然语言描述，不使用图片或视频槽位标签。保留 No readable text；无对白镜头保留 No voices。"}, {type:"image_url" as const,image_url:{url:await layoutDataUrl(endAnchor)}}] : [])]}],()=>{});
     return parseDirectorReply(raw, input);
 }

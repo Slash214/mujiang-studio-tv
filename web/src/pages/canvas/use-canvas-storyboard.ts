@@ -556,9 +556,11 @@ export function useCanvasStoryboard({
         if (first.imageNodeId && !readyImages.has(first.imageNodeId)) throw new Error("首镜绑定的首帧还未就绪，请先生成或解除绑定");
         if (domainProjectId && !projectDefaults.data) throw new Error("尚未读取项目画风，请稍后重试");
         const inputs = ordered.map((row,i)=>t8RowInput(row,script,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,
-            {firstFrameId:i===0 ? first.imageNodeId : undefined,continuing:i>0,aspectRatio:"16:9",seconds:frames[i]/24}));
+            {useEndAnchor:true,firstFrameId:i===0 ? first.imageNodeId : undefined,continuing:i>0,aspectRatio:"16:9",seconds:frames[i]/24}));
         const byShot = new Map(ordered.map((row,i) => [row.id,inputs[i].referenceIds]));
-        const referenceIds = [...new Set([...(first.imageNodeId ? [first.imageNodeId] : []), ...Array.from(byShot.values()).flat()])];
+        const anchors = ordered.flatMap(row=>row.endAnchorNodeId ? [row.endAnchorNodeId] : []);
+        if (anchors.some(id=>!readyImages.has(id))) throw new Error("结尾锚点图尚未就绪，请检查后再提交");
+        const referenceIds = [...new Set([...(first.imageNodeId ? [first.imageNodeId] : []), ...Array.from(byShot.values()).flat(),...anchors])];
         if (!referenceIds.length) throw new Error("请为连续段绑定首帧或角色、场景参考图");
         if (referenceIds.length > 16 || ordered.some((row, i) => (byShot.get(row.id)?.length ?? 0) + (i === 0 && first.imageNodeId ? 1 : 0) > 9)) {
             throw new Error("连续段最多接入 16 张不同图片，每镜最多 9 张（含首帧）");
@@ -569,7 +571,7 @@ export function useCanvasStoryboard({
         const latest = nodesRef.current.find(node=>node.id===nodeId);
         const currentRows = adjacentShots(latest?.metadata?.storyboard?.rows ?? [],rowIds);
         if (!latest || currentRows.some((row,i)=>row.id!==ordered[i].id || JSON.stringify(t8RowInput(row,latest,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,
-            {firstFrameId:i===0 ? row.imageNodeId : undefined,continuing:i>0,aspectRatio:"16:9",seconds:frames[i]/24}))!==JSON.stringify(inputs[i])))
+            {useEndAnchor:true,firstFrameId:i===0 ? row.imageNodeId : undefined,continuing:i>0,aspectRatio:"16:9",seconds:frames[i]/24}))!==JSON.stringify(inputs[i])))
             throw new Error("分镜在编译期间已更新，请检查后重新提交");
         timeline.shots.forEach((shot,i)=>{shot.prompt = prompts[i].prompt;});
         timeline.firstPanelNodeIds = [...new Set(inputs.flatMap(item=>item.firstPanelNodeIds))];

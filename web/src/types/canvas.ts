@@ -141,6 +141,7 @@ export type StoryboardCharacterReference = {
 export type StoryboardRow = {
     cameraPill?: string;
     transition?: "continuous" | "time_jump" | "location_change";
+    endAnchorNodeId?: string;
     t8PromptOverride?: string;
     id: string;
     videoModel?: string;

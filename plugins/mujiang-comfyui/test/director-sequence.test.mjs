@@ -79,3 +79,25 @@ test("time jumps insert a silent 48-frame title downstream; unrelated locations 
   assert.equal(graph.mj_part_audio_4.inputs.start_index,423/24);
   const legacy=structuredClone(source);await addTimeJumpCards(legacy,{...plan,timeJumpCards:undefined},info,()=>assert.fail());assert.deepEqual(legacy,source);
 });
+
+test("end-only FL2VA continues the previous shot and shares its refinement canvas", async () => {
+  const template = JSON.parse(readFileSync(new URL("../workflows/h3-allround-t8.api.json",import.meta.url)));
+  const info = Object.fromEntries([...Object.values(template).map(n => n.class_type),"ImageScale"].map(type => [type,{}]));
+  const prompt = "Follow through the door. No voices. No readable text.";
+  const shots = ["1","2","3","4"].map(id => ({id,frames:124,prompt,referenceNodeIds:["role"]}));
+  shots[3].endAnchorNodeId = "outside";
+  const request = {images:[{id:"role"},{id:"outside"}],providerOptions:{"mujiang-comfyui":{timeline:{version:2,fps:24,rootSeed:42,shots}}}};
+  const upload = async image => ({annotated:image.id+".png"});
+  const {graph} = await prepareDirectorSequence(request,info,upload);
+  const {segments} = JSON.parse(graph["12"].inputs.timeline_data);
+  assert.ok(segments.slice(0,3).every(s => s.taskType === "r2v"));
+  const tail = segments[3];
+  assert.equal(tail.taskType,"fl2v");
+  assert.equal(tail.continuityFromPrev,true);
+  assert.deepEqual(tail.endImage,{index:1,imageFile:"outside.png",fileName:"outside.png",type:"input"});
+  assert.equal(tail.startImage,null);
+  assert.deepEqual(tail.refs,[]);
+  assert.equal(tail.prompt,prompt);
+  assert.equal(graph["18"].inputs.skip_fl2v,false);
+  await assert.rejects(prepareDirectorSequence({...request,images:[{id:"role"}]},info,upload),/缺少结尾锚点图/);
+});

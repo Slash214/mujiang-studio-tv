@@ -50,7 +50,7 @@ export function continuityPlan(rows: StoryboardRow[], selected: string[], frames
         const continuousOut = Boolean(next && (!next.transition || next.transition === "continuous"));
         const exportFrames = directorExportFrames(frames[index],continuousIn,continuousOut);
         cursor += titleFrames + exportFrames;
-        return { ...(images && {referenceNodeIds: images.byShot.get(row.id) ?? []}), cameraPill:row.cameraPill, transition:row.transition, id: row.id, shotNumber: row.shotNumber, prompt, frames: frames[index], ...(exportFrames !== frames[index] && {exportFrames}), contextFrames: continuousIn ? continuityContext : 0, startFrame, endFrame: cursor };
+        return { ...(images && {referenceNodeIds: images.byShot.get(row.id) ?? []}), ...(row.endAnchorNodeId && {endAnchorNodeId:row.endAnchorNodeId}), cameraPill:row.cameraPill, transition:row.transition, id: row.id, shotNumber: row.shotNumber, prompt, frames: frames[index], ...(exportFrames !== frames[index] && {exportFrames}), contextFrames: continuousIn ? continuityContext : 0, startFrame, endFrame: cursor };
     });
     return {...(images?.firstPanelNodeIds && {firstPanelNodeIds:images.firstPanelNodeIds}), timeJumpCards: true, version: 2 as const, fps: 24 as const, rootSeed: 42001, ...(images?.firstFrameNodeId && {firstFrameNodeId: images.firstFrameNodeId}), shots};
 }

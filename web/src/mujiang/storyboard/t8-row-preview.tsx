@@ -20,13 +20,13 @@ export function T8RowPreview({row, script, nodes, connections, project, sequence
     const video = nodes.find(node=>node.id===row.videoNodeId);
     const settings = storyboardVideoNodePatch(video,row);
     const {input} = t8RowInput(row,script,nodes,connections,project,{
-        continuing:continuous && segmentIndex>0,
+        useEndAnchor:continuous, continuing:continuous && segmentIndex>0,
         firstFrameId:continuous ? (segmentIndex===0 ? row.imageNodeId : undefined) : settings.videoStartFrameNodeId,
         aspectRatio:continuous ? "16:9" : video?.metadata?.size,
         seconds:continuous ? nearestDisplayFrames(row.durationSeconds,segmentIndex)/24 : Number(settings.seconds),
     });
     const prior = continuous && !input.override ? sequence.slice(0,segmentIndex).map((shot,i) =>
-        t8RowInput(shot,script,nodes,connections,project,{continuing:i>0,firstFrameId:i===0 ? shot.imageNodeId : undefined,
+        t8RowInput(shot,script,nodes,connections,project,{useEndAnchor:true,continuing:i>0,firstFrameId:i===0 ? shot.imageNodeId : undefined,
             aspectRatio:"16:9",seconds:nearestDisplayFrames(shot.durationSeconds,i)/24}).input) : [];
     const key = JSON.stringify([...prior,input]);
     useEffect(()=>{
