@@ -158,7 +158,7 @@ export async function querySequence(taskId, ctx, io) {
   const [receipt, observed] = taskId.slice(prefix.length).split("~");
   const ids = receipt.split(",");
   if (
-    ids.length < 2 ||
+    ids.length < 1 ||
     ids.length > 4 ||
     !ids.every(validId) ||
     new Set(ids).size !== ids.length

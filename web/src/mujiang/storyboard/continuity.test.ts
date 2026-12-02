@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import {adjacentShots, continuityClipTiming, continuityPlan, materializeContinuity} from "./continuity";
+import {hasIncompleteContinuityRun, continuityGroups, nearestDisplayFrames, adjacentShots, continuityClipTiming, continuityPlan, materializeContinuity} from "./continuity";
 import {buildTimelineFromNodes} from "@/lib/timeline/timeline-build";
 import {createCanvasNode,createStoryboardRow} from "@/lib/canvas/canvas-project-domain";
 import {CanvasNodeType} from "@/types/canvas";
@@ -35,4 +35,29 @@ describe("连续段分镜交付",()=>{
         assert.deepEqual(delivered.slice(1).map(n=>{const c=continuityClipTiming(n,4000);return [c.sourceStartMs,c.durationMs]}), expected);
         assert.equal(materializeContinuity(delivered), delivered);
     });
+});
+
+it("groups long selections by bound scene and four-shot capacity, including a one-shot tail", () => {
+    const board = Array.from({length: 10}, (_, n) => createStoryboardRow(n+1,{
+        id: "s"+(n+1), videoMotionPrompt: "shot "+(n+1), durationSeconds: 6,
+        assetBindings: [{nodeId: n < 5 ? "shop" : "street", role:"environment",priority:90}],
+    }));
+    const groups = continuityGroups(board,board.map(r=>r.id).reverse());
+    assert.deepEqual(groups.map(g=>g.map(r=>r.shotNumber)), [[1,2,3,4],[5],[6,7,8,9],[10]]);
+    const plans = groups.map(g=>continuityPlan(board,g.map(r=>r.id),g.map((r,i)=>nearestDisplayFrames(r.durationSeconds,i))));
+    assert.deepEqual(plans.map(p=>p.shots[0].contextFrames),[0,0,0,0]);
+    assert.equal(plans.flatMap(p=>p.shots).length,10);
+    assert.deepEqual(continuityGroups(board,["s4","s5","s6","s7"]).map(g=>g.length),[4]);
+    assert.throws(()=>continuityGroups(board,["s1","s3","s4","s5","s6"]), /相邻/);
+});
+
+it("a second click after a partial failure keeps the first completed batch and directs retry to the queue", () => {
+    const refs = ["a", "b"].map(id => createCanvasNode(CanvasNodeType.Video,{x:0,y:0},{
+        continuityJob: {scriptId:"script", outputIds:[id], timeline:continuityPlan(rows,[id === "a" ? "s1" : "s2"],[141])},
+    }));
+    const batch = {id:"batch",projectId:"project",sourceNodeId:"script",mode:"storyboard_video" as const,status:"partial_failed" as const,
+        createdAt:"",updatedAt:"",items:refs.map((node,i)=>({id:node.id,nodeId:node.id,rowId:String(i),retryCount:0,status:i ? "failed" as const : "succeeded" as const}))};
+    assert.equal(hasIncompleteContinuityRun([batch],refs,["s1","s2"]),true);
+    assert.equal(hasIncompleteContinuityRun([batch],refs,["s2","s3"]),false);
+    assert.equal(hasIncompleteContinuityRun([{...batch,status:"completed"}],refs,["s1","s2"]),false);
 });

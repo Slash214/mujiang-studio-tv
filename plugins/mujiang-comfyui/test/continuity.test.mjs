@@ -351,3 +351,33 @@ test("four long shots queue in order with shot-local references, no implicit sta
   assert.equal(state.status,"processing");
   assert.ok(state.progress > 0 && state.progress < 25);
 });
+
+test("an independent one-box tail submits and polls the same receipt to a complete video", async () => {
+  const single = { ...timeline, shots: timeline.shots.slice(0, 1) };
+  const singlePlan = planContinuity(single);
+  let record;
+  const started = await queueSequence({providerOptions: {"mujiang-comfyui": {timeline: single}}, images: [{dataUrl:"data:image/png,frame"}]}, {}, {
+    info: async () => Object.fromEntries(Object.values(compileBox(singlePlan, "x", "frame.png", 0)).map(n => [n.class_type, {}])),
+    upload: async () => ({annotated:"frame.png"}),
+    json: async (_ctx, path, opts) => {
+      assert.equal(path,"/prompt");
+      assert.equal(record, undefined);
+      const {prompt_id, prompt, extra_data} = JSON.parse(opts.body);
+      record = {prompt:[0,prompt_id,prompt,extra_data], outputs: {101:{text:["saved"]}}, status:{completed:true,status_str:"success"}};
+      return {prompt_id};
+    },
+  });
+  const sequence = record.prompt[3].mujiangContinuity.sequence;
+  const m = manifest(sequence);
+  m.segments = m.segments.slice(0,1);
+  delete m.full_video;
+  m.segments[0].video.file = "seg_0001.mp4";
+  const io = {json: async (_ctx,path) => {assert.equal(path,"/history/"+record.prompt[1]); return {[record.prompt[1]]:record}},
+    fetch: async (_ctx,path) => path.includes("manifest.json") ? Response.json(m) : new Response(null),
+    base: () => "http://local"};
+  const result = await querySequence(started.taskId,{},io);
+  assert.equal(result.status,"succeeded");
+  assert.equal(result.result.videos[0].name,"seg_0001.mp4");
+  m.segments[0].video.file = "../wrong.mp4";
+  assert.equal(sequenceVideo(m,sequence,singlePlan.shots),null);
+});

@@ -1,4 +1,4 @@
-import type { CanvasNodeData, CanvasNodeMetadata, StoryboardRow } from "@/types/canvas";
+import type { CanvasGenerationBatch, CanvasNodeData, CanvasNodeMetadata, StoryboardRow } from "@/types/canvas";
 import { deliverRevision } from "./continuity-replay";
 import presets from "../../../../plugins/mujiang-comfyui/presets.json";
 
@@ -12,6 +12,40 @@ export function adjacentShots(rows: StoryboardRow[], selected: string[]) {
     const first = rows.indexOf(ordered[0]);
     if (ordered.some((row, i) => rows[first + i] !== row)) throw new Error("连续段只能包含相邻分镜");
     return ordered;
+}
+
+export const maxContinuityShots = 4;
+
+// A short selection stays a single sequence, as in the original editor.
+// For longer selections, explicit scene bindings mark a new location.
+export function continuityGroups(rows: StoryboardRow[], selected: string[]) {
+    const ordered = adjacentShots(rows, selected);
+    if (ordered.length <= maxContinuityShots) return [ordered];
+    const groups: StoryboardRow[][] = [];
+    let scene = "";
+    for (const row of ordered) {
+        const boundScene = JSON.stringify((row.assetBindings || []).filter(binding => binding.role === "environment").map(binding => binding.nodeId).sort());
+        const nextScene = boundScene === "[]" ? "" : boundScene;
+        let current = groups.at(-1);
+        if (!current || current.length === maxContinuityShots || (nextScene && scene && scene !== nextScene)) {
+            current = [];
+            groups.push(current);
+        }
+        current.push(row);
+        if (nextScene) scene = nextScene;
+    }
+    return groups;
+}
+
+export function hasIncompleteContinuityRun(batches: CanvasGenerationBatch[], nodes: CanvasNodeData[], selected: string[]) {
+    const byId = new Map(nodes.map(node => [node.id, node]));
+    const latest = [...batches].reverse().find(batch => {
+        if (batch.mode !== "storyboard_video") return false;
+        const previous = batch.items.flatMap(item =>
+            byId.get(item.nodeId)?.metadata?.continuityJob?.timeline.shots.map(shot => shot.id) ?? []);
+        return previous.length === selected.length && previous.every((id, index) => id === selected[index]);
+    });
+    return latest?.status === "partial_failed";
 }
 
 export function displayFrameOptions(index: number) {
@@ -28,8 +62,9 @@ export function continuityPlan(rows: StoryboardRow[], selected: string[], frames
     firstFrameNodeId?: string;
     byShot: Map<string, string[]>;
 }) {
-    const ordered = adjacentShots(rows, selected);
-    if (ordered.length > 4) throw new Error("一次最多生成 4 个连续分镜，请分批提交");
+    const ordered = selected.length === 1 ? rows.filter(row => row.id === selected[0]) : adjacentShots(rows, selected);
+    if (!ordered.length) throw new Error("未找到连续段分镜");
+    if (ordered.length > maxContinuityShots) throw new Error("一次最多生成 4 个连续分镜，请分批提交");
     if (frames.length !== ordered.length) throw new Error("每个分镜都需要选择帧数");
     let cursor = 0;
     const shots = ordered.map((row, index) => {
