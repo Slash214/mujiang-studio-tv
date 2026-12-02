@@ -91,7 +91,7 @@ export function CanvasScriptEditor({
     onVisibleColumnsChange,
     onGenerateImages,
     onGenerateVideos,
-    onGenerateContinuity, onRegenerateContinuity,
+    onGenerateContinuity, onRegenerateContinuity, onPrepareAnchor,onReviewAnchor,
     onVideoInputModeChange,
 }: {
     node: CanvasNodeData | null;
@@ -106,11 +106,13 @@ export function CanvasScriptEditor({
     onVisibleColumnsChange: (columns: StoryboardColumn[]) => void;
     onGenerateImages: (rowIds: string[]) => void;
     onGenerateVideos: (rowIds: string[]) => void;
+    onPrepareAnchor?:(rowId:string)=>Promise<void>;
+    onReviewAnchor?:(rowId:string)=>Promise<string[]>;
     onRegenerateContinuity?: (edit:ShotRevision) => void;
     onGenerateContinuity?: (rowIds:string[], frames:number[]) => Promise<void> | void;
     onVideoInputModeChange: (mode: StoryboardVideoInputMode) => void;
 }) {
-    const { message } = App.useApp();
+    const { message, modal } = App.useApp();
     const [query, setQuery] = useState("");
     const [previewId,setPreviewId] = useState<string>();
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -220,6 +222,8 @@ export function CanvasScriptEditor({
             placeholder="选择画布图片" value={row.endAnchorNodeId}
             options={nodes.filter(n=>n.type==="image" && (n.metadata?.content || n.metadata?.storageKey)).map(n=>({value:n.id,label:n.title}))}
             onChange={endAnchorNodeId=>updateRow(row.id,{endAnchorNodeId})}/>
+        {onPrepareAnchor && <Button size="small" disabled={readOnly} onClick={()=>void onPrepareAnchor(row.id).catch(e=>message.error(e.message))}>准备锚点图</Button>}
+        {row.endAnchorNodeId && onReviewAnchor && <Button size="small" onClick={()=>void onReviewAnchor(row.id).then(warnings=>{modal.info({title:"锚点连续性核对",content:warnings.join(" ") || "起点和锚点的机位、服装、场景核对通过"});}).catch(e=>message.error(e.message))}>核对锚点</Button>}
         {!row.endAnchorNodeId && suggestsEndAnchor(row) && <small>建议加结尾锚点图</small>}
     </div>});
     columns.push({title:"镜头衔接",key:"transition",width:132,render:(_,row)=>
@@ -322,7 +326,7 @@ export function CanvasScriptEditor({
                 pagination={false}
                 scroll={{ x: Math.max(900, columns.length * 180), y: "calc(78vh - 170px)" }}
                 expandable={{expandedRowKeys:previewId ? [previewId] : [],showExpandColumn:false,
-                    expandedRowRender:row=>node && <T8RowPreview row={row} nodes={nodes} script={node} connections={connections}
+                    expandedRowRender:row=>node && <T8RowPreview onReviewAnchor={onReviewAnchor} row={row} nodes={nodes} script={node} connections={connections}
                         project={projectDefaults} readOnly={readOnly}
                         sequence={selectedIds.length>=2 ? rows.filter(item=>selectedIds.includes(item.id)) : rows}
                         onEdit={value=>updateRow(row.id,{t8PromptOverride:value})}/>}}

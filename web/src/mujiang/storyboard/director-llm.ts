@@ -10,7 +10,7 @@ export function directorConfig() {
         useUserStore.getState().features.customChannelsEnabled);
 }
 
-async function layoutDataUrl(url:string) {
+export async function layoutDataUrl(url:string) {
     if(url.startsWith("data:image/")) return url;
     const local=new URL(url,location.origin);
     if(local.origin!==location.origin || !local.pathname.startsWith("/api/resources/")) throw new Error("请先把俯视布局图保存到平台");

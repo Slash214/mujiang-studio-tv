@@ -14,7 +14,7 @@ export function sceneViewPrompt(source:CanvasNodeData,direction:SceneDirection) 
         right: "Right-side angle. Move the camera to the far RIGHT wall and rotate it 90 degrees to face LEFT across the set. Show the opposite side profiles of the furniture, with reversed depth and occlusion compared to the left view.",
         overhead: "True top-down overhead view. Move directly above the center and aim straight at the floor. Show the footprint of the entrances, fixed furniture and walkable aisles.",
     }[direction];
-    return [position, "Construct a new camera view of the same physical location shown in the reference image. Match its architecture, lighting, material and weather. Keep the door, windows and furniture fixed in world space while changing perspective. Empty set. Every sign and package is a blank color block without letters, symbols or numbers.",
+    return [position, "Construct a new camera view of the same physical location shown in the reference image. Use the supplied interior master as the location reference even for an exterior reverse shot. Preserve the exact wall, shelving, counter and fascia colors, the order of colored bands, glass mullions and checkout layout. Match its architecture, lighting, material and weather. Keep the door, windows and furniture fixed in world space while changing perspective. Empty set. Every sign and package is a blank color block without letters, symbols or numbers.",
         "地点：" + source.title, "场景设定，仅用于识别地点、材质与气候：" + (source.metadata?.prompt || ""), position].join("\n");
 }
 export function resolveSceneViews(row:StoryboardRow, nodes:CanvasNodeData[], desired:string[]) {
@@ -30,7 +30,7 @@ export function resolveSceneViews(row:StoryboardRow, nodes:CanvasNodeData[], des
         result.push(id);
         if(!isScene) continue;
         const variants=nodes.filter(n=>n.metadata?.sceneMasterId===id && (n.metadata.content || n.metadata.storageKey));
-        const view=variants.find(n=>n.metadata?.sceneDirection===direction && direction);
+        const view=variants.slice().reverse().find(n=>n.metadata?.sceneDirection===direction && direction);
         if(view) {result.push(view.id);backgrounds.push(view.id);}
         else {
             backgrounds.push(id);

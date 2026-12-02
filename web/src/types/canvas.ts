@@ -331,6 +331,8 @@ export type CanvasNodeMetadata = {
     generationType?: CanvasImageGenerationType;
     t8StoryboardPrompt?: string;
     sceneMasterId?: string;
+    sceneInteriorId?: string;
+    scenePalette?: string;
     sceneDirection?: "reverse"|"left"|"right"|"overhead";
     characterSheetSourceId?: string;
     characterSheetTemplate?: string;

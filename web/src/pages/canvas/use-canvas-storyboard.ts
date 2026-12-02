@@ -545,6 +545,41 @@ export function useCanvasStoryboard({
     }, [connectionsRef, confirmGenerationSubmission, createScriptVideoNodes, effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, nodesRef, pageUi]);
     // MUJIANG:END
 
+    const reviewRowAnchor = async (scriptId:string,rowId:string) => {
+        const rows=nodesRef.current.find(n=>n.id===scriptId)?.metadata?.storyboard?.rows ?? [];
+        const index=rows.findIndex(r=>r.id===rowId);
+        if(index<0)throw new Error("找不到分镜");
+        const {reviewAnchor}=await import("@/mujiang/storyboard/anchor-review");
+        return reviewAnchor(projectId,rows[index],rows[index-1],nodesRef.current);
+    };
+    const prepareRowAnchor = async (scriptId:string,rowId:string) => {
+        const all=nodesRef.current;
+        const script=all.find(n=>n.id===scriptId);
+        const rows=script?.metadata?.storyboard?.rows ?? [];
+        const i=rows.findIndex(r=>r.id===rowId);
+        if(!script || i<0)throw new Error("找不到分镜");
+        const row=rows[i],prev=rows[i-1];
+        const {anchorPrompt,anchorSources,boundaryStill}=await import("@/mujiang/storyboard/anchor-review");
+        const {editId}=await import("@/mujiang/comfyui/image-workflows");
+        const {pluginModelId}=await import("@/mujiang/comfyui/contract");
+        const {characters,scenes,interior}=anchorSources(row,prev,all);
+        const start=await boundaryStill(projectId,row,prev,all);
+        if(!start.node)throw new Error("请先为本镜提供起点图或前镜视频");
+        const refs=[...new Set([start.node.id,...characters.map(n=>n.id),...scenes.map(n=>n.id),...interior.map(n=>n.id)])];
+        if(refs.length>6)throw new Error("锚点编辑最多支持六张图，请精简本镜参考");
+        const prompt=anchorPrompt(row);
+        const anchor=createCanvasNode(CanvasNodeType.Image,{x:script.position.x+script.width+96,y:Math.max(...all.map(n=>n.position.y+n.height))+48},
+          {generationMode:"image",generationType:"edit",model:pluginModelId(editId),size:"2560x1440",prompt,composerContent:prompt});
+        anchor.title="镜"+row.shotNumber+"_结尾锚点";
+        const current=nodesRef.current;
+        const latest=current.find(n=>n.id===scriptId);
+        if(latest!==script)throw new Error("分镜已更新，请重新准备锚点");
+        const updated={...script,metadata:{...script.metadata,storyboard:{...script.metadata!.storyboard!,rows:rows.map(r=>r.id===rowId?{...r,endAnchorNodeId:anchor.id}:r)}}};
+        const next=[...current.map(n=>n.id===scriptId?updated:n),...(start.derived?[start.node]:[]),anchor];
+        const edges=[...connectionsRef.current,...refs.map(id=>({id:nanoid(),fromNodeId:id,toNodeId:anchor.id}))];
+        nodesRef.current=next;connectionsRef.current=edges;setNodes(next);setConnections(edges);
+        message.success("锚点草稿已连好参考图，检查后可在图片节点点生成");
+    };
     const generateContinuousShots = useCallback(async (nodeId: string, rowIds: string[], frames: number[]) => {
         const script = nodesRef.current.find(node => node.id === nodeId);
         const rows = script?.metadata?.storyboard?.rows;
@@ -555,6 +590,10 @@ export function useCanvasStoryboard({
             (node.metadata?.content || node.metadata?.storageKey)).map(node => node.id));
         if (first.imageNodeId && !readyImages.has(first.imageNodeId)) throw new Error("首镜绑定的首帧还未就绪，请先生成或解除绑定");
         if (domainProjectId && !projectDefaults.data) throw new Error("尚未读取项目画风，请稍后重试");
+        for(const row of ordered.filter(r=>r.endAnchorNodeId)) {
+            const warnings=await reviewRowAnchor(nodeId,row.id);
+            if(warnings.length && !await modal.confirm({title:"镜"+row.shotNumber+" 锚点连续性",content:warnings.join(" "),okText:"按当前锚点继续",cancelText:"返回修改"}))throw new Error("已暂停连续段生成，可修改结尾锚点后重试");
+        }
         const inputs = ordered.map((row,i)=>t8RowInput(row,script,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,
             {useEndAnchor:true,firstFrameId:i===0 ? first.imageNodeId : undefined,continuing:i>0,aspectRatio:"16:9",seconds:frames[i]/24}));
         const byShot = new Map(ordered.map((row,i) => [row.id,inputs[i].referenceIds]));
@@ -664,7 +703,7 @@ export function useCanvasStoryboard({
     return {
         addScriptRow,
         // MUJIANG:BEGIN
-        generateContinuousShots, regenerateContinuousShot,
+        generateContinuousShots, regenerateContinuousShot, prepareRowAnchor, reviewRowAnchor,
         createAndGenerateScriptVideos: generateScriptVideos,
         // MUJIANG:END
         createScriptActionBoards,

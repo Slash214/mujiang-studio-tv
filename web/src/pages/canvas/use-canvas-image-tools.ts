@@ -276,7 +276,7 @@ export function useCanvasImageTools({
         }
     }, [beginMediaOperation, pageUi, projectId, message, persistMediaNodes, setConnections, setNodes]);
 
-    const generateImageEditNode = useCallback(async (node: CanvasNodeData, payload: Omit<CanvasImageMaskEditPayload, "maskDataUrl"> & { maskDataUrl?: string; title?: string; editType?: "mask" | "angle" | "emotion"; nodeMetadata?: Partial<CanvasNodeMetadata>; onAccepted?: () => void }): Promise<boolean> => {
+    const generateImageEditNode = useCallback(async (node: CanvasNodeData, payload: Omit<CanvasImageMaskEditPayload, "maskDataUrl"> & { maskDataUrl?: string; title?: string; editType?: "mask" | "angle" | "emotion"; sceneReference?:CanvasNodeData; nodeMetadata?: Partial<CanvasNodeMetadata>; onAccepted?: () => void }): Promise<boolean> => {
         const operation = beginMediaOperation();
         if (!operation.isCurrent()) return false;
         try {
@@ -319,7 +319,10 @@ export function useCanvasImageTools({
             if (!styleExecution) return false;
             const { prompt: effectivePrompt, metadata: styleMetadata } = styleExecution;
             const requestedCount = Math.max(1, Number(generationConfig.count) || 1);
-            const generationMetadata = buildImageGenerationMetadata("edit", generationConfig, requestedCount, [source]);
+            const extra=payload.sceneReference && nodeReferenceImage(payload.sceneReference);
+            if(payload.sceneReference && !extra)throw new Error("室内场景参考图不可用");
+            const references=extra ? [source,extra] : [source];
+            const generationMetadata = buildImageGenerationMetadata("edit", generationConfig, requestedCount, references);
             let uploadedMaskKey: string | undefined;
             if (payload.maskDataUrl && !payload.nodeMetadata?.emotionEdit) {
                 try {
@@ -377,7 +380,7 @@ export function useCanvasImageTools({
             setRunningNodeId(rootId);
             nodesRef.current = [...nodesRef.current, rootNode, ...childNodes];
             setNodes((current) => [...current, rootNode, ...childNodes]);
-            setConnections((current) => [...current, sourceConnection, ...childIds.map((childId) => ({ id: nanoid(), fromNodeId: rootId, toNodeId: childId }))]);
+            setConnections((current) => [...current, sourceConnection, ...(extra && payload.sceneReference ? [{id:nanoid(),fromNodeId:payload.sceneReference.id,toNodeId:rootId}] : []), ...childIds.map((childId) => ({ id: nanoid(), fromNodeId: rootId, toNodeId: childId }))]);
             pageUi.getState().setSelectedNodeIds(new Set([rootId, ...childIds]));
             pageUi.getState().setSelectedConnectionId(null);
             pageUi.getState().setDialogNodeId(rootId);
@@ -394,7 +397,7 @@ export function useCanvasImageTools({
                     try {
                         const result = await operation.wait(runBackendCanvasGenerationTask({
                             projectId, nodeId: targetId, mode: "image", prompt: effectivePrompt,
-                            config: { ...generationConfig, count: String(editPlan.outputsPerRequest) }, referenceImages: [source],
+                            config: { ...generationConfig, count: String(editPlan.outputsPerRequest) }, referenceImages: references,
                             mask: maskReference,
                             signal: controller.signal, metadata: { sourceNodeId: node.id, edit: editKind, outputNodeIds, ...(isSceneView && selectedModel === pluginModelId(editId) ? { providerOptions: { [COMFYUI_PLUGIN_CHANNEL_ID]: { anchor_layout: false } } } : {}), ...(localComposite ? { maskEditMode: "local-composite" } : {}), ...(extraNodeMetadata.emotionEdit ? { emotion: extraNodeMetadata.emotionEdit } : {}), ...styleMetadata },
                             onTaskCreated: (task) => operation.run(() => outputNodeIds.forEach((id) => bindGenerationTask(id, task))),
@@ -444,7 +447,7 @@ export function useCanvasImageTools({
                         const failure = canvasGenerationFailureMetadata(error, {
                             mode: "image",
                             prompt: effectivePrompt,
-                            referenceImages: [source],
+                            referenceImages: references,
                             ...(maskReference ? { mask: maskReference } : {}),
                         });
                         const details = failure.errorDetails || generationErrorMessage(error);
@@ -530,7 +533,9 @@ export function useCanvasImageTools({
         }
     }, [beginMediaOperation, pageUi, projectId, persistMediaNodes, setConnections, setNodes]);
 
-    const generateSceneViews = useCallback(async (node: CanvasNodeData) => {
+    const generateSceneViews = useCallback(async (node: CanvasNodeData, interior?:CanvasNodeData,palette="") => {
+        if(/店外|室外|门口|屋檐|exterior/i.test(node.title) && !interior){message.error("请指定同一地点的室内场景图，再生成店外反打");return;}
+        setNodes(current=>current.map(n=>n.id===node.id?{...n,metadata:{...n.metadata,scenePalette:palette,sceneInteriorId:interior?.id}}:n));
         const localSource = localTextToImage(node.metadata?.model);
         const model = localSource ? pluginModelId(editId) : undefined;
         if (model && !effectiveConfig.channels.some(channel => channel.id === COMFYUI_PLUGIN_CHANNEL_ID && channel.models.includes(editId))) {
@@ -539,12 +544,13 @@ export function useCanvasImageTools({
         }
         try {
             for (const direction of Object.keys(sceneViews) as SceneDirection[]) {
-                const exists = nodesRef.current.some(n => n.metadata?.sceneMasterId === node.id && n.metadata.sceneDirection === direction && (n.metadata.storageKey || n.metadata.status === "loading"));
+                const exists = nodesRef.current.some(n => n.metadata?.sceneMasterId === node.id && n.metadata.sceneDirection === direction && n.metadata.scenePalette===palette && (direction!=="reverse" || n.metadata.sceneInteriorId===interior?.id) && (n.metadata.storageKey || n.metadata.status === "loading"));
                 if (exists) continue;
                 const succeeded = await generateImageEditNode(node, {
-                    prompt: sceneViewPrompt(node, direction),
+                    sceneReference:direction==="reverse" ? interior : undefined,
+                    prompt: [sceneViewPrompt(node,direction),palette && "场景设定主色："+palette,direction==="reverse" && interior && "Picture 1 fixes the camera location and exterior geometry. Picture 2 is the interior of this exact location. Match the colors of walls, shelves and fascia and their positions behind the windows."].filter(Boolean).join("\n"),
                     title: node.title + "_" + sceneViews[direction],
-                    nodeMetadata: { sceneMasterId: node.id, sceneDirection: direction },
+                    nodeMetadata: { sceneMasterId: node.id, sceneDirection: direction, scenePalette:palette, sceneInteriorId:direction==="reverse"?interior?.id:undefined },
                     generationConfig: { count: "1", size: "16:9", ...(model ? { model } : {}) },
                 });
                 if (!succeeded) break;
@@ -552,7 +558,7 @@ export function useCanvasImageTools({
         } catch (error) {
             message.error(generationErrorMessage(error));
         }
-    }, [effectiveConfig.channels, generateImageEditNode, message, nodesRef]);
+    }, [effectiveConfig.channels, generateImageEditNode, message, nodesRef,setNodes]);
     const generateAngleNode = useCallback(async (node: CanvasNodeData, params: CanvasImageAngleParams) => {
         return generateImageEditNode(node, {
             prompt: buildAnglePrompt(params),

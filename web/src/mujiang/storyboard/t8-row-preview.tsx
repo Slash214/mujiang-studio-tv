@@ -7,12 +7,12 @@ import type { CanvasConnection, CanvasNodeData, StoryboardRow } from "@/types/ca
 
 type Props = {
     row:StoryboardRow; script:CanvasNodeData; nodes:CanvasNodeData[]; connections:CanvasConnection[];
-    project?:T8ProjectStyle; sequence:StoryboardRow[]; readOnly:boolean; onEdit:(value?:string)=>void;
+    onReviewAnchor?:(rowId:string)=>Promise<string[]>; project?:T8ProjectStyle; sequence:StoryboardRow[]; readOnly:boolean; onEdit:(value?:string)=>void;
 };
 
-export function T8RowPreview({row, script, nodes, connections, project, sequence, readOnly, onEdit}:Props) {
+export function T8RowPreview({row, script, nodes, connections, project, sequence, readOnly, onEdit,onReviewAnchor}:Props) {
     const [mode,setMode] = useState<"single"|"continuous">("continuous");
-    const [result,setResult] = useState<{key:string;prompt?:string;endLedger?:string;error?:string}>();
+    const [result,setResult] = useState<{key:string;prompt?:string;endLedger?:string;warnings?:string[];error?:string}>();
     const [requested,setRequested]=useState("");
     const [retry,setRetry] = useState(0);
     const continuous = mode === "continuous";
@@ -38,10 +38,11 @@ export function T8RowPreview({row, script, nodes, connections, project, sequence
                 if (!active) return;
                 result = await compiledT8Row(shot,result?.endLedger);
             }
-            return result;
+            const warnings = requested===key && continuous && row.endAnchorNodeId && onReviewAnchor ? await onReviewAnchor(row.id) : [];
+            return result && {...result,warnings};
         }
         compile().then(result=>{
-            if(active && result) setResult({key,prompt:result.prompt,endLedger:result.endLedger});
+            if(active && result) setResult({key,prompt:result.prompt,endLedger:result.endLedger,warnings:result.warnings});
         }, (e:Error)=>{ if(active) setResult({key,error:e.message}); });
         return ()=>{active=false;};
     },[key,retry,requested]);
@@ -54,6 +55,7 @@ export function T8RowPreview({row, script, nodes, connections, project, sequence
             {!row.t8PromptOverride && requested!==key && <Button size="small" disabled={readOnly} onClick={()=>setRequested(key)}>{prior.length ? "编译至本镜（含前镜账本）" : "用文本模型编译"}</Button>}
             {current?.error && <Button size="small" onClick={()=>setRetry(x=>x+1)}>重试编译</Button>}
         </div>
+        {current?.warnings?.map(w=><div role="alert" key={w}>{w}</div>)}
         {current?.error && <div role="alert">{current.error}</div>}
         <Input.TextArea aria-label={"镜头 "+row.shotNumber+" 的 T8 编译提示词"} autoSize={{minRows:6,maxRows:16}}
             readOnly={readOnly} value={row.t8PromptOverride ?? current?.prompt ?? ""}
