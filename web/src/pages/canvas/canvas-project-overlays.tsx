@@ -21,6 +21,7 @@ import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
 import { Minimap } from "@/components/canvas/canvas-mini-map";
 import type { CanvasImageEmotionPayload } from "@/components/canvas/canvas-node-emotion-panel";
 import { AppModal } from "@/components/ui/product/app-modal";
+import { ScenePackDialog } from "@/mujiang/scene-pack/scene-pack-dialog";
 import { isCanvasImageSourceNode } from "@/lib/canvas/canvas-image-source";
 import { isFileUploadOverlayActive } from "@/lib/canvas/canvas-file-upload";
 import { isCanvasMediaResultNode } from "@/lib/canvas/canvas-node-semantics";
@@ -217,6 +218,11 @@ export function CanvasProjectStageOverlays(props: CanvasProjectStageOverlaysProp
                 </CanvasNodePanelOverlay>
             ) : null}
 
+            {(() => {
+                const master = mediaTools.scenePackNodeId ? nodes.find((item) => item.id === mediaTools.scenePackNodeId) : undefined;
+                return master ? <ScenePackDialog master={master} onCancel={() => mediaTools.setScenePackNodeId(null)} onConfirm={(plan) => mediaTools.generateScenePack(master, plan)} /> : null;
+            })()}
+
             {lightingNode?.metadata?.content ? (
                 <AppModal flush open centered title={null} closable={false} footer={null} width={720} onCancel={() => setLightingNodeId(null)}>
                     <Suspense fallback={null}>
@@ -370,6 +376,7 @@ export function CanvasProjectStageOverlays(props: CanvasProjectStageOverlaysProp
                 extractingAudio={segmentRunningMode === "audio"}
                 trimmingVideo={inlineTrimRunning}
                 onCharacterSheet={mediaTools.createCharacterSheetNode}
+                onScenePack={readOnly ? undefined : (node) => mediaTools.setScenePackNodeId(node.id)}
                 onReversePrompt={mediaTools.createImageReversePromptNodes}
                 onRetry={retryCanvasNode}
                 onToggleFreeResize={(node) => toggleNodeFreeResize(node.id)}

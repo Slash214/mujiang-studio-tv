@@ -60,6 +60,7 @@ type CanvasNodeToolbarProps = {
     trimmingVideo: boolean;
     onCharacterSheet: (node: CanvasNodeData) => void;
     onReversePrompt: (node: CanvasNodeData) => void;
+    onScenePack?: (node: CanvasNodeData) => void;
     onRetry: (node: CanvasNodeData) => void;
     onToggleFreeResize: (node: CanvasNodeData) => void;
     onToggleLocked: (node: CanvasNodeData) => void;
@@ -111,6 +112,7 @@ export function CanvasNodeToolbar({
     trimmingVideo,
     onCharacterSheet,
     onReversePrompt,
+    onScenePack,
     onRetry,
     onToggleFreeResize,
     onToggleLocked,
@@ -242,6 +244,7 @@ export function CanvasNodeToolbar({
         onCopyPrompt: copyImagePrompt,
         onCharacterSheet,
         onReversePrompt,
+        onScenePack,
     });
 
     // 构建 ToolContext——供注册表解析工具

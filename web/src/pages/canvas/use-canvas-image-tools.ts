@@ -25,6 +25,7 @@ import { DEFAULT_PORTRAIT_TEXTURE_SETTINGS } from "@/lib/canvas/canvas-portrait-
 import { buildCharacterSheetDraft } from "@/mujiang/character-sheet/create-node";
 import { characterSheetModel } from "@/mujiang/character-sheet/generation";
 import { getCharacterSheetPreset } from "@/services/api/character-sheet-preset";
+import { submitScenePack, type ScenePackPlan } from "@/mujiang/scene-pack/submit";
 import { getEffectiveReversePrompt } from "@/lib/reverse-prompt-preference";
 import { createPortraitTextureNode } from "@/lib/canvas/canvas-image-source";
 import { mediaResultMetadata } from "@/lib/canvas/canvas-node-semantics";
@@ -100,6 +101,7 @@ export function useCanvasImageTools({
     const [angleNodeId, setAngleNodeId] = useState<string | null>(null);
     const [lightingNodeId, setLightingNodeId] = useState<string | null>(null);
     const [emotionNodeId, setEmotionNodeId] = useState<string | null>(null);
+    const [scenePackNodeId, setScenePackNodeId] = useState<string | null>(null);
 
     const clearDeletedImageNodes = useCallback((removedIds: Set<string>) => {
         const clear = (current: string | null) => (current && removedIds.has(current) ? null : current);
@@ -110,6 +112,7 @@ export function useCanvasImageTools({
         setAngleNodeId(clear);
         setLightingNodeId(clear);
         setEmotionNodeId(clear);
+        setScenePackNodeId(clear);
     }, []);
 
     useEffect(() => {
@@ -120,6 +123,7 @@ export function useCanvasImageTools({
         setAngleNodeId(null);
         setLightingNodeId(null);
         setEmotionNodeId(null);
+        setScenePackNodeId(null);
     }, [projectId]);
 
     const resolveImageEditStyle = useCallback((node: CanvasNodeData, prompt: string, config: AiConfig) => {
@@ -281,6 +285,10 @@ export function useCanvasImageTools({
                 { ...effectiveConfig, ...baseGenerationConfig, imageModel: effectiveConfig.imageModel || baseGenerationConfig.imageModel, imageModels: effectiveConfig.imageModels, models: effectiveConfig.models },
                 requestedModel,
             );
+            if (payload.nodeMetadata?.scenePack && selectedModel !== requestedModel) {
+                message.error("本机 H3 多图参考编辑已停用，请重新检查模型设置");
+                return false;
+            }
             const modelDefaults = defaultImageParamsForModel(baseGenerationConfig, selectedModel);
             const selectedImageProfile = modelCapabilityConfigFor(baseGenerationConfig, selectedModel).image;
             if (selectedImageProfile?.references.maxImages === 0) {
@@ -453,7 +461,7 @@ export function useCanvasImageTools({
                             return { ...item, metadata: { ...item.metadata, status: NODE_STATUS_IDLE, errorDetails: undefined } };
                         });
                     });
-                    return true;
+                    return !payload.nodeMetadata?.scenePack;
                 }
                 if (failureCount > 0) message.error(hasSuccess ? "部分局部编辑失败" : representativeError || "局部编辑失败");
                 setNodes((current) => current.map((item) => {
@@ -473,7 +481,7 @@ export function useCanvasImageTools({
                     setRunningNodeId(null);
                 }
             }
-            return true;
+            return payload.nodeMetadata?.scenePack ? hasSuccess : true;
         } catch (error) {
             if (operation.isCurrent()) throw error;
             return false;
@@ -512,6 +520,14 @@ export function useCanvasImageTools({
             onAccepted: () => setAngleNodeId(null),
         });
     }, [generateImageEditNode, setAngleNodeId]);
+
+    const generateScenePack = useCallback((master: CanvasNodeData, plan: ScenePackPlan) => {
+        setScenePackNodeId(null);
+        void submitScenePack(master, plan, {
+            tagMaster: (nodeId, scenePack) => setNodes((current) => current.map((item) => (item.id === nodeId ? { ...item, metadata: { ...item.metadata, scenePack } } : item))),
+            generate: generateImageEditNode,
+        }).catch(error => message.error(generationErrorMessage(error)));
+    }, [generateImageEditNode, message, setNodes]);
 
     const generateLightingNode = useCallback((node: CanvasNodeData, options: CanvasImageLightingOptions, prompt: string) => {
         if (!node.metadata?.content) return;
@@ -564,6 +580,7 @@ export function useCanvasImageTools({
         clearDeletedImageNodes, angleNodeId, lightingNodeId, emotionNodeId, annotationNodeId,
         createCharacterSheetNode, createImageReversePromptNodes, openPortraitTextureEditor, cropImageNode, cropNodeId,
         generateAngleNode, generateLightingNode, maskEditImageNode: generateImageEditNode, maskEditNodeId, saveAnnotatedImageNode,
+        scenePackNodeId, setScenePackNodeId, generateScenePack,
         setAngleNodeId, setLightingNodeId, generateEmotionNode, setEmotionNodeId, setAnnotationNodeId,
         setCropNodeId, setMaskEditNodeId, setUpscaleNodeId, splitImageNode, upscaleImageNode, upscaleNodeId,
     };
