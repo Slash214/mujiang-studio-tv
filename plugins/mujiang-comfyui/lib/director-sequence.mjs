@@ -50,8 +50,10 @@ export async function prepareDirectorSequence(request, info, upload, signal) {
       Object.assign(segment,{taskType:"fl2v",startImage:opening ? (segment.genImage || segment.refs[0]) : null,
         genImage:null, endImage:{index:1,imageFile:file,fileName:file,type:"input"},refs:[],refVideos:[]});
     }
-    const carry=index>0 && !["time_jump","location_change"].includes(shot.transition);
-    segment.prompt = samplingTimecodes(segment.prompt, carry ? directorOverlapFrames : 0, plan.fps);
+    const carry=index>0 && !["time_jump","location_change","reset"].includes(shot.transition);
+    segment.prompt = samplingTimecodes(segment.prompt, carry ? directorOverlapFrames : 0, plan.fps, {
+      visibleFrames:count, cutLeadFrames:options.directorCutLeadFrames,
+    });
     segments.push({...segment,id:shot.id,start:cursor,length:count,frameCount:count,_videoFrameCount:count,
       frameRate:24,durationSec:count/24,continuityFromPrev:carry});
     cursor+=count;
