@@ -2,7 +2,8 @@
 // comfyUI.workflows，画布只存普通模型 ID「mujiang-comfyui::<workflowId>」。
 import { decodeChannelModel, encodeChannelModel, type AiConfig } from "@/stores/use-config-store";
 
-export const COMFYUI_PLUGIN_CHANNEL_ID = "mujiang-comfyui";
+import { COMFYUI_PLUGIN_CHANNEL_ID } from "@/lib/plugin-managed-channel";
+export { COMFYUI_PLUGIN_CHANNEL_ID };
 export const COMFYUI_PLUGIN_INTERFACE = "mujiang-comfyui";
 export const COMFYUI_PLUGIN_OPTIONS_KEY = "mujiang-comfyui";
 export const H3_ALLROUND_WORKFLOW_ID = "全能 H3 · T8";

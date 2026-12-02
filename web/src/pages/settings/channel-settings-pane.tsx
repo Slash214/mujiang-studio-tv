@@ -1,8 +1,8 @@
+import { isPluginManagedChannel } from "@/lib/plugin-managed-channel";
 import { Alert, App, Button, Form, Popconfirm } from "antd";
 import { Bug, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { COMFYUI_PLUGIN_CHANNEL_ID } from "@/mujiang/comfyui/contract";
 import { validateChannelHeaders } from "@/components/channel-headers-editor";
 import { WorkspaceState } from "@/components/layout/workspace-state";
 import { PageHeader } from "@/components/layout/workspace-page";
@@ -37,9 +37,7 @@ type ChannelSettingsPaneProps = {
     onOpenModels?: () => void;
 };
 
-export function isPluginManagedChannel(id: string) {
-    return id === COMFYUI_PLUGIN_CHANNEL_ID || id === "mujiang-elevenlabs";
-}
+export { isPluginManagedChannel } from "@/lib/plugin-managed-channel";
 
 export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: ChannelSettingsPaneProps) {
     const { message } = App.useApp();
@@ -81,7 +79,9 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
         cancelCatalog(channel.id);
         const latest = useConfigStore.getState().config;
         const { channels, baseConfig } = mergeSavedServiceChannel(latest, channel);
-        updateChannels(channels, baseConfig);
+        const next = withChannels(baseConfig, channels);
+        withoutModelConfigAutosave(() => replaceConfig(next));
+        await commitModelConfig(next);
         await flushModelConfig();
         const saved = getModelConfigPersistenceState();
         if (saved.status === "error" || saved.dirty) throw new Error(saved.error || "模型服务尚未保存，请重试");
@@ -92,7 +92,7 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
         if (deleting.current.has(id)) return;
         const latest = useConfigStore.getState().config;
         const channel = latest.channels.find((item) => item.id === id);
-        if (isPluginManagedChannel(id)) {
+        if (isPluginManagedChannel(channel || id)) {
             message.info("请在本机生成/插件里关闭");
             return;
         }
@@ -125,7 +125,7 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
     };
 
     const refreshChannelModels = async (channel: ModelChannel) => {
-        if (isTopazUpscaleChannel(channel)) return;
+        if (isPluginManagedChannel(channel) || isTopazUpscaleChannel(channel)) return;
         const connectionError = channelConnectionError(channel, null);
         if (connectionError) {
             message.error(`${channel.name || "当前渠道"}：${connectionError}`);
@@ -142,7 +142,7 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
             }
             const latestConfig = useConfigStore.getState().config;
             const latestChannel = latestConfig.channels.find((item) => item.id === channel.id);
-            if (!latestChannel) return;
+            if (!latestChannel || isPluginManagedChannel(latestChannel)) return;
             if (channelConnectionSignature(latestChannel) !== channelConnectionSignature(channel)) {
                 message.warning(`${latestChannel.name || "当前渠道"}的连接配置已改变，已忽略旧的拉取结果`);
                 return;
@@ -176,7 +176,7 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
     };
 
     const refreshAllModels = async () => {
-        const catalogChannels = userChannels.filter(channel => !isTopazUpscaleChannel(channel));
+        const catalogChannels = userChannels.filter(channel => !isTopazUpscaleChannel(channel) && !isPluginManagedChannel(channel));
         const runnable = catalogChannels.filter((channel) => !channelConnectionError(channel, null));
         const skipped = catalogChannels.filter((channel) => channelConnectionError(channel, null));
         if (!runnable.length) {
@@ -266,7 +266,7 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
                 actions={(
                     <div className="settings-pane-header-actions flex w-full gap-2 sm:w-auto sm:shrink-0">
                     {onOpenDiagnostics ? <Button className="h-10 flex-1 sm:h-8 sm:flex-none" icon={<Bug className="size-4" />} onClick={onOpenDiagnostics}>问题诊断</Button> : null}
-                    <Button className="h-10 flex-1 sm:h-8 sm:flex-none" icon={<RefreshCw className="size-4" />} loading={loadingChannelIds.includes("all")} disabled={loadingChannelIds.some((id) => id !== "all") || !userChannels.some(channel => !isTopazUpscaleChannel(channel))} onClick={() => void refreshAllModels()}>
+                    <Button className="h-10 flex-1 sm:h-8 sm:flex-none" icon={<RefreshCw className="size-4" />} loading={loadingChannelIds.includes("all")} disabled={loadingChannelIds.some((id) => id !== "all") || !userChannels.some(channel => !isTopazUpscaleChannel(channel) && !isPluginManagedChannel(channel))} onClick={() => void refreshAllModels()}>
                         拉取全部渠道模型
                     </Button>
                     <Button type="primary" className="relative h-10 flex-1 sm:h-8 sm:flex-none" icon={<Plus className="size-4" />} onClick={addChannel}>
@@ -279,7 +279,7 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
                 <div className="settings-channel-list space-y-2">
                     {userChannels.map((channel) => {
                         const topazUpscale = isTopazUpscaleChannel(channel);
-                        const pluginChannel = Boolean(channel.interfaceType && pluginServiceIds.has(channel.interfaceType));
+                        const pluginChannel = isPluginManagedChannel(channel) || Boolean(channel.interfaceType && pluginServiceIds.has(channel.interfaceType));
                         return (
                             <section key={channel.id} aria-labelledby={`channel-${channel.id}-title`} className="settings-channel p-2.5 sm:p-3">
                                 <div className="mb-2.5 flex flex-wrap items-start justify-between gap-2.5">
@@ -296,7 +296,7 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
                                         {!topazUpscale && !pluginChannel && <ChannelRequestAddressLines channel={channel} />}
                                     </div>
                                     <div className="flex w-full flex-wrap justify-end gap-2 sm:w-auto sm:shrink-0">
-                                        {!topazUpscale ? (
+                                        {!topazUpscale && !isPluginManagedChannel(channel) ? (
                                         <Button
                                             className="h-10 sm:h-8"
                                             size="small"
@@ -318,7 +318,7 @@ export function ChannelSettingsPane({ onOpenDiagnostics, onOpenModels }: Channel
                                         >
                                             编辑
                                         </Button>
-                                        {!isPluginManagedChannel(channel.id) && (
+                                        {!isPluginManagedChannel(channel) && (
                                             <Popconfirm classNames={{ root: "model-channel-delete-confirm" }} title="删除个人模型渠道？" description="该渠道关联的模型选择会同时移除。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onOpenChange={recordChannelDeleteConfirmOpen} onConfirm={() => deleteChannel(channel.id)}>
                                                     <Button
                                                         title="删除渠道"

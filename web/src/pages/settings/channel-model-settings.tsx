@@ -1,3 +1,4 @@
+import { isPluginManagedChannel } from "@/lib/plugin-managed-channel";
 import { useEffect, useRef, useState } from "react";
 import { Alert, App, Button, Input, Popconfirm, Segmented, Tag, Tooltip } from "antd";
 import { ReferenceMediaTransportFields } from "./reference-media-transport-fields";
@@ -21,19 +22,20 @@ import { currentModelConnectionReceipt, useModelConnectionTests } from "@/stores
 
 type ModelProfile = NonNullable<ModelChannel["modelProfiles"]>[number];
 
-export function ChannelModelSettings({
-    channel,
-    onChange,
-    draft = false,
-    compact = false,
-    focusModel,
-}: {
+type ChannelModelSettingsProps = {
     channel: ModelChannel;
     onChange: (profiles: ModelProfile[]) => void;
     draft?: boolean;
     compact?: boolean;
     focusModel?: { model: string; token: number } | null;
-}) {
+};
+
+export function ChannelModelSettings(props: ChannelModelSettingsProps) {
+    if (isPluginManagedChannel(props.channel)) return <p>模型与接口由插件管理。</p>;
+    return <EditableChannelModels {...props} />;
+}
+
+function EditableChannelModels({ channel, onChange, draft = false, compact = false, focusModel }: ChannelModelSettingsProps) {
     const { message } = App.useApp();
     const [search, setSearch] = useState("");
     const [testingModel, setTestingModel] = useState("");

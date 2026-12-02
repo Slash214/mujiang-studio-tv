@@ -30,7 +30,7 @@ func MujiangComfyUIChannel(config map[string]any) map[string]any {
 			"protocol": MujiangComfyUIChannelID, "authType": "none",
 		}
 		if profile["capability"] == "image" {
-			profile["capabilityConfig"] = mujiangImageCapability(id)
+			profile["capabilityConfig"] = MujiangImageCapability(id)
 		}
 		profiles = append(profiles, profile)
 	}
@@ -44,7 +44,7 @@ func MujiangComfyUIChannel(config map[string]any) map[string]any {
 	}
 }
 
-func mujiangImageCapability(id string) map[string]any {
+func MujiangImageCapability(id string) map[string]any {
 	sizes := []any{"2560x1440", "1440x2560", "2688x1536"}
 	if id == "moss-image-t2i-bbox" {
 		sizes = append(sizes, "1920x1088", "1088x1920", "1664x928", "928x1664", "1024x1024")
