@@ -1,5 +1,3 @@
-import { App } from "antd";
-import { isSceneMaster } from "@/mujiang/storyboard/scene-views";
 import { lazy, Suspense } from "react";
 import { ArrowLeftRight } from "lucide-react";
 
@@ -80,17 +78,8 @@ export function CanvasProjectStageOverlays(props: CanvasProjectStageOverlaysProp
     const { containerRef, viewport, viewportRef, size } = viewportState;
     const { fitCanvasContent, handleViewportChange, previewViewport, setZoomScale } = viewportController;
     const { nodes } = document;
-    const {modal}=App.useApp();
-    const chooseSceneReferences=(node:CanvasNodeData)=>{
-        const candidates=nodes.filter(n=>n.id!==node.id && isSceneMaster(n) && (n.metadata?.storageKey || n.metadata?.content));
-        let interiorId=node.metadata?.sceneInteriorId || "";
-        let palette=node.metadata?.scenePalette || "";
-        modal.confirm({title:"生成方位图",okText:"生成",cancelText:"取消",content:<div className="grid gap-2">
-            <label>反打图的室内场景参考<select className="block w-full" defaultValue={interiorId} onChange={e=>{interiorId=e.target.value}}>
-                <option value="">当前主图即为空间参考</option>{candidates.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}
-            </select></label><label>场景主色<input className="block w-full" defaultValue={palette} placeholder="例如白墙、红黄色带" onChange={e=>{palette=e.target.value}}/></label></div>,
-            onOk:()=>mediaTools.generateSceneViews(node,candidates.find(n=>n.id===interiorId),palette.trim())});
-    };
+    // 「场景包」对话框「参考室内图出方位」页签：用户在画布里选定室内参考与主色后出方位图。
+    const chooseSceneReferences=(node:CanvasNodeData,interior:CanvasNodeData|undefined,palette:string)=>mediaTools.generateSceneViews(node,interior,palette);
     const selectedNodeIds = pageUi((state) => state.selectedNodeIds);
     const nodeImageSettingsOpen = pageUi((state) => state.nodeImageSettingsOpen);
     const setDialogNodeId = pageUi((state) => state.setDialogNodeId);
@@ -233,7 +222,9 @@ export function CanvasProjectStageOverlays(props: CanvasProjectStageOverlaysProp
 
             {(() => {
                 const master = mediaTools.scenePackNodeId ? nodes.find((item) => item.id === mediaTools.scenePackNodeId) : undefined;
-                return master ? <ScenePackDialog master={master} nodes={nodes} onCancel={() => mediaTools.setScenePackNodeId(null)} onConfirm={(plan) => mediaTools.generateScenePack(master, plan)} /> : null;
+                return master ? <ScenePackDialog master={master} nodes={nodes} onCancel={() => mediaTools.setScenePackNodeId(null)} onConfirm={(plan) => mediaTools.generateScenePack(master, plan)}
+                    onChooseExisting={(interior, palette) => { mediaTools.setScenePackNodeId(null); void chooseSceneReferences(master, interior, palette); }}
+                    onAssign={(picks) => mediaTools.assignScenePack(master, picks)} /> : null;
             })()}
 
             {lightingNode?.metadata?.content ? (
@@ -388,7 +379,6 @@ export function CanvasProjectStageOverlays(props: CanvasProjectStageOverlaysProp
                 extractingVideoFrames={toolbarNode?.id === extractingVideoFramesNodeId}
                 extractingAudio={segmentRunningMode === "audio"}
                 trimmingVideo={inlineTrimRunning}
-                onSceneViews={chooseSceneReferences}
                 onCharacterSheet={mediaTools.createCharacterSheetNode}
                 onScenePack={readOnly ? undefined : (node) => mediaTools.setScenePackNodeId(node.id)}
                 onReversePrompt={mediaTools.createImageReversePromptNodes}

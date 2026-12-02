@@ -1,4 +1,3 @@
-import { isSceneMaster } from "@/mujiang/storyboard/scene-views";
 import type { ReactNode } from "react";
 import { Box, Brush, Camera, Copy, FileText, Globe2, Grid2x2, Layers, Lock, LockOpen, Maximize2, PencilLine, Crop, SlidersHorizontal, Smile, Sun, Upload, Scaling } from "lucide-react";
 
@@ -6,7 +5,7 @@ import type { CanvasNodeData } from "@/types/canvas";
 import type { NodeToolbarGroup } from "@/lib/canvas/tool-registry";
 import type { CanvasWorkflowContribution } from "@/lib/canvas/workflow-capability";
 
-type ImageNodeActionToolId = "copyPrompt" | "characterSheet" | "scenePack" | "sceneViews" | "reversePrompt" | "replace" | "resize" | "annotation" | "maskEdit" | "emotion" | "portraitTexture" | "crop" | "split" | "layerSplit" | "upscale" | "superResolve" | "angle" | "lighting" | "panorama" | "view";
+type ImageNodeActionToolId = "copyPrompt" | "characterSheet" | "scenePack" | "reversePrompt" | "replace" | "resize" | "annotation" | "maskEdit" | "emotion" | "portraitTexture" | "crop" | "split" | "layerSplit" | "upscale" | "superResolve" | "angle" | "lighting" | "panorama" | "view";
 
 type ImageToolHandlers = {
     onUpload: (node: CanvasNodeData) => void;
@@ -24,7 +23,6 @@ type ImageToolHandlers = {
     onPanorama: (node: CanvasNodeData) => void;
     onViewImage: (node: CanvasNodeData) => void;
     onCopyPrompt: (node: CanvasNodeData) => void;
-    onSceneViews?: (node:CanvasNodeData)=>void;
     onCharacterSheet: (node: CanvasNodeData) => void;
     onReversePrompt: (node: CanvasNodeData) => void;
     onScenePack?: (node: CanvasNodeData) => void;
@@ -64,7 +62,6 @@ const imageToolDefinitions: ImageToolDefinition[] = [
         order: 60,
         run: (node, handlers) => handlers.onReversePrompt(node),
     },
-    {id:"sceneViews",label:"出方位图",icon:()=> <Camera className="size-3.5"/>,group:"process",order:66,run:(node,handlers)=>handlers.onSceneViews?.(node)},
     {
         id: "characterSheet",
         section: "角色",
@@ -78,8 +75,8 @@ const imageToolDefinitions: ImageToolDefinition[] = [
     {
         id: "scenePack",
         section: "场景",
-        label: "生成场景包",
-        description: "以这张图为母版，生成反打、侧面、俯视等角度图",
+        label: "场景包",
+        description: "以这张图为母版生成新角度，或从画布选已有场景图出方位图",
         icon: () => <Box className="size-3.5" />,
         group: "process",
         order: 66,
@@ -235,7 +232,6 @@ const imageToolDefinitions: ImageToolDefinition[] = [
 
 export function buildImageToolbarTools(node: CanvasNodeData, handlers: ImageToolHandlers) {
     return imageToolDefinitions.filter(tool =>
-        (tool.id !== "sceneViews" || (handlers.onSceneViews && isSceneMaster(node))) &&
         (tool.id !== "scenePack" || handlers.onScenePack) &&
         (tool.id !== "layerSplit" || handlers.onLayerSplit)
     ).map((tool) => ({
