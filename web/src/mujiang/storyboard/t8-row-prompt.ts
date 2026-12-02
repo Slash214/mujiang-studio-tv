@@ -77,15 +77,18 @@ export function t8RowInput(row: StoryboardRow, script: CanvasNodeData, nodes: Ca
     return {input, referenceIds:selected.map(image=>image.nodeId),firstPanelNodeIds:selected.filter(image=>image.firstPanel).map(image=>image.nodeId)};
 }
 
+export const directorFallbackNotice = "文字模型暂不可用，已按分镜原文继续生成";
+
 type CompiledShot = {prompt:string;warning:string;endLedger:string};
 const compilations = new Map<string,Promise<CompiledShot>>();
-export async function compiledT8Row(input:ReturnType<typeof t8RowInput>["input"],previousLedger=""):Promise<CompiledShot> {
+export async function compiledT8Row(input:ReturnType<typeof t8RowInput>["input"],previousLedger="", sequence?: { useOriginal: boolean }):Promise<CompiledShot> {
     if (input.issues?.length) throw new Error(input.issues.join("；"));
     if (input.missingSceneViews.length) throw new Error("当前机位缺少场景角度图，请在场景母版图选择「图片工具 → 场景包」："+input.missingSceneViews.join("、"));
     const fallback = compileT8Prompt(input);
     const literal = {...fallback,endLedger:input.continuity?.end || input.blocking.exit || input.blocking.positions || fallback.prompt};
     if(input.override?.trim()) return {...literal,endLedger:fallback.prompt};
-    const {directorConfig,directShot}=await import("./director-llm");
+    if (sequence?.useOriginal) return literal;
+    const {directorConfig,directShot,DirectorModelError}=await import("./director-llm");
     const config=directorConfig();
     if(!config.textModel) return literal;
     const key=JSON.stringify([config.textModel,input,previousLedger]);
@@ -97,5 +100,11 @@ export async function compiledT8Row(input:ReturnType<typeof t8RowInput>["input"]
         if(compilations.size>=128) compilations.delete(compilations.keys().next().value!);
         compilations.set(key,running);
     }
-    return running;
+    try {
+        return await running;
+    } catch (error) {
+        if (!sequence || !(error instanceof DirectorModelError)) throw error;
+        sequence.useOriginal = true;
+        return literal;
+    }
 }

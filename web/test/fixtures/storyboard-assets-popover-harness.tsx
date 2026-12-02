@@ -1,3 +1,6 @@
+import { ContinuityReplayButton } from "@/mujiang/storyboard/continuity-replay-button";
+import { makeRevisionNode } from "@/mujiang/storyboard/continuity-replay";
+import { continuityPlan } from "@/mujiang/storyboard/continuity";
 import { ContinuityButton } from "@/mujiang/storyboard/continuity-button";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
@@ -60,6 +63,21 @@ const scriptNode: CanvasNodeData = {
 
 const noop = () => {};
 
+function ReplayHarness() {
+    const [submitted,setSubmitted]=useState("");
+    const images=["旧甲","旧乙","新甲","新乙"].map(id=>({...assetNode,id,title:id,metadata:{...assetNode.metadata,storageKey:"resource:"+id}}));
+    const row={...sampleRow, videoNodeId:"owner",assetBindings:images.slice(2).map(n=>({nodeId:n.id,role:"prop" as const,priority:10}))};
+    const script={...scriptNode,metadata:{storyboard:{...scriptNode.metadata!.storyboard!,rows:[row]}}};
+    const timeline=continuityPlan([row],[row.id],[124],{byShot:new Map([[row.id,["旧甲","旧乙"]]])});
+    const owner:CanvasNodeData={...assetNode,id:"owner",type:CanvasNodeType.Video,metadata:{storageKey:"resource:clip",
+        continuityJob:{scriptId:script.id,outputIds:["owner"],delivered:true,timeline,
+            images:images.slice(0,2).map(n=>({id:n.id,name:n.title,type:"image/png",dataUrl:"",storageKey:n.metadata.storageKey}))}}};
+    const nodes=[script,owner,...images];
+    return <><ContinuityReplayButton nodes={nodes} connections={[]} scriptId={script.id} rowId={row.id} disabled={false}
+        onSubmit={edit=>setSubmitted(makeRevisionNode(nodes,script.id,edit).metadata!.continuityJob!.timeline.shots[0].referenceNodeIds!.join(","))}/>
+        <output data-testid="replay-refs">{submitted}</output></>;
+}
+
 function Harness() {
     const [bindings, setBindings] = useState<StoryboardAssetBinding[]>([]);
     const [canvasClicks, setCanvasClicks] = useState(0);
@@ -75,6 +93,7 @@ function Harness() {
                 <App>
                 <button onClick={()=>setChosen(rows.map(r=>r.id))}>选中第5镜</button>
                 <ContinuityButton rows={rows} nodes={[]} selected={chosen} disabled={false} onGenerate={(ids,frames,cuts)=>setSubmitted(JSON.stringify({ids,frames,cuts}))}/>
+                <ReplayHarness />
                 <output data-testid="continuity-submission">{submitted}</output>
                 <div
                     data-testid="canvas-surface"

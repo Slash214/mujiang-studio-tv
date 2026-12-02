@@ -30,7 +30,7 @@ import { captureRows } from "@/mujiang/storyboard/continuity-current";
 import { groupsAtCuts } from "@/mujiang/storyboard/continuity-groups";
 import { continuityPlan, hasIncompleteContinuityRun } from "@/mujiang/storyboard/continuity";
 import { makeRevisionNode, type ShotRevision } from "@/mujiang/storyboard/continuity-replay";
-import { compiledT8Row, t8RowInput } from "@/mujiang/storyboard/t8-row-prompt";
+import { compiledT8Row, directorFallbackNotice, t8RowInput } from "@/mujiang/storyboard/t8-row-prompt";
 import { H3_ALLROUND_WORKFLOW_ID, workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
 import { continuityModel } from "@/mujiang/storyboard/continuity-model";
 import { storyboardCostTargets } from "@/lib/canvas/canvas-storyboard-cost";
@@ -603,6 +603,7 @@ export function useCanvasStoryboard({
         let offset = 0;
         const occupied = [...nodesRef.current];
         const prepared = [];
+        const sequence = { useOriginal: false };
         for (const [batchIndex, ordered] of groups.entries()) {
             const first = ordered[0]!;
             const groupFrames = frames.slice(offset, offset + ordered.length);
@@ -625,7 +626,7 @@ export function useCanvasStoryboard({
             }
             const timeline = continuityPlan(rows, ordered.map(row=>row.id), groupFrames, {firstFrameNodeId:first.imageNodeId, byShot});
             const prompts: Awaited<ReturnType<typeof compiledT8Row>>[] = [];
-            for (const {input} of inputs) prompts.push(await compiledT8Row(input,prompts.at(-1)?.endLedger));
+            for (const {input} of inputs) prompts.push(await compiledT8Row(input,prompts.at(-1)?.endLedger,sequence));
             timeline.shots.forEach((shot,i)=>{shot.prompt = prompts[i].prompt;});
             timeline.firstPanelNodeIds = [...new Set(inputs.flatMap(item=>item.firstPanelNodeIds))];
             const firstVideo = nodesRef.current.find(node => node.id === first.videoNodeId);
@@ -668,7 +669,8 @@ export function useCanvasStoryboard({
             throw new Error("生成队列未接受连续段，请检查正在运行的批次");
         }
         setConnections(edges);
-        message.success(`已将 ${rowIds.length} 个分镜按 ${groups.length} 批加入队列`);
+        if (sequence.useOriginal) message.warning(directorFallbackNotice);
+        else message.success(`已将 ${rowIds.length} 个分镜按 ${groups.length} 批加入队列`);
     }, [effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, modal, nodesRef, connectionsRef, setConnections, domainProjectId, projectDefaults.data, reviewRowAnchor]);
 
     const regenerateContinuousShot = useCallback((scriptId:string, edit:ShotRevision) => {

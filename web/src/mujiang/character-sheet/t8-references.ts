@@ -5,6 +5,10 @@ type Reference = { originalNodeId: string; nodeId: string; firstPanel?: true };
 type Subject = CharacterTraits & { name: string; nodeId?: string; description?: string };
 
 const sheetSuffix = /[_·\s-]*四视图(?:角色卡)?$/u;
+export function isT8CharacterSheet(node: CanvasNodeData) {
+    return Boolean(node.metadata?.characterSheetSourceId || sheetSuffix.test(node.title || ""));
+}
+
 function nameOf(node: CanvasNodeData) {
     return (node.title || "").replace(/^角色[_·\s-]*/u, "").replace(sheetSuffix, "").replace(/[_·\s-]+(?:全身图|全身像|半身图|半身像|定妆图|定妆照|角色原图)$/u, "").trim();
 }
@@ -21,7 +25,7 @@ export function resolveT8References(row: StoryboardRow, nodes: readonly CanvasNo
     for (const id of [...orderedIds, ...cast.flatMap(c => c.characterImageNodeId ? [c.characterImageNodeId] : [])]) {
         const node = byId.get(id);
         if (!node || node.type !== CanvasNodeType.Image) continue;
-        const isSheet = !!node.metadata?.characterSheetSourceId || sheetSuffix.test(node.title || "");
+        const isSheet = isT8CharacterSheet(node);
         const linked = isSheet ? byId.get(node.metadata?.characterSheetSourceId || "") : undefined;
         const named = isSheet && !ready(linked) ? orderedIds.map(other => byId.get(other)).find(other => ready(other)
             && !!other && !other.metadata?.characterSheetSourceId && !sheetSuffix.test(other.title)

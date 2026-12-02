@@ -1,5 +1,6 @@
-import { revisionDifferences } from "./continuity-current";
-import { Alert, Button, Checkbox, Input, Modal, Select } from "antd";
+import { bindingSignature, revisionDifferences } from "./continuity-current";
+import { AppModal } from "@/components/ui/product/app-modal";
+import { Alert, Button, Checkbox, Input, Select } from "antd";
 import { useState } from "react";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
 import { savedSequence, type ShotRevision } from "./continuity-replay";
@@ -26,11 +27,14 @@ export function ContinuityReplayButton({ nodes, connections, scriptId, rowId, di
     const targetRefs = (shot?.referenceNodeIds ?? []).map((id,i) => ({
         value:i,label:`参考图 ${i+1} · ${nodes.find(node=>node.id===id)?.title ?? "原任务图片"}`,
     }));
-    if (saved?.index === 0 && saved.job.timeline.firstFrameNodeId) targetRefs.push({value:-1,label:"首帧图"});
+    const legacyFirst = saved?.job.timeline.shots.every(part => !part.referenceNodeIds) && (saved.job.images?.[0] || saved.owner.metadata?.videoStartFrameNodeId);
+    if (saved?.index === 0 && (saved.job.timeline.firstFrameNodeId || legacyFirst)) targetRefs.push({value:-1,label:"首帧图"});
+    if (!targetRefs.length) targetRefs.push({value:0,label:"参考图 1"});
+    const choices = nodes.filter(n=>n.type===CanvasNodeType.Image && n.metadata?.storageKey?.startsWith("resource:")).map(n=>({value:n.id,label:n.title}));
     const start = () => {
         if (!shot) return;
         setError("");
-        setEdit({rowId:shot.id,prompt:shot.prompt,referenceIndex:targetRefs[0]?.value});
+        setEdit({rowId:shot.id,prompt:shot.prompt});
     };
     const confirm = () => {
         if (!edit) return;
@@ -39,7 +43,7 @@ export function ContinuityReplayButton({ nodes, connections, scriptId, rowId, di
     };
     return <>
         <Button disabled={disabled || !shot} onClick={start}>单段重生成</Button>
-        <Modal title={`重生成镜头 ${shot?.shotNumber ?? ""}`} open={Boolean(edit)} onCancel={()=>setEdit(undefined)} onOk={confirm} okText="重生成此段">
+        <AppModal scrollBody title={`重生成镜头 ${shot?.shotNumber ?? ""}`} open={Boolean(edit)} onCancel={()=>setEdit(undefined)} onOk={confirm} okText="重生成此段">
             <p>会重跑整条连续段，约需 {minutes} 分钟 GPU（按本机采样帧数估算，排队另计）。沿用种子 {saved?.job.timeline.rootSeed}，交付时只替换所选镜头。</p>
             {legacy && <Alert message="旧任务只保存了提交给模型的提示词和采样帧数。无法逐字核对当时的分镜原文，可手动选择读取当前行。若多镜均有调整，请使用「生成连续段」。"/>}
             {(changed.length>0 || legacy) && <section className="my-3"><strong>与保存任务的差异</strong>
@@ -52,22 +56,27 @@ export function ContinuityReplayButton({ nodes, connections, scriptId, rowId, di
                             {JSON.stringify(item.previous.ids)===JSON.stringify([...(item.current.first?[item.current.first]:[]),...item.current.refs]) && JSON.stringify(item.previous.keys)!==JSON.stringify(item.current.keys) && "（节点素材已更换）"}</li>}
                     </ul>}</div>)}
                 {multiple ? <Alert type="warning" message="其他分镜也有修改。要采用这些修改，请改用「生成连续段」。"/> :
-                    selected?.current && edit && <Checkbox checked={!!edit.useCurrent} onChange={e=>setEdit({...edit,useCurrent:e.target.checked,expectedCurrent:JSON.stringify(selected.current)})}>使用分镜表当前内容</Checkbox>}
+                    selected?.current && edit && <Checkbox checked={!!edit.useCurrent} onChange={e=>setEdit({...edit,useCurrent:e.target.checked,currentBindings:undefined,expectedCurrent:JSON.stringify(selected.current)})}>使用分镜表当前内容</Checkbox>}
             </section>}
             {edit?.useCurrent && selected?.current && <div className="whitespace-pre-wrap">{selected.current.prompt}<p>交付 {(selected.frames/24).toFixed(2)} 秒 · 首帧与参考图 {selected.current.keys.length} 张</p></div>}
             {edit && !edit.useCurrent && <>
                 <label>目标镜头提示词<Input.TextArea autoSize={{minRows:3,maxRows:10}} value={edit.prompt} onChange={e=>setEdit({...edit,prompt:e.target.value})}/></label>
-                {targetRefs.length > 1 && <label className="mt-3 block">替换位置
-                    <Select className="w-full" aria-label="替换位置" value={edit.referenceIndex} options={targetRefs}
-                        onChange={referenceIndex=>setEdit({...edit,referenceIndex})}/>
-                </label>}
-                <label className="mt-3 block">更换参考图
-                    <Select className="w-full" aria-label="更换参考图" allowClear placeholder="沿用原参考图" value={edit.imageId}
-                        options={nodes.filter(n=>n.type===CanvasNodeType.Image && n.metadata?.storageKey?.startsWith("resource:")).map(n=>({value:n.id,label:n.title}))}
-                        onChange={imageId=>setEdit({...edit,imageId})}/>
-                </label>
+                {selected?.current && <Checkbox checked={!!edit.currentBindings} onChange={e=>setEdit({...edit,
+                    currentBindings:e.target.checked ? bindingSignature(selected.current!) : undefined})}>
+                    按分镜表当前绑定全部替换
+                </Checkbox>}
+                {edit.currentBindings && selected?.current ? <p>本镜参考图：{labels([...(selected.current.first ? [selected.current.first] : []),...selected.current.refs])}</p>
+                    : targetRefs.map(slot=><label key={slot.value} className="mt-3 block">{slot.label}
+                        <Select className="w-full" aria-label={slot.label} allowClear placeholder="沿用原图" value={edit.replacements?.[slot.value]} options={choices}
+                            onChange={(id:string | undefined)=>{
+                                const replacements={...edit.replacements};
+                                if(id) replacements[slot.value]=id;
+                                else delete replacements[slot.value];
+                                setEdit({...edit,replacements});
+                            }}/>
+                    </label>)}
             </>}
             {error && <Alert type="error" message={error} className="mt-3"/>}
-        </Modal>
+        </AppModal>
     </>;
 }
