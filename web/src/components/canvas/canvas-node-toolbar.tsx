@@ -58,6 +58,7 @@ type CanvasNodeToolbarProps = {
     extractingVideoFrames: boolean;
     extractingAudio: boolean;
     trimmingVideo: boolean;
+    onSceneViews?: (node:CanvasNodeData)=>void;
     onCharacterSheet: (node: CanvasNodeData) => void;
     onReversePrompt: (node: CanvasNodeData) => void;
     onScenePack?: (node: CanvasNodeData) => void;
@@ -110,6 +111,7 @@ export function CanvasNodeToolbar({
     extractingVideoFrames,
     extractingAudio,
     trimmingVideo,
+    onSceneViews,
     onCharacterSheet,
     onReversePrompt,
     onScenePack,
@@ -242,7 +244,8 @@ export function CanvasNodeToolbar({
         onPanorama,
         onViewImage,
         onCopyPrompt: copyImagePrompt,
-        onCharacterSheet,
+        onSceneViews,
+    onCharacterSheet,
         onReversePrompt,
         onScenePack,
     });
@@ -355,7 +358,7 @@ export function CanvasNodeToolbar({
             ...(isImage ? allTools.filter((tool) => tool.id === "reversePrompt") : []),
         ]
         : isImage
-          ? [...inGroup("process").filter((tool) => ["crop", "annotation", "layerSplit", "split", "characterSheet"].includes(tool.id)), ...allTools.filter((tool) => tool.id === "reversePrompt")]
+          ? [...inGroup("process").filter((tool) => ["crop", "annotation", "layerSplit", "split", "characterSheet", "sceneViews"].includes(tool.id)), ...allTools.filter((tool) => tool.id === "reversePrompt")]
           : inGroup("process");
     const allWorkspaceTools = inGroup("workspace");
     const workspaceTools = narrow ? [] : allWorkspaceTools;

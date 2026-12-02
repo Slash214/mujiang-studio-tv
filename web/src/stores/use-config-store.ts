@@ -1,3 +1,4 @@
+import { isPluginManagedChannel } from "@/lib/plugin-managed-channel";
 import { useMemo } from "react";
 import { isDedicatedMediaToolCapability, sanitizeMediaCapabilities, type MediaCapabilities } from "@/lib/media-capabilities";
 import { create } from "zustand";
@@ -495,7 +496,7 @@ function protocolAllowsCapability(protocol: ModelProtocol | undefined, capabilit
 // channels the request protocol is what the user configured, so the
 // capability follows it instead of inventing a different wire protocol.
 function reconcileChannelModelProfiles(channel: ModelChannel): ModelChannel {
-    if (!channel.modelProfiles?.length) return channel;
+    if (isPluginManagedChannel(channel) || !channel.modelProfiles?.length) return channel;
     let changed = false;
     const modelProfiles = channel.modelProfiles.map((raw) => {
         const profile = raw, capability = modelProtocolCapability(profile.protocol);

@@ -23,6 +23,11 @@ import { fitNodeSize } from "@/lib/canvas/canvas-node-size";
 import { buildFullImageEmotionEdit } from "@/lib/canvas/canvas-emotion";
 import { DEFAULT_PORTRAIT_TEXTURE_SETTINGS } from "@/lib/canvas/canvas-portrait-texture";
 import { buildCharacterSheetDraft } from "@/mujiang/character-sheet/create-node";
+import { exteriorSceneTitle, reverseInteriorGuide, sceneViews, sceneViewPrompt, type SceneDirection } from "@/mujiang/storyboard/scene-views";
+import { editId, localTextToImage } from "@/mujiang/comfyui/image-workflows";
+import { pluginModelId, COMFYUI_PLUGIN_CHANNEL_ID } from "@/mujiang/comfyui/contract";
+import { persistSceneViewNode } from "@/mujiang/storyboard/persist-scene-view";
+import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import { characterSheetModel } from "@/mujiang/character-sheet/generation";
 import { getCharacterSheetPreset } from "@/services/api/character-sheet-preset";
 import { submitScenePack, type ScenePackPlan } from "@/mujiang/scene-pack/submit";
@@ -76,6 +81,7 @@ export function buildReversePromptNodePair(node: CanvasNodeData, textModel?: str
 export type UseCanvasImageToolsOptions = {
     pageUi: CanvasPageUiStoreHook;
     projectId: string;
+    domainProjectId?: string;
     nodesRef: { current: CanvasNodeData[] };
     setNodes: Dispatch<SetStateAction<CanvasNodeData[]>>;
     setConnections: Dispatch<SetStateAction<CanvasConnection[]>>;
@@ -89,7 +95,7 @@ export type UseCanvasImageToolsOptions = {
 };
 
 export function useCanvasImageTools({
-    pageUi, projectId, nodesRef, setNodes, setConnections, setRunningNodeId,
+    pageUi, projectId, domainProjectId, nodesRef, setNodes, setConnections, setRunningNodeId,
     startGenerationRequest, finishGenerationRequest, bindGenerationTask, beginMediaOperation, persistMediaNodes, message,
 }: UseCanvasImageToolsOptions) {
     const effectiveConfig = useEffectiveConfig();
@@ -274,7 +280,7 @@ export function useCanvasImageTools({
         }
     }, [beginMediaOperation, pageUi, projectId, message, persistMediaNodes, setConnections, setNodes]);
 
-    const generateImageEditNode = useCallback(async (node: CanvasNodeData, payload: Omit<CanvasImageMaskEditPayload, "maskDataUrl"> & { maskDataUrl?: string; title?: string; editType?: "mask" | "angle" | "emotion"; nodeMetadata?: Partial<CanvasNodeMetadata>; onAccepted?: () => void }): Promise<boolean> => {
+    const generateImageEditNode = useCallback(async (node: CanvasNodeData, payload: Omit<CanvasImageMaskEditPayload, "maskDataUrl"> & { maskDataUrl?: string; title?: string; editType?: "mask" | "angle" | "emotion"; sceneReference?:CanvasNodeData; nodeMetadata?: Partial<CanvasNodeMetadata>; onAccepted?: () => void }): Promise<boolean> => {
         const operation = beginMediaOperation();
         if (!operation.isCurrent()) return false;
         try {
@@ -321,7 +327,10 @@ export function useCanvasImageTools({
             if (!styleExecution) return false;
             const { prompt: effectivePrompt, metadata: styleMetadata } = styleExecution;
             const requestedCount = Math.max(1, Number(generationConfig.count) || 1);
-            const generationMetadata = buildImageGenerationMetadata("edit", generationConfig, requestedCount, [source]);
+            const extra=payload.sceneReference && nodeReferenceImage(payload.sceneReference);
+            if(payload.sceneReference && !extra)throw new Error("室内场景参考图不可用");
+            const references=extra ? [source,extra] : [source];
+            const generationMetadata = buildImageGenerationMetadata("edit", generationConfig, requestedCount, references);
             let uploadedMaskKey: string | undefined;
             if (payload.maskDataUrl && !payload.nodeMetadata?.emotionEdit) {
                 try {
@@ -373,10 +382,13 @@ export function useCanvasImageTools({
                     batchRootId: rootId, ...generationMetadata, ...styleMetadata, ...extraNodeMetadata, taskOutputIndex: index % editPlan.outputsPerRequest,
                 },
             }));
+            const sourceConnections = references.map(ref => ({ id: nanoid(), fromNodeId: ref.id, toNodeId: rootId }));
+            const isSceneView = Boolean(extraNodeMetadata.sceneDirection && extraNodeMetadata.sceneMasterId);
+            if (isSceneView) await operation.wait(persistSceneViewNode(projectId, rootNode, sourceConnections));
             setRunningNodeId(rootId);
             nodesRef.current = [...nodesRef.current, rootNode, ...childNodes];
             setNodes((current) => [...current, rootNode, ...childNodes]);
-            setConnections((current) => [...current, { id: nanoid(), fromNodeId: node.id, toNodeId: rootId }, ...childIds.map((childId) => ({ id: nanoid(), fromNodeId: rootId, toNodeId: childId }))]);
+            setConnections((current) => [...current, ...sourceConnections, ...childIds.map((childId) => ({ id: nanoid(), fromNodeId: rootId, toNodeId: childId }))]);
             pageUi.getState().setSelectedNodeIds(new Set([rootId, ...childIds]));
             pageUi.getState().setSelectedConnectionId(null);
             pageUi.getState().setDialogNodeId(rootId);
@@ -393,9 +405,9 @@ export function useCanvasImageTools({
                     try {
                         const result = await operation.wait(runBackendCanvasGenerationTask({
                             projectId, nodeId: targetId, mode: "image", prompt: effectivePrompt,
-                            config: { ...generationConfig, count: String(editPlan.outputsPerRequest) }, referenceImages: [source],
+                            config: { ...generationConfig, count: String(editPlan.outputsPerRequest) }, referenceImages: references,
                             mask: maskReference,
-                            signal: controller.signal, metadata: { sourceNodeId: node.id, edit: editKind, outputNodeIds, ...(localComposite ? { maskEditMode: "local-composite" } : {}), ...(extraNodeMetadata.emotionEdit ? { emotion: extraNodeMetadata.emotionEdit } : {}), ...styleMetadata },
+                            signal: controller.signal, metadata: { sourceNodeId: node.id, edit: editKind, outputNodeIds, ...(isSceneView && selectedModel === pluginModelId(editId) ? { providerOptions: { [COMFYUI_PLUGIN_CHANNEL_ID]: { anchor_layout: false } } } : {}), ...(localComposite ? { maskEditMode: "local-composite" } : {}), ...(extraNodeMetadata.emotionEdit ? { emotion: extraNodeMetadata.emotionEdit } : {}), ...styleMetadata },
                             onTaskCreated: (task) => operation.run(() => outputNodeIds.forEach((id) => bindGenerationTask(id, task))),
                         }));
                         for (const [outputIndex, targetId] of outputNodeIds.entries()) {
@@ -422,7 +434,17 @@ export function useCanvasImageTools({
                                 if (item.id !== rootId || requestedCount <= 1 || item.metadata?.primaryImageId) return item;
                                 return { ...item, width: size.width, height: size.height, metadata: { ...item.metadata, ...imageMetadata(uploaded), primaryImageId: targetId, status: NODE_STATUS_SUCCESS } };
                             }));
-                            await operation.wait(persistMediaNodes([finalizedNode], [], {}));
+                            if (isSceneView) {
+                                const binding = await operation.wait(ensureCanvasNodeAsset({ canvasId: projectId, domainProjectId, node: finalizedNode, source: "canvas-manual", taskId: finalizedNode.metadata.taskId }));
+                                const output: CanvasNodeMetadata = {
+                                    ...imageMetadata(uploaded),
+                                    ...(binding.confirmed ? { assetId: binding.assetId } : {}),
+                                    ...(finalizedNode.metadata.taskId ? { taskId: finalizedNode.metadata.taskId, taskStatus: "succeeded", taskProgress: 100 } : {}),
+                                };
+                                await operation.wait(persistSceneViewNode(projectId, rootNode, sourceConnections, output));
+                            } else {
+                                await operation.wait(persistMediaNodes([finalizedNode], [], {}));
+                            }
                             hasSuccess = true;
                             completedOutputIds.add(targetId);
                         }
@@ -433,7 +455,7 @@ export function useCanvasImageTools({
                         const failure = canvasGenerationFailureMetadata(error, {
                             mode: "image",
                             prompt: effectivePrompt,
-                            referenceImages: [source],
+                            referenceImages: references,
                             ...(maskReference ? { mask: maskReference } : {}),
                         });
                         const details = failure.errorDetails || generationErrorMessage(error);
@@ -461,9 +483,16 @@ export function useCanvasImageTools({
                             return { ...item, metadata: { ...item.metadata, status: NODE_STATUS_IDLE, errorDetails: undefined } };
                         });
                     });
-                    return !payload.nodeMetadata?.scenePack;
+                    return !isSceneView && !payload.nodeMetadata?.scenePack;
                 }
-                if (failureCount > 0) message.error(hasSuccess ? "部分局部编辑失败" : representativeError || "局部编辑失败");
+                if (failureCount > 0) {
+                    if (isSceneView && !hasSuccess) {
+                        await operation.wait(persistSceneViewNode(projectId, rootNode, sourceConnections, {
+                            status: NODE_STATUS_ERROR, errorDetails: representativeError || "方位图生成失败",
+                        }));
+                    }
+                    message.error(hasSuccess ? "部分局部编辑失败" : representativeError || "局部编辑失败");
+                }
                 setNodes((current) => current.map((item) => {
                     if (item.id !== rootId) return item;
                     return {
@@ -481,12 +510,12 @@ export function useCanvasImageTools({
                     setRunningNodeId(null);
                 }
             }
-            return payload.nodeMetadata?.scenePack ? hasSuccess : true;
+            return isSceneView || payload.nodeMetadata?.scenePack ? hasSuccess : true;
         } catch (error) {
             if (operation.isCurrent()) throw error;
             return false;
         }
-    }, [beginMediaOperation, pageUi, bindGenerationTask, effectiveConfig, finishGenerationRequest, isAiConfigReady, message, nodesRef, persistMediaNodes, projectId, resolveImageEditStyle, setConnections, setNodes, setRunningNodeId, startGenerationRequest]);
+    }, [beginMediaOperation, pageUi, bindGenerationTask, effectiveConfig, finishGenerationRequest, isAiConfigReady, message, nodesRef, persistMediaNodes, projectId, domainProjectId, resolveImageEditStyle, setConnections, setNodes, setRunningNodeId, startGenerationRequest]);
 
     const upscaleImageNode = useCallback(async (node: CanvasNodeData, params: CanvasImageUpscaleParams) => {
         const operation = beginMediaOperation();
@@ -512,6 +541,32 @@ export function useCanvasImageTools({
         }
     }, [beginMediaOperation, pageUi, projectId, persistMediaNodes, setConnections, setNodes]);
 
+    const generateSceneViews = useCallback(async (node: CanvasNodeData, interior?:CanvasNodeData,palette="") => {
+        if(exteriorSceneTitle(node.title) && !interior){message.error("请指定同一地点的室内场景图，再生成店外反打");return;}
+        setNodes(current=>current.map(n=>n.id===node.id?{...n,metadata:{...n.metadata,scenePalette:palette,sceneInteriorId:interior?.id}}:n));
+        const localSource = localTextToImage(node.metadata?.model);
+        const model = localSource ? pluginModelId(editId) : undefined;
+        if (model && !effectiveConfig.channels.some(channel => channel.id === COMFYUI_PLUGIN_CHANNEL_ID && channel.models.includes(editId))) {
+            message.error("请在本机生成中启用 H3-Image 多图参考编辑，再生成方位图");
+            return;
+        }
+        try {
+            for (const direction of Object.keys(sceneViews) as SceneDirection[]) {
+                const exists = nodesRef.current.some(n => n.metadata?.sceneMasterId === node.id && n.metadata.sceneDirection === direction && n.metadata.scenePalette===palette && (direction!=="reverse" || n.metadata.sceneInteriorId===interior?.id) && (n.metadata.storageKey || n.metadata.status === "loading"));
+                if (exists) continue;
+                const succeeded = await generateImageEditNode(node, {
+                    sceneReference:direction==="reverse" ? interior : undefined,
+                    prompt: [sceneViewPrompt(node,direction),palette && "场景设定主色："+palette,direction==="reverse" && interior && reverseInteriorGuide].filter(Boolean).join("\n"),
+                    title: node.title + "_" + sceneViews[direction],
+                    nodeMetadata: { sceneMasterId: node.id, sceneDirection: direction, scenePalette:palette, sceneInteriorId:direction==="reverse"?interior?.id:undefined },
+                    generationConfig: { count: "1", size: "16:9", ...(model ? { model } : {}) },
+                });
+                if (!succeeded) break;
+            }
+        } catch (error) {
+            message.error(generationErrorMessage(error));
+        }
+    }, [effectiveConfig.channels, generateImageEditNode, message, nodesRef,setNodes]);
     const generateAngleNode = useCallback(async (node: CanvasNodeData, params: CanvasImageAngleParams) => {
         return generateImageEditNode(node, {
             prompt: buildAnglePrompt(params),
@@ -579,7 +634,7 @@ export function useCanvasImageTools({
     return {
         clearDeletedImageNodes, angleNodeId, lightingNodeId, emotionNodeId, annotationNodeId,
         createCharacterSheetNode, createImageReversePromptNodes, openPortraitTextureEditor, cropImageNode, cropNodeId,
-        generateAngleNode, generateLightingNode, maskEditImageNode: generateImageEditNode, maskEditNodeId, saveAnnotatedImageNode,
+        generateSceneViews, generateAngleNode, generateLightingNode, maskEditImageNode: generateImageEditNode, maskEditNodeId, saveAnnotatedImageNode,
         scenePackNodeId, setScenePackNodeId, generateScenePack,
         setAngleNodeId, setLightingNodeId, generateEmotionNode, setEmotionNodeId, setAnnotationNodeId,
         setCropNodeId, setMaskEditNodeId, setUpscaleNodeId, splitImageNode, upscaleImageNode, upscaleNodeId,

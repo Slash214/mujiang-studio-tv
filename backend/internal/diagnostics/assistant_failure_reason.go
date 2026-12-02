@@ -19,6 +19,8 @@ func AssistantFailureReasonCodes() []string {
 		"upstream_eof_before_first_byte",
 		"provider_rate_limited",
 		"provider_unavailable",
+		"model_auth_failed",
+		"model_request_timeout",
 		"provider_quota_exhausted",
 		"model_network_error",
 	}

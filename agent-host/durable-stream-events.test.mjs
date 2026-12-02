@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { durableLifecycleState, durableRetryReason, durableStreamEvents } from './durable-session-owner.mjs';
-import { createDurableTurnProjection, durableReasoningSegments, durableTurnReplyText } from './durable-turn-projection.mjs';
+import { publicDurableTurn, durableCompletion, createDurableTurnProjection, durableReasoningSegments, durableTurnReplyText } from './durable-turn-projection.mjs';
 
 const SECRET = 'sk-synthetic-upstream-secret';
 /** 供应商给的签名与不透明载荷：可以留在官方记录里，但绝不能进展示投影。 */
@@ -310,4 +310,20 @@ describe('latest transient progress kept for history polling', () => {
     expect(durableLifecycleState(retry, { type: 'snapshot', entries: [], tools: [] })).toBeNull();
     expect(durableLifecycleState(null, { type: 'snapshot', entries: [], tools: [], generation: { attempt: 1, retry: { at: 1, error: 'stream idle timeout' } } })).toEqual(retry);
   });
+});
+
+test('失败回合保留实际渠道和模型、五类原因，公共投影移除上游原文', () => {
+  const originalModel=process.env.BEEFTV_AGENT_MODEL, originalChannel=process.env.BEEFTV_AGENT_CHANNEL_NAME;
+  try {
+    process.env.BEEFTV_AGENT_MODEL='test-text'; process.env.BEEFTV_AGENT_CHANNEL_NAME='测试渠道';
+    for (const [detail,reason] of [['401 Unauthorized','model_auth_failed'],['HTTP 500 internal server error','provider_unavailable'],['429 too many requests','provider_rate_limited'],['ETIMEDOUT','model_request_timeout'],['ECONNREFUSED','model_network_error']]) {
+      const turn=durableCompletion({status:'failed',reason:'model_error',detail},null,null);
+      expect(turn.errorReason).toBe(reason);
+      expect(publicDurableTurn({...turn,failedModel:{...turn.failedModel,other:'excluded'}}).failedModel).toEqual({id:'test-text',channelName:'测试渠道'});
+      expect(publicDurableTurn(turn).error).not.toContain(detail);
+    }
+  } finally {
+    if(originalModel===undefined) delete process.env.BEEFTV_AGENT_MODEL; else process.env.BEEFTV_AGENT_MODEL=originalModel;
+    if(originalChannel===undefined) delete process.env.BEEFTV_AGENT_CHANNEL_NAME; else process.env.BEEFTV_AGENT_CHANNEL_NAME=originalChannel;
+  }
 });

@@ -78,8 +78,13 @@ test("clicking + 关联 opens the Popover, keeps it open without double-toggling
     expect(await page.getByTestId("canvas-clicks").textContent()).toBe("0");
 
     // Clicking a candidate inside the Popover binds the asset while keeping the Popover open
+    await page.getByRole("combobox", { name: "绑定角色" }).selectOption("weapon");
     await page.getByRole("button", { name: /林岚定妆照/ }).click();
-    expect(await page.getByTestId("binding-count").textContent()).toBe("1");
+    expect(await page.getByRole("button", { name: "预览林岚定妆照" }).textContent()).toContain("武");
+    await page.getByRole("combobox", { name: "绑定角色" }).selectOption("motion");
+    await page.getByRole("button", { name: /转身参考/ }).click();
+    expect(await page.getByRole("button", { name: "预览转身参考" }).textContent()).toContain("动");
+    expect(await page.getByTestId("binding-count").textContent()).toBe("2");
     expect(await heading.isVisible()).toBe(true);
 
     // Clicking + 关联 a second time closes the Popover cleanly

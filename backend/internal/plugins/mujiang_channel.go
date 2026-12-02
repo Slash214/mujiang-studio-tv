@@ -3,16 +3,33 @@ package plugins
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"maps"
 	"os"
 	"reflect"
 
+	"infinite-canvas/backend/internal/protocol"
 	"infinite-canvas/backend/internal/workspace"
 )
 
 func (c *Runtime) upgradeMujiangChannel() error {
 	const id = workspace.MujiangComfyUIChannelID
-	if record, ok := c.plugins[id]; !ok || record.Source != OriginOfficial {
+	record, ok := c.plugins[id]
+	if !ok || record.Source != OriginOfficial {
+		return nil
+	}
+	var manifest protocol.Manifest
+	if err := json.Unmarshal(record.Raw, &manifest); err != nil {
+		return err
+	}
+	var provider *protocol.ManifestProvider
+	for i := range manifest.Contributes.Providers {
+		if manifest.Contributes.Providers[i].ID == id {
+			provider = &manifest.Contributes.Providers[i]
+			break
+		}
+	}
+	if provider == nil {
 		return nil
 	}
 	file, _, err := c.ResolvePackageFile(id, "/presets.json")
@@ -26,8 +43,9 @@ func (c *Runtime) upgradeMujiangChannel() error {
 	var catalog struct {
 		Video     map[string]any `json:"videoCapability"`
 		Workflows []struct {
-			ID        string
-			UsageSlot string
+			ID         string
+			UsageSlot  string
+			Capability string
 		}
 	}
 	if err := json.Unmarshal(data, &catalog); err != nil {
@@ -37,7 +55,12 @@ func (c *Runtime) upgradeMujiangChannel() error {
 		return nil
 	}
 	slots := make(map[string]string)
+	capabilities := make(map[string]string)
 	for _, workflow := range catalog.Workflows {
+		capabilities[workflow.ID] = workflow.Capability
+		if capabilities[workflow.ID] == "" {
+			capabilities[workflow.ID] = "video"
+		}
 		slots[workflow.ID] = workflow.UsageSlot
 	}
 	store, err := workspace.NewProviderConfig(c.dataDir)
@@ -53,39 +76,24 @@ func (c *Runtime) upgradeMujiangChannel() error {
 		channels, _ := config["channels"].([]any)
 		for _, raw := range channels {
 			channel, _ := raw.(map[string]any)
-			if channel["id"] != id || channel["interfaceType"] != id {
+			if channel["id"] != id {
 				continue
+			}
+			if channel["interfaceType"] != id {
+				channel["interfaceType"] = id
+				changed = true
 			}
 			profiles, _ := channel["modelProfiles"].([]any)
 			for _, entry := range profiles {
 				profile, _ := entry.(map[string]any)
 				model, _ := profile["model"].(string)
 				slot := slots[model]
-				if slot == "" || profile["protocol"] != id || profile["capability"] != "video" {
+				if slot == "" {
 					continue
 				}
-				operation := map[string]string{"video_t2v": "text_to_video", "video_i2v": "image_to_video", "video_r2v": "reference_to_video"}[slot]
-				if operation == "" {
-					continue
+				if repairComfyProfile(profile, capabilities[model], slot, provider, catalog.Video) {
+					changed = true
 				}
-				if capability, exists := profile["capabilityConfig"]; exists {
-					config, _ := capability.(map[string]any)
-					video, _ := config["video"].(map[string]any)
-					if _, exists := video["generateAudio"]; video != nil && !exists {
-						video["generateAudio"] = catalog.Video["generateAudio"]
-						changed = true
-					}
-					if upgradeMujiangDuration(capability, catalog.Video["duration"]) {
-						changed = true
-					}
-					continue
-				}
-				video := maps.Clone(catalog.Video)
-				video["references"] = map[string]any{}
-				video["operations"] = []string{operation}
-				video["defaultOperation"] = operation
-				profile["capabilityConfig"] = map[string]any{"version": 1, "video": video}
-				changed = true
 			}
 		}
 		if !changed {
@@ -96,6 +104,9 @@ func (c *Runtime) upgradeMujiangChannel() error {
 			return err
 		}
 		_, err = store.SaveLocalModelConfigRevision(body, revision)
+		if err == nil {
+			slog.Info("已按插件定义更新模型渠道", "channel", id)
+		}
 		if !errors.Is(err, workspace.ErrProviderConfigRevisionConflict) {
 			return err
 		}
@@ -116,4 +127,61 @@ func upgradeMujiangDuration(capability, duration any) bool {
 	}
 	video["duration"] = duration
 	return true
+}
+
+// repairComfyProfile reconciles provider-owned fields without losing workflow-specific options.
+func repairComfyProfile(profile map[string]any, capability, slot string, provider *protocol.ManifestProvider, defaults map[string]any) bool {
+	changed := false
+	if profile["capability"] != capability {
+		profile["capability"] = capability
+		if capability == "image" {
+			profile["capabilityConfig"] = workspace.MujiangImageCapability(profile["model"].(string))
+		}
+		changed = true
+	}
+	if capability == "video" {
+		operation := map[string]string{"video_t2v": "text_to_video", "video_i2v": "image_to_video", "video_r2v": "reference_to_video"}[slot]
+		if operation != "" && repairComfyVideo(profile, operation, defaults) {
+			changed = true
+		}
+	}
+	for key, value := range map[string]string{"protocol": provider.ID, "authType": provider.Auth.Type} {
+		if profile[key] != value {
+			profile[key] = value
+			changed = true
+		}
+	}
+	return changed
+}
+
+func repairComfyVideo(profile map[string]any, operation string, defaults map[string]any) bool {
+	config, _ := profile["capabilityConfig"].(map[string]any)
+	video, _ := config["video"].(map[string]any)
+	if len(video) == 0 {
+		if config == nil {
+			config = map[string]any{}
+			profile["capabilityConfig"] = config
+		}
+		delete(config, "image")
+		config["version"] = 1
+		video = maps.Clone(defaults)
+		video["references"] = map[string]any{}
+		video["operations"] = []any{operation}
+		video["defaultOperation"] = operation
+		config["video"] = video
+		return true
+	}
+	changed := false
+	if _, ok := config["image"]; ok {
+		delete(config, "image")
+		changed = true
+	}
+	if _, ok := video["generateAudio"]; !ok {
+		video["generateAudio"] = defaults["generateAudio"]
+		changed = true
+	}
+	if upgradeMujiangDuration(config, defaults["duration"]) {
+		changed = true
+	}
+	return changed
 }

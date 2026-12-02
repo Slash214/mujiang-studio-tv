@@ -34,3 +34,23 @@ test("a cancelled angle stops the remaining confirmations from submitting",async
     await submitScenePack(master,plan,{tagMaster:()=>{},generate:async()=>{count++;return false;}});
     expect(count).toBe(1);
 });
+
+test("exterior reverse shots require the interior and preserve both references only on that view",async()=>{
+    const outside={...master,title:"店外",id:"outside"};
+    const inside={...master,title:"店内",id:"inside"};
+    const calls:string[][]=[];
+    const deps:Parameters<typeof submitScenePack>[2]={
+        tagMaster:()=>{},generate:async(source,payload)=>{
+            calls.push([source.id,...(payload.sceneReference ? [payload.sceneReference.id] : [])]);
+            if(payload.sceneReference){
+                expect(payload.nodeMetadata.sceneInteriorId).toBe(inside.id);
+                expect(payload.prompt).toContain("Picture 2");
+            }
+            return true;
+        }
+    };
+    await expect(submitScenePack(outside,plan,deps)).rejects.toThrow("请指定");
+    expect(calls).toHaveLength(0);
+    await submitScenePack(outside,{...plan,interior:inside},deps);
+    expect(calls).toEqual([["outside","inside"],["outside"],["outside"]]);
+});

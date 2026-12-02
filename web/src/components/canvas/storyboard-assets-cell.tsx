@@ -16,6 +16,7 @@ import {
     STORYBOARD_ASSET_ROLE_LABELS,
     STORYBOARD_ASSET_ROLE_OPTIONS,
     storyboardAssetNodeBadge,
+    storyboardRoleBadge,
     toggleStoryboardAssetBinding,
     updateStoryboardAssetBindingRole,
 } from "@/lib/canvas/canvas-storyboard-assets";
@@ -81,7 +82,7 @@ export function StoryboardAssetsCell({
                         >
                             {node ? <AssetThumbnail node={node} /> : <ImageIcon className="size-4" />}
                             <span className="absolute bottom-0 right-0 rounded-tl bg-black/70 px-1 text-[var(--fs-caption)] leading-4 text-white">
-                                {STORYBOARD_ASSET_ROLE_LABELS[binding.role].slice(0, 1)}
+                                {storyboardRoleBadge(binding.role)}
                             </span>
                         </button>
                     </Tooltip>
@@ -135,8 +136,9 @@ export function StoryboardAssetBindingPanel({
     onChange: (bindings: StoryboardAssetBinding[]) => void;
 }) {
     const [keyword, setKeyword] = useState("");
+    const [role, setRole] = useState<StoryboardAssetRole | "">("");
     const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
-    const eligibleNodes = useMemo(() => collectBindableStoryboardAssetNodes(nodes), [nodes]);
+    const eligibleNodes = useMemo(() => collectBindableStoryboardAssetNodes(nodes, role || undefined), [nodes, role]);
     const selectedBindableNodes = useMemo(
         () => collectSelectedBindableAssetNodes(nodes, selectedCanvasNodeIds),
         [nodes, selectedCanvasNodeIds],
@@ -171,13 +173,21 @@ export function StoryboardAssetBindingPanel({
                 <span className="text-[var(--fs-caption)] tabular-nums text-[var(--user-ink-muted)]">已关联 {bindings.length} 项</span>
             </div>
 
+            <label className="flex items-center justify-between gap-2 text-sm">
+                绑定角色
+                <select value={role} onChange={event => setRole(event.target.value as StoryboardAssetRole | "")} className="rounded border border-foreground/15 bg-transparent px-2 py-1">
+                    <option value="">按素材类型</option>
+                    {STORYBOARD_ASSET_ROLE_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+                </select>
+            </label>
+
             {selectedBindableNodes.length > 0 || referenceImageNodes.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
                     {selectedBindableNodes.length > 0 ? (
                         <button
                             type="button"
                             className="inline-flex h-7 items-center rounded-md border border-foreground/15 bg-foreground/[0.04] px-2.5 text-[var(--fs-caption)] font-medium text-[var(--user-ink)] outline-none transition hover:bg-foreground/[0.08] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
-                            onClick={() => onChange(mergeStoryboardAssetBindings(bindings, selectedBindableNodes))}
+                            onClick={() => onChange(mergeStoryboardAssetBindings(bindings, selectedBindableNodes, role || undefined))}
                         >
                             一键勾选当前画布已选素材 ({selectedBindableNodes.length})
                         </button>
@@ -186,7 +196,7 @@ export function StoryboardAssetBindingPanel({
                         <button
                             type="button"
                             className="inline-flex h-7 items-center rounded-md border border-foreground/15 px-2.5 text-[var(--fs-caption)] font-medium text-[var(--user-ink-muted)] outline-none transition hover:bg-foreground/[0.05] hover:text-[var(--user-ink)] focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
-                            onClick={() => onChange(mergeStoryboardAssetBindings(bindings, referenceImageNodes))}
+                            onClick={() => onChange(mergeStoryboardAssetBindings(bindings, referenceImageNodes, role || undefined))}
                         >
                             全选画布参考图
                         </button>
@@ -210,9 +220,6 @@ export function StoryboardAssetBindingPanel({
                         {bindings.map((binding) => {
                             const targetNode = nodeById.get(binding.nodeId);
                             const title = targetNode?.title || "资产已失效";
-                            const roleOptions = binding.role === "weapon"
-                                ? [...STORYBOARD_ASSET_ROLE_OPTIONS, { value: "weapon" as const, label: "武器" }]
-                                : STORYBOARD_ASSET_ROLE_OPTIONS;
                             return (
                                 <div key={binding.nodeId} className="flex items-center gap-2 rounded-md border border-foreground/10 bg-foreground/[0.025] px-2 py-1">
                                     <span className="relative grid size-7 shrink-0 place-items-center overflow-hidden rounded border border-foreground/10 bg-foreground/[0.04] text-foreground/50">
@@ -227,7 +234,7 @@ export function StoryboardAssetBindingPanel({
                                         className="h-6 shrink-0 rounded border border-foreground/15 bg-transparent px-1.5 text-[var(--fs-caption)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
                                         onChange={(event) => onChange(updateStoryboardAssetBindingRole(bindings, binding.nodeId, event.target.value as StoryboardAssetRole))}
                                     >
-                                        {roleOptions.map((option) => (
+                                        {STORYBOARD_ASSET_ROLE_OPTIONS.map((option) => (
                                             <option key={option.value} value={option.value}>
                                                 {option.label}
                                             </option>
@@ -279,7 +286,7 @@ export function StoryboardAssetBindingPanel({
                                             ? "border-foreground/30 bg-foreground/[0.06]"
                                             : "border-transparent hover:border-foreground/15 hover:bg-foreground/[0.035]"
                                     }`}
-                                    onClick={() => onChange(toggleStoryboardAssetBinding(bindings, candidate))}
+                                    onClick={() => onChange(isBound ? toggleStoryboardAssetBinding(bindings, candidate) : mergeStoryboardAssetBindings(bindings, [candidate], role || undefined))}
                                 >
                                     <span
                                         className={`grid size-4 shrink-0 place-items-center rounded border ${

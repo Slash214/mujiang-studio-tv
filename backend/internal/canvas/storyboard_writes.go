@@ -26,25 +26,27 @@ const storyboardNodeType = "script"
 // nil 表示本次不写该字段。行 ID、镜号、生成状态、角色与资产引用不在其中——它们由界面
 // 或生成流程维护，外部写入无法校验引用归属。生成产物节点绑定只在 StoryboardRowPatch 上。
 type StoryboardRowDraft struct {
-	DurationSeconds       *float64  `json:"durationSeconds"`
-	PlotDescription       *string   `json:"plotDescription"`
-	Dialogue              *string   `json:"dialogue"`
-	NarrativeIntent       *string   `json:"narrativeIntent"`
-	ViewerPOV             *string   `json:"viewerPOV"`
-	PerformanceBlocking   *string   `json:"performanceBlocking"`
-	ShotSize              *string   `json:"shotSize"`
-	Emotion               *string   `json:"emotion"`
-	LightingAndAtmosphere *string   `json:"lightingAndAtmosphere"`
-	AudioEffects          *string   `json:"audioEffects"`
-	Camera                *string   `json:"camera"`
-	Motion                *string   `json:"motion"`
-	TimeBeats             *string   `json:"timeBeats"`
-	ImageGenerationPrompt *string   `json:"imageGenerationPrompt"`
-	VideoMotionPrompt     *string   `json:"videoMotionPrompt"`
-	MustHave              *[]string `json:"mustHave"`
-	OptionalDetails       *[]string `json:"optionalDetails"`
-	ContinuityOut         *string   `json:"continuityOut"`
-	NegativePrompt        *string   `json:"negativePrompt"`
+	SubShots              *[]StoryboardSubShot  `json:"subShots"`
+	Continuity            *StoryboardContinuity `json:"continuity"`
+	DurationSeconds       *float64              `json:"durationSeconds"`
+	PlotDescription       *string               `json:"plotDescription"`
+	Dialogue              *string               `json:"dialogue"`
+	NarrativeIntent       *string               `json:"narrativeIntent"`
+	ViewerPOV             *string               `json:"viewerPOV"`
+	PerformanceBlocking   *string               `json:"performanceBlocking"`
+	ShotSize              *string               `json:"shotSize"`
+	Emotion               *string               `json:"emotion"`
+	LightingAndAtmosphere *string               `json:"lightingAndAtmosphere"`
+	AudioEffects          *string               `json:"audioEffects"`
+	Camera                *string               `json:"camera"`
+	Motion                *string               `json:"motion"`
+	TimeBeats             *string               `json:"timeBeats"`
+	ImageGenerationPrompt *string               `json:"imageGenerationPrompt"`
+	VideoMotionPrompt     *string               `json:"videoMotionPrompt"`
+	MustHave              *[]string             `json:"mustHave"`
+	OptionalDetails       *[]string             `json:"optionalDetails"`
+	ContinuityOut         *string               `json:"continuityOut"`
+	NegativePrompt        *string               `json:"negativePrompt"`
 }
 
 // StoryboardRowPatch 定位一行并给出要覆盖的字段子集。
@@ -53,13 +55,14 @@ type StoryboardRowDraft struct {
 type StoryboardRowPatch struct {
 	RowID string `json:"rowId"`
 	StoryboardRowDraft
-	ImageNodeID *string `json:"imageNodeId"`
-	VideoNodeID *string `json:"videoNodeId"`
+	AssetBindings *[]RowAssetBinding `json:"assetBindings"`
+	ImageNodeID   *string            `json:"imageNodeId"`
+	VideoNodeID   *string            `json:"videoNodeId"`
 }
 
 // IsZero 判断 patch 是否既没有字段也没有绑定。
 func (p StoryboardRowPatch) IsZero() bool {
-	return p.StoryboardRowDraft.IsZero() && p.ImageNodeID == nil && p.VideoNodeID == nil
+	return p.StoryboardRowDraft.IsZero() && p.ImageNodeID == nil && p.VideoNodeID == nil && p.AssetBindings == nil
 }
 
 // StoryboardRowUpdate 是行更新的领域回执；连线 ID 是本次绑定实际新增和删除的产出连线，
@@ -98,6 +101,9 @@ func (s *Service) AppendUserCanvasStoryboardRows(userID, canvasID, nodeID string
 	}
 	created := make([]StoryboardRowIdentity, 0, len(drafts))
 	for _, draft := range drafts {
+		if err := validateStoryboardStructure(doc, nil, draft); err != nil {
+			return UserDataSummary{}, nil, err
+		}
 		shotNumber := len(rows) + 1
 		rows = append(rows, buildStoryboardRow(shotNumber, draft))
 		created = append(created, StoryboardRowIdentity{ID: rowIDOf(rows[len(rows)-1]), ShotNumber: shotNumber})
@@ -140,7 +146,15 @@ func (s *Service) UpdateUserCanvasStoryboardRows(userID, canvasID, nodeID string
 		oldImagePrompt, _ := row["imageGenerationPrompt"].(string)
 		oldVideoPrompt, _ := row["videoMotionPrompt"].(string)
 		oldPlot, _ := row["plotDescription"].(string)
+		if err := validateStoryboardStructure(doc, row, patch.StoryboardRowDraft); err != nil {
+			return UserDataSummary{}, StoryboardRowUpdate{}, err
+		}
 		applyStoryboardRowDraft(row, patch.StoryboardRowDraft)
+		if patch.AssetBindings != nil {
+			if err := setRowAssetBindings(doc, row, *patch.AssetBindings); err != nil {
+				return UserDataSummary{}, StoryboardRowUpdate{}, err
+			}
+		}
 		for _, binding := range []struct {
 			field, kind string
 			target      *string
@@ -445,6 +459,12 @@ func buildStoryboardRow(shotNumber int, draft StoryboardRowDraft) map[string]any
 func applyStoryboardRowDraft(row map[string]any, draft StoryboardRowDraft) {
 	previousPrompts := map[string]any{"imageGenerationPrompt": row["imageGenerationPrompt"], "videoMotionPrompt": row["videoMotionPrompt"]}
 	defer invalidateStoryboardPromptTemplates(previousPrompts, row)
+	if draft.SubShots != nil {
+		row["subShots"] = *draft.SubShots
+	}
+	if draft.Continuity != nil {
+		row["continuity"] = draft.Continuity
+	}
 	if draft.DurationSeconds != nil {
 		row["durationSeconds"] = *draft.DurationSeconds
 	}

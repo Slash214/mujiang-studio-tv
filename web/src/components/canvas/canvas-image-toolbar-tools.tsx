@@ -1,3 +1,4 @@
+import { isSceneMaster } from "@/mujiang/storyboard/scene-views";
 import type { ReactNode } from "react";
 import { Box, Brush, Camera, Copy, FileText, Globe2, Grid2x2, Layers, Lock, LockOpen, Maximize2, PencilLine, Crop, SlidersHorizontal, Smile, Sun, Upload, Scaling } from "lucide-react";
 
@@ -5,7 +6,7 @@ import type { CanvasNodeData } from "@/types/canvas";
 import type { NodeToolbarGroup } from "@/lib/canvas/tool-registry";
 import type { CanvasWorkflowContribution } from "@/lib/canvas/workflow-capability";
 
-type ImageNodeActionToolId = "copyPrompt" | "characterSheet" | "scenePack" | "reversePrompt" | "replace" | "resize" | "annotation" | "maskEdit" | "emotion" | "portraitTexture" | "crop" | "split" | "layerSplit" | "upscale" | "superResolve" | "angle" | "lighting" | "panorama" | "view";
+type ImageNodeActionToolId = "copyPrompt" | "characterSheet" | "scenePack" | "sceneViews" | "reversePrompt" | "replace" | "resize" | "annotation" | "maskEdit" | "emotion" | "portraitTexture" | "crop" | "split" | "layerSplit" | "upscale" | "superResolve" | "angle" | "lighting" | "panorama" | "view";
 
 type ImageToolHandlers = {
     onUpload: (node: CanvasNodeData) => void;
@@ -23,6 +24,7 @@ type ImageToolHandlers = {
     onPanorama: (node: CanvasNodeData) => void;
     onViewImage: (node: CanvasNodeData) => void;
     onCopyPrompt: (node: CanvasNodeData) => void;
+    onSceneViews?: (node:CanvasNodeData)=>void;
     onCharacterSheet: (node: CanvasNodeData) => void;
     onReversePrompt: (node: CanvasNodeData) => void;
     onScenePack?: (node: CanvasNodeData) => void;
@@ -62,6 +64,7 @@ const imageToolDefinitions: ImageToolDefinition[] = [
         order: 60,
         run: (node, handlers) => handlers.onReversePrompt(node),
     },
+    {id:"sceneViews",label:"出方位图",icon:()=> <Camera className="size-3.5"/>,group:"process",order:66,run:(node,handlers)=>handlers.onSceneViews?.(node)},
     {
         id: "characterSheet",
         section: "角色",
@@ -231,7 +234,11 @@ const imageToolDefinitions: ImageToolDefinition[] = [
 ];
 
 export function buildImageToolbarTools(node: CanvasNodeData, handlers: ImageToolHandlers) {
-    return imageToolDefinitions.filter((tool) => (tool.id !== "layerSplit" || handlers.onLayerSplit) && (tool.id !== "scenePack" || handlers.onScenePack)).map((tool) => ({
+    return imageToolDefinitions.filter(tool =>
+        (tool.id !== "sceneViews" || (handlers.onSceneViews && isSceneMaster(node))) &&
+        (tool.id !== "scenePack" || handlers.onScenePack) &&
+        (tool.id !== "layerSplit" || handlers.onLayerSplit)
+    ).map((tool) => ({
         id: tool.id,
         label: resolveToolText(tool.label, node),
         icon: tool.icon(node),

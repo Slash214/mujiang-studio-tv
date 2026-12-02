@@ -1,3 +1,4 @@
+import { revisionTimeline } from "@/mujiang/storyboard/revision-timeline";
 import { materializeContinuity } from "@/mujiang/storyboard/continuity";
 import { hydrateBackendGeneratedOutputs } from "@/services/project-asset-sync";
 import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
@@ -194,13 +195,20 @@ export function useCanvasGenerationOrchestration({
     useEffect(() => {
         if (!projectLoaded || nodes !== nodesRef.current) return;
         const next = materializeContinuity(nodes);
-        if (next !== nodes) { nodesRef.current = next; setNodes(next); }
-    }, [projectLoaded, nodes, nodesRef, setNodes]);
+        if (next === nodes) return;
+        const timeline=useCanvasStore.getState().openProject(projectId)?.timeline;
+        const adjusted=timeline && revisionTimeline(timeline,nodes,next);
+        nodesRef.current=next;
+        setNodes(next);
+        if(adjusted && adjusted!==timeline) {
+            void persistCanvasDocument(projectId,{nodes:next,timeline:adjusted}).catch(()=>message.error("镜头已回填，时间线调整保存失败，请检查保存状态"));
+        }
+    }, [projectLoaded, projectId, nodes, nodesRef, setNodes, message]);
 
     const {
         addScriptRow,
         createAndGenerateScriptVideos,
-        generateContinuousShots, regenerateContinuousShot,
+        generateContinuousShots, regenerateContinuousShot, prepareRowAnchor, reviewRowAnchor,
         createScriptActionBoards,
         storyboardProjectDefaults,
         createScriptImageNodes,
@@ -654,7 +662,7 @@ export function useCanvasGenerationOrchestration({
         updateBatchRow,
         addScriptRow,
         createAndGenerateScriptVideos,
-        generateContinuousShots, regenerateContinuousShot,
+        generateContinuousShots, regenerateContinuousShot, prepareRowAnchor, reviewRowAnchor,
         createScriptActionBoards,
         storyboardProjectDefaults,
         createScriptImageNodes,

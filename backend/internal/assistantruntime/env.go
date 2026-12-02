@@ -34,6 +34,7 @@ func (h *Host) buildEnvWithProxyFingerprint(provider assistant.Provider, pin chi
 	}
 	set("BEEFTV_AGENT_DATA_DIR", h.dataDir())
 	set("BEEFTV_AGENT_MODEL", provider.Model)
+	set("BEEFTV_AGENT_CHANNEL_NAME", provider.ChannelName)
 	set("BEEFTV_AGENT_BASE_URL", hostBaseURL(provider.BaseURL, provider.Protocol))
 	set("BEEFTV_AGENT_API", hostAPI(provider.Protocol))
 	set("BEEFTV_OPS_URL", opsBaseURL(pin.OpsURL, h.backendAddr()))

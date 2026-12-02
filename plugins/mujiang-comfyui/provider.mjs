@@ -1,7 +1,8 @@
+import {prepareDirectorSequence} from "./lib/director-sequence.mjs";
 import { prepareH3Image } from "./lib/h3-image.mjs";
 import { prepareAllround } from "./lib/allround.mjs";
 import {oldSavedSegment} from "./lib/saved-segment.mjs";
-import {isSequenceTask,queueSequence,querySequence} from "./lib/sequence-provider.mjs";
+import {derivedId,isSequenceTask,queueSequence,querySequence} from "./lib/sequence-provider.mjs";
 import { missingNodeTypes, needsObjectInfo, prepareWorkflow } from "./lib/workflow.mjs";
 import { prepareSavedPrompt } from "./lib/saved.mjs";
 import { presets, applyVideoPreset, resolutionPreset } from "./lib/presets.mjs";
@@ -149,7 +150,7 @@ async function preparePrompt(request, ctx) {
     return compile(request, await objectInfo(ctx, true), (ref,name) => upload(ctx,ref,name));
   }
   if (preset.builtinGraph) {
-    return prepareAllround(request, await objectInfo(ctx, true), (ref, name) => upload(ctx, ref, name));
+    return prepareAllround(request, await objectInfo(ctx, true), (ref, name) => upload(ctx, ref, name), ctx.signal);
   }
   const size = resolutionPreset(request);
   const normalized = {...request, resolution: size.resolution, aspectRatio: size.aspectRatio};
@@ -162,9 +163,39 @@ async function preparePrompt(request, ctx) {
 
 /** @type {import("@beeftv/plugin-sdk").ProviderModule["submit"]} */
 export async function submit(request, ctx) {
-  if (request.providerOptions?.["mujiang-comfyui"]?.timeline) return queueSequence(request,ctx,{info:objectInfo,upload,json:comfyJSON});
+  const sequence = request.providerOptions?.["mujiang-comfyui"]?.timeline;
+  if (sequence && sequence.version !== 2) return queueSequence(request,ctx,{info:objectInfo,upload,json:comfyJSON});
+  const idempotencyKey=request.extra?.idempotencyKey;
+  if (!idempotencyKey || !(sequence || presets.workflows.some(p=>p.id===request.model && p.builtinGraph && !p.capability))) {
+    return submitPrompt(request,ctx,sequence);
+  }
+  const id=derivedId(String(idempotencyKey),"director");
+  const key=JSON.stringify([baseUrl(ctx),id]);
+  const existing=directorSubmissions.get(key);
+  if (existing) return existing;
+  const operation=recoverOrSubmit(request,ctx,sequence,id);
+  directorSubmissions.set(key,operation);
+  try {return await operation;} finally {directorSubmissions.delete(key);}
+}
+
+const directorSubmissions=new Map();
+
+async function recoverOrSubmit(request,ctx,sequence,id) {
+  // A running item may finish during lookup. Read the queue before history.
+  const queue=await comfyJSON(ctx,"/queue");
+  const prior=[...(queue.queue_running ?? []),...(queue.queue_pending ?? [])].find(entry=>entry[1]===id)
+    ?? (await comfyJSON(ctx,"/history/"+id))?.[id]?.prompt;
+  if (prior) {
+    if (prior[3]?.beeftv?.directorSubmission!==id) return {status:"failed",message:"ComfyUI 任务号已被其他提交占用"};
+    return {taskId:id,status:"pending"};
+  }
+  return submitPrompt(request,ctx,sequence,id);
+}
+
+async function submitPrompt(request,ctx,sequence,id) {
   // 没提交就出错是确定的失败，要把原因告诉用户；抛出去会被当成「提交结果不明」。
-  const ready = await preparePrompt(request, ctx).catch((error) => {
+  const prepare = async () => sequence ? prepareDirectorSequence(request, await objectInfo(ctx,true), (ref,name)=>upload(ctx,ref,name), ctx.signal) : preparePrompt(request,ctx);
+  const ready = await prepare().catch((error) => {
     if (ctx.signal?.aborted) throw error;
     return { status: "failed", message: error.message };
   });
@@ -176,7 +207,7 @@ export async function submit(request, ctx) {
       method: "POST",
       headers: { "content-type": "application/json" },
       // 要取的输出节点存在 extra_data 里，查询时从 /history 读回来，不用再读一遍工作流。
-      body: JSON.stringify({ prompt: ready.graph, client_id: "beeftv", extra_data: { beeftv: { outputs: ready.outputs, capability: request.capability || presets.workflows.find(p => p.id === request.model)?.capability || "video" } } }),
+      body: JSON.stringify({ ...(id && {prompt_id:id}), prompt: ready.graph, client_id: "beeftv", extra_data: { beeftv: { ...(id && {directorSubmission:id}), outputs: ready.outputs, capability: request.capability || presets.workflows.find(p => p.id === request.model)?.capability || "video" } } }),
     });
   } catch (error) {
     // 400 是 ComfyUI 校验没过，任务肯定没建；别的错误说不准，交给 BeefTV 按提交结果不明处理。

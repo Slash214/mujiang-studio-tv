@@ -70,7 +70,7 @@ export function storyboardVideoSettings(config: AiConfig, node: CanvasNodeData |
 
 export function storyboardVideoNodePatch(node: CanvasNodeData | undefined, row: StoryboardRow) {
     const allround = workflowIdFromPluginModel(row.videoModel || node?.metadata?.model) === H3_ALLROUND_WORKFLOW_ID;
-    const referenceIds = (row.assetBindings ?? []).map(binding => binding.nodeId);
+    const referenceIds = (row.assetBindings ?? []).filter(binding => binding.role !== "motion").map(binding => binding.nodeId);
     const frame = [node?.metadata?.videoStartFrameNodeId, row.imageNodeId].find(id => id && (!allround || !referenceIds.includes(id)));
     return {
         ...(row.videoModel ? { model: row.videoModel } : {}),

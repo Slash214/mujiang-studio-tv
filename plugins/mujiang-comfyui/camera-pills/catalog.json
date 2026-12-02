@@ -1,0 +1,52 @@
+[
+  {
+    "id": "CAM01",
+    "label": "固定机位",
+    "file": "CAM01-LockedOff_16x9.mp4"
+  },
+  {
+    "id": "CAM03",
+    "label": "缓慢推近",
+    "file": "CAM03-PushIn_16x9.mp4"
+  },
+  {
+    "id": "CAM04",
+    "label": "拉远揭示",
+    "file": "CAM04-PullOutReveal_16x9.mp4"
+  },
+  {
+    "id": "CAM06",
+    "label": "环绕",
+    "file": "CAM06-Orbit_16x9.mp4"
+  },
+  {
+    "id": "CAM07",
+    "label": "摇臂升起",
+    "file": "CAM07-CraneUp_16x9.mp4"
+  },
+  {
+    "id": "CAM12",
+    "label": "过肩正反打（3.5 秒切）",
+    "file": "CAM12-OTSPair_16x9.mp4"
+  },
+  {
+    "id": "CAM24",
+    "label": "短弧移",
+    "file": "CAM24-ShortArc_16x9.mp4"
+  },
+  {
+    "id": "CAM35",
+    "label": "过肩推近",
+    "file": "CAM35-OTSPushIn_16x9.mp4"
+  },
+  {
+    "id": "CAM38",
+    "label": "推到特写",
+    "file": "CAM38-PushToCloseUp_16x9.mp4"
+  },
+  {
+    "id": "CAM46",
+    "label": "两人之间转焦",
+    "file": "CAM46-RackBetweenPeople_16x9.mp4"
+  }
+]
