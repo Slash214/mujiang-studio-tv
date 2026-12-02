@@ -527,6 +527,9 @@ func RequireLocalSchema(db *gorm.DB) error {
 	if version >= 31 && !db.Migrator().HasTable(&model.TaskEffect{}) {
 		return fmt.Errorf("本地工作区数据库结构缺失，请启用自动迁移")
 	}
+	if version >= 34 && !db.Migrator().HasTable(&model.ElevenLabsPreview{}) {
+		return fmt.Errorf("本地音色试听表缺失，请检查数据库迁移")
+	}
 	if version != CurrentSchemaVersion {
 		return fmt.Errorf("本地工作区数据库版本为 %d，期望 %d，请启用自动迁移", version, CurrentSchemaVersion)
 	}
