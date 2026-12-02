@@ -27,7 +27,7 @@ import { buildNodeMentionReferences } from "@/lib/canvas/canvas-resource-referen
 import { buildStoryboardAssetCatalog } from "@/lib/canvas/canvas-storyboard-assets";
 import { resolveStoryboardGenerationContext } from "@/lib/canvas/canvas-storyboard-context";
 import { captureRows } from "@/mujiang/storyboard/continuity-current";
-import { adjacentShots, continuityPlan } from "@/mujiang/storyboard/continuity";
+import { continuityGroups, continuityPlan, hasIncompleteContinuityRun } from "@/mujiang/storyboard/continuity";
 import { makeRevisionNode, type ShotRevision } from "@/mujiang/storyboard/continuity-replay";
 import { compiledT8Row, t8RowInput } from "@/mujiang/storyboard/t8-row-prompt";
 import { H3_ALLROUND_WORKFLOW_ID, workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
@@ -65,7 +65,7 @@ type UseCanvasStoryboardOptions = {
     connectionsRef: { current: CanvasConnection[] };
     setNodes: Dispatch<SetStateAction<CanvasNodeData[]>>;
     setConnections: Dispatch<SetStateAction<CanvasConnection[]>>;
-    enqueueGenerationBatch: (sourceNodeId: string, mode: CanvasGenerationBatchMode, targets: Array<{ rowId: string; nodeId: string }>) => string | undefined;
+    enqueueGenerationBatch: (sourceNodeId: string, mode: CanvasGenerationBatchMode, targets: Array<{ rowId: string; nodeId: string }>, options?: { concurrency?: number }) => string | undefined;
     startGenerationRequest: (targetNodeId: string, originNodeId: string, runningId?: string, controller?: AbortController) => AbortController;
     finishGenerationRequest: (targetNodeId: string, controller: AbortController) => void;
 };
@@ -590,60 +590,85 @@ export function useCanvasStoryboard({
         const script = nodesRef.current.find(node => node.id === nodeId);
         const rows = script?.metadata?.storyboard?.rows;
         if (!script || !rows) throw new Error("分镜表已关闭，请重新打开后提交");
-        const ordered = adjacentShots(rows, rowIds);
-        const first = ordered[0];
-        const readyImages = new Set(nodesRef.current.filter(node => node.type === CanvasNodeType.Image &&
-            (node.metadata?.content || node.metadata?.storageKey)).map(node => node.id));
-        if (first.imageNodeId && !readyImages.has(first.imageNodeId)) throw new Error("首镜绑定的首帧还未就绪，请先生成或解除绑定");
-        if (domainProjectId && !projectDefaults.data) throw new Error("尚未读取项目画风，请稍后重试");
-        for(const row of ordered.filter(r=>r.endAnchorNodeId)) {
-            const warnings=await reviewRowAnchor(nodeId,row.id,row.id===first.id);
-            if(warnings.length && !await modal.confirm({title:"镜"+row.shotNumber+" 锚点连续性",content:warnings.join(" "),okText:"按当前锚点继续",cancelText:"返回修改"}))throw new Error("已暂停连续段生成，可修改结尾锚点后重试");
+        const groups = continuityGroups(rows, rowIds);
+        if (frames.length !== rowIds.length) throw new Error("每个分镜都需要选择帧数");
+        if (groups.length > 1 && hasIncompleteContinuityRun(script.metadata?.generationBatches || [], nodesRef.current, groups.flat().map(row => row.id))) {
+            throw new Error("这组分镜已有失败批次，请在分镜表的生成队列点击重试失败项。已完成的批次会保留。");
         }
-        const inputs = ordered.map((row,i)=>t8RowInput(row,script,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,
-            {useEndAnchor:true,firstFrameId:i===0 ? first.imageNodeId : undefined,continuing:i>0,aspectRatio:"16:9",seconds:frames[i]/24}));
-        const byShot = new Map(ordered.map((row,i) => [row.id,inputs[i].referenceIds]));
-        const anchors = ordered.flatMap(row=>row.endAnchorNodeId ? [row.endAnchorNodeId] : []);
-        if (anchors.some(id=>!readyImages.has(id))) throw new Error("结尾锚点图尚未就绪，请检查后再提交");
-        const referenceIds = [...new Set([...(first.imageNodeId ? [first.imageNodeId] : []), ...Array.from(byShot.values()).flat(),...anchors])];
-        if (!referenceIds.length) throw new Error("请为连续段绑定首帧或角色、场景参考图");
-        if (referenceIds.length > 16 || ordered.some((row, i) => (byShot.get(row.id)?.length ?? 0) + (i === 0 && first.imageNodeId ? 1 : 0) > 9)) {
-            throw new Error("连续段最多接入 16 张不同图片，每镜最多 9 张（含首帧）");
-        }
-        const timeline = continuityPlan(rows, rowIds, frames, {firstFrameNodeId:first.imageNodeId, byShot});
-        const prompts: Awaited<ReturnType<typeof compiledT8Row>>[] = [];
-        for (const {input} of inputs) prompts.push(await compiledT8Row(input,prompts.at(-1)?.endLedger));
-        const latest = nodesRef.current.find(node=>node.id===nodeId);
-        const currentRows = adjacentShots(latest?.metadata?.storyboard?.rows ?? [],rowIds);
-        if (!latest || currentRows.some((row,i)=>row.id!==ordered[i].id || JSON.stringify(t8RowInput(row,latest,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,
-            {useEndAnchor:true,firstFrameId:i===0 ? row.imageNodeId : undefined,continuing:i>0,aspectRatio:"16:9",seconds:frames[i]/24}))!==JSON.stringify(inputs[i])))
-            throw new Error("分镜在编译期间已更新，请检查后重新提交");
-        timeline.shots.forEach((shot,i)=>{shot.prompt = prompts[i].prompt;});
-        timeline.firstPanelNodeIds = [...new Set(inputs.flatMap(item=>item.firstPanelNodeIds))];
-        const firstVideo = nodesRef.current.find(node => node.id === first.videoNodeId);
-        const model = continuityModel(effectiveConfig, firstVideo?.metadata?.model);
-        if (!model || !isAiConfigReady(effectiveConfig, model)) throw new Error("请先在本机生成启用一个 ComfyUI 视频工作流");
         const active = activeGenerationBatchNodeIds(script, "storyboard_video");
         if (nodesRef.current.some(node => active.has(node.id) && node.metadata?.continuityJob?.timeline.shots.some(shot => rowIds.includes(shot.id)))) throw new Error("所选分镜已有连续段正在生成");
-        const seconds = timeline.shots.at(-1)!.endFrame / 24;
-        const prompt = timeline.shots.map(shot => shot.prompt).join("\n");
-        const owner = createCanvasNode(CanvasNodeType.Video, {x:script.position.x+script.width+280,y:script.position.y+120}, {
-            model, seconds:String(seconds), size:"16:9", vquality:"720p", generateAudio:"true",
-            prompt, composerContent:prompt, videoStartFrameNodeId:first.imageNodeId, videoEditOperation:first.imageNodeId ? "image_to_video" : "reference_to_video",
-            workflowKind:"shot", generationMode:"video", status:NODE_STATUS_IDLE,
-        });
-        owner.position = findAvailableGenerationGroupPosition(nodesRef.current, owner.position, owner);
-        owner.title = `连续段 · 镜头 ${first.shotNumber}–${timeline.shots.at(-1)!.shotNumber}`;
-        owner.metadata = {...owner.metadata, continuityJob:{scriptId:nodeId, storyboardInputs:captureRows(script,ordered,nodesRef.current,connectionsRef.current),timeline,outputIds:timeline.shots.map((_,i) => i ? nanoid() : owner.id)}};
-        const next = [...nodesRef.current,owner];
-        const edges = reconcileStoryboardTargetConnections(connectionsRef.current, script, first, owner.id, referenceIds);
+        const readyImages = new Set(nodesRef.current.filter(node => node.type === CanvasNodeType.Image &&
+            (node.metadata?.content || node.metadata?.storageKey)).map(node => node.id));
+        let offset = 0;
+        const occupied = [...nodesRef.current];
+        const prepared = [];
+        for (const [batchIndex, ordered] of groups.entries()) {
+            const first = ordered[0]!;
+            const groupFrames = frames.slice(offset, offset + ordered.length);
+            offset += ordered.length;
+            if (first.imageNodeId && !readyImages.has(first.imageNodeId)) throw new Error("首镜绑定的首帧还未就绪，请先生成或解除绑定");
+            if (domainProjectId && !projectDefaults.data) throw new Error("尚未读取项目画风，请稍后重试");
+            for(const row of ordered.filter(r=>r.endAnchorNodeId)) {
+                const warnings=await reviewRowAnchor(nodeId,row.id,row.id===first.id);
+                if(warnings.length && !await modal.confirm({title:"镜"+row.shotNumber+" 锚点连续性",content:warnings.join(" "),okText:"按当前锚点继续",cancelText:"返回修改"}))throw new Error("已暂停连续段生成，可修改结尾锚点后重试");
+            }
+            const inputs = ordered.map((row,i)=>t8RowInput(row,script,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,
+                {useEndAnchor:true,firstFrameId:i===0 ? first.imageNodeId : undefined,continuing:i>0,aspectRatio:"16:9",seconds:groupFrames[i]/24}));
+            const byShot = new Map(ordered.map((row,i) => [row.id,inputs[i].referenceIds]));
+            const anchors = ordered.flatMap(row=>row.endAnchorNodeId ? [row.endAnchorNodeId] : []);
+            if (anchors.some(id=>!readyImages.has(id))) throw new Error("结尾锚点图尚未就绪，请检查后再提交");
+            const referenceIds = [...new Set([...(first.imageNodeId ? [first.imageNodeId] : []), ...Array.from(byShot.values()).flat(),...anchors])];
+            if (!referenceIds.length) throw new Error("请为连续段绑定首帧或角色、场景参考图");
+            if (referenceIds.length > 16 || ordered.some((row, i) => (byShot.get(row.id)?.length ?? 0) + (i === 0 && first.imageNodeId ? 1 : 0) > 9)) {
+                throw new Error("连续段最多接入 16 张不同图片，每镜最多 9 张（含首帧）");
+            }
+            const timeline = continuityPlan(rows, ordered.map(row=>row.id), groupFrames, {firstFrameNodeId:first.imageNodeId, byShot});
+            const prompts: Awaited<ReturnType<typeof compiledT8Row>>[] = [];
+            for (const {input} of inputs) prompts.push(await compiledT8Row(input,prompts.at(-1)?.endLedger));
+            timeline.shots.forEach((shot,i)=>{shot.prompt = prompts[i].prompt;});
+            timeline.firstPanelNodeIds = [...new Set(inputs.flatMap(item=>item.firstPanelNodeIds))];
+            const firstVideo = nodesRef.current.find(node => node.id === first.videoNodeId);
+            const model = continuityModel(effectiveConfig, firstVideo?.metadata?.model);
+            if (!model || !isAiConfigReady(effectiveConfig, model)) throw new Error("请先在本机生成启用一个 ComfyUI 视频工作流");
+            const seconds = timeline.shots.at(-1)!.endFrame / 24;
+            const prompt = timeline.shots.map(shot => shot.prompt).join("\n");
+            const owner = createCanvasNode(CanvasNodeType.Video, {x:script.position.x+script.width+280+batchIndex*(NODE_DEFAULT_SIZE[CanvasNodeType.Video].width+96),y:script.position.y+120}, {
+                model, seconds:String(seconds), size:"16:9", vquality:"720p", generateAudio:"true",
+                prompt, composerContent:prompt, videoStartFrameNodeId:first.imageNodeId, videoEditOperation:first.imageNodeId ? "image_to_video" : "reference_to_video",
+                workflowKind:"shot", generationMode:"video", status:NODE_STATUS_IDLE,
+            });
+            owner.position = findAvailableGenerationGroupPosition(occupied, owner.position, owner);
+            occupied.push(owner);
+            owner.title = (groups.length > 1 ? `第 ${batchIndex+1}/${groups.length} 批 · ` : "") + `连续段 · 镜头 ${first.shotNumber}–${timeline.shots.at(-1)!.shotNumber}`;
+            owner.metadata = {...owner.metadata, continuityJob:{scriptId:nodeId, storyboardInputs:captureRows(script,ordered,nodesRef.current,connectionsRef.current), timeline,outputIds:timeline.shots.map((_,i) => i ? nanoid() : owner.id)}};
+            prepared.push({ owner, first, referenceIds, inputs, ordered, groupFrames });
+        }
+        const latest = nodesRef.current.find(node=>node.id===nodeId);
+        const latestRows = latest?.metadata?.storyboard?.rows ?? [];
+        if (!latest || JSON.stringify(continuityGroups(latestRows,rowIds).map(group=>group.map(row=>row.id))) !== JSON.stringify(groups.map(group=>group.map(row=>row.id))) ||
+            prepared.some(({inputs, ordered, groupFrames})=>ordered.some((old,i)=>{
+                const row=latestRows.find(item=>item.id===old.id)!;
+                return JSON.stringify(t8RowInput(row,latest,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,
+                    {useEndAnchor:true,firstFrameId:i===0 ? row.imageNodeId : undefined,continuing:i>0,aspectRatio:"16:9",seconds:groupFrames[i]/24}))!==JSON.stringify(inputs[i]);
+            }))) throw new Error("分镜在编译期间已更新，请检查后重新提交");
+        const nowActive = activeGenerationBatchNodeIds(latest, "storyboard_video");
+        if (nodesRef.current.some(node => nowActive.has(node.id) && node.metadata?.continuityJob?.timeline.shots.some(shot => rowIds.includes(shot.id)))) throw new Error("所选分镜已有连续段正在生成");
+        const previous = nodesRef.current;
+        const previousEdges = connectionsRef.current;
+        const next = [...previous, ...prepared.map(group=>group.owner)];
+        const edges = prepared.reduce((all, {owner,first,referenceIds}) =>
+            reconcileStoryboardTargetConnections(all, script, first, owner.id, referenceIds), previousEdges);
         nodesRef.current = next;
         connectionsRef.current = edges;
-        setNodes(next);
+        const targets = prepared.map(({owner,first})=>({rowId:first.id,nodeId:owner.id}));
+        if (!enqueueGenerationBatch(nodeId,"storyboard_video",targets,{concurrency:1})) {
+            nodesRef.current = previous;
+            connectionsRef.current = previousEdges;
+            throw new Error("生成队列未接受连续段，请检查正在运行的批次");
+        }
         setConnections(edges);
-        if (!enqueueGenerationBatch(nodeId,"storyboard_video",[{rowId:first.id,nodeId:owner.id}])) throw new Error("生成队列未接受连续段，请检查正在运行的批次");
-        message.success("已将 " + timeline.shots.length + " 个连续分镜加入队列");
-    }, [effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, nodesRef, connectionsRef, setNodes, setConnections,domainProjectId,projectDefaults.data]);
+        message.success(`已将 ${rowIds.length} 个分镜按 ${groups.length} 批加入队列`);
+    }, [effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, modal, nodesRef, connectionsRef, setConnections, domainProjectId, projectDefaults.data, reviewRowAnchor]);
 
     const regenerateContinuousShot = useCallback((scriptId:string, edit:ShotRevision) => {
         const runner = makeRevisionNode(nodesRef.current, scriptId, edit, connectionsRef.current);

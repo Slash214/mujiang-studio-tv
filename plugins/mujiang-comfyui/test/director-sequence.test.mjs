@@ -15,6 +15,12 @@ test("Director renders ordered segments in one graph with native 22-frame guides
   const result=await prepareDirectorSequence({images:["a","b"].map(id=>({id})),extra:{idempotencyKey:"test"},
     providerOptions:{"mujiang-comfyui":{timeline:{version:2,fps:24,rootSeed:1234,shots}}}},info,
     async ref=>{uploads.push(ref.id);return {annotated:ref.id+".png"};});
+  const tail=await prepareDirectorSequence({images:[{id:"b"}],providerOptions:{"mujiang-comfyui":{
+    timeline:{version:2,fps:24,rootSeed:1234,shots:[shots[2]]}}}},info,async ref=>({annotated:ref.id+".png"}));
+  const tailTimeline=JSON.parse(tail.graph["12"].inputs.timeline_data);
+  assert.equal(tailTimeline.segments.length,1);
+  assert.equal(tailTimeline.segments[0].continuityFromPrev,false);
+  assert.equal(tail.graph["12"].inputs.total_frames,192);
   const director=result.graph["12"].inputs;
   const timeline=JSON.parse(director.timeline_data);
   assert.deepEqual(uploads,["a","b"]);

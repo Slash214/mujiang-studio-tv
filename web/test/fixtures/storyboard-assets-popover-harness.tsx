@@ -1,3 +1,4 @@
+import { ContinuityButton } from "@/mujiang/storyboard/continuity-button";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
 import { useState } from "react";
@@ -62,6 +63,9 @@ const noop = () => {};
 function Harness() {
     const [bindings, setBindings] = useState<StoryboardAssetBinding[]>([]);
     const [canvasClicks, setCanvasClicks] = useState(0);
+    const [chosen, setChosen] = useState(["row-1","row-2","row-3","row-4"]);
+    const [submitted, setSubmitted] = useState("");
+    const rows = Array.from({length:5}, (_,i) => ({ ...sampleRow, id:"row-"+(i+1), shotNumber:i+1,videoMotionPrompt:"shot" }));
     const nodes = [scriptNode, assetNode, { ...assetNode, id: "motion-video", type: CanvasNodeType.Video, title: "转身参考", metadata: { workflowKind: "shot" as const, storageKey: "resource:motion" } }];
     const pipeline = deriveStoryboardPipelineProgress(scriptNode, nodes, []);
 
@@ -69,6 +73,9 @@ function Harness() {
         <QueryClientProvider client={queryClient}>
             <ConfigProvider theme={{ token: { motion: false } }} button={{ autoInsertSpace: false }}>
                 <App>
+                <button onClick={()=>setChosen(rows.map(r=>r.id))}>选中第5镜</button>
+                <ContinuityButton rows={rows} selected={chosen} disabled={false} onGenerate={(ids,frames)=>setSubmitted(JSON.stringify({ids,frames}))}/>
+                <output data-testid="continuity-submission">{submitted}</output>
                 <div
                     data-testid="canvas-surface"
                     onClick={() => setCanvasClicks((count) => count + 1)}

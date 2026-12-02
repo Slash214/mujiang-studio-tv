@@ -23,6 +23,12 @@ beforeAll(async () => {
             {
                 name: "stub-vite-glob",
                 setup(builder) {
+                    builder.onResolve({ filter: /\?raw$/ }, args => ({
+                        path: Bun.resolveSync(args.path.slice(0, -4), args.resolveDir), namespace: "test-raw",
+                    }));
+                    builder.onLoad({ filter: /.*/, namespace: "test-raw" }, async args => ({
+                        contents: await Bun.file(args.path).text(), loader: "text",
+                    }));
                     builder.onResolve({ filter: /model-logo$/ }, () => ({ path: "model-logo", namespace: "test-icons" }));
                     builder.onResolve({ filter: /^@\// }, (args) => ({
                         path: Bun.resolveSync("../src/" + args.path.slice(2), import.meta.dir),
@@ -107,3 +113,16 @@ test("clicking script node 更多操作 opens the controlled Dropdown and toggle
     await importItem.waitFor({ state: "hidden", timeout: 5_000 });
     expect(await moreButton.getAttribute("aria-expanded")).toBe("false");
 }, 20_000);
+
+test("selecting the fifth shot previews 4+1 batches and submits both in one confirmation", async () => {
+    await page.getByRole("button",{name:"选中第5镜"}).click();
+    await page.getByRole("button",{name:"生成连续段"}).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("heading",{name:"第 1 批 · 4 镜"}).waitFor();
+    await dialog.getByRole("heading",{name:"第 2 批 · 1 镜"}).waitFor();
+    expect(await dialog.getByRole("combobox").count()).toBe(5);
+    await dialog.getByRole("button",{name:"生成整段"}).click();
+    const submitted = JSON.parse(await page.getByTestId("continuity-submission").textContent() || "{}");
+    expect(submitted.ids).toEqual(["row-1","row-2","row-3","row-4","row-5"]);
+    expect(submitted.frames[4]).toBe(submitted.frames[0]);
+},12000);

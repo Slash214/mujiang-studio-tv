@@ -9,8 +9,8 @@ export async function prepareDirectorSequence(request, info, upload, signal) {
   const options = request.providerOptions["mujiang-comfyui"];
   const plan = options.timeline;
   if (plan.version !== 2 || plan.fps !== 24 || !Number.isSafeInteger(plan.rootSeed) || plan.rootSeed < 0 ||
-      !Array.isArray(plan.shots) || plan.shots.length < 2 || plan.shots.length > 4)
-    throw new Error("Director 连续段需要 2 至 4 个分镜、24 fps 和有效种子");
+      !Array.isArray(plan.shots) || plan.shots.length < 1 || plan.shots.length > 4)
+    throw new Error("Director 连续段需要 1 至 4 个分镜、24 fps 和有效种子");
   const images = new Map((request.images ?? []).filter(ref => ref.role !== "mask").map(ref => [ref.id,ref]));
   const cache = new Map();
   const segments = [];

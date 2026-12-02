@@ -14,8 +14,8 @@ export function planContinuity(timeline) {
   )
     throw new Error("连续段需要版本 1、24fps 和有效种子");
   if (timeline.shots?.length > 4) throw new Error("一次最多生成 4 个连续分镜，请拆段");
-  if (!Array.isArray(timeline.shots) || timeline.shots.length < 2)
-    throw new Error("请选择至少两个相邻分镜");
+  if (!Array.isArray(timeline.shots) || timeline.shots.length < 1)
+    throw new Error("连续段至少需要一个分镜");
   let cursor = 0;
   const ids = new Set();
   const shots = timeline.shots.map((s, i) => {
@@ -132,7 +132,11 @@ export function sequenceVideo(manifest, sequence, shots) {
       throw new Error("连续段镜 " + s.id + " 的归属、音轨、尺寸或帧数不符");
   }
   const full = manifest.full_video;
-  if (!full) return null;
+  if (!full) {
+    // With just one box the validated segment is already the entire delivery.
+    if (shots.length === 1 && manifest.segments[0].video.file === "seg_0001.mp4") return "seg_0001.mp4";
+    return null;
+  }
   if (full.file !== sequence + "_full.mp4" || !full.sources)
     throw new Error("连续段完整片记录无效");
   return full.file;
