@@ -78,7 +78,7 @@ export function CanvasProjectStageOverlays(props: CanvasProjectStageOverlaysProp
     const { containerRef, viewport, viewportRef, size } = viewportState;
     const { fitCanvasContent, handleViewportChange, previewViewport, setZoomScale } = viewportController;
     const { nodes } = document;
-    // 「场景包」对话框「从画布选已有图」页签：用户在画布里选定室内参考与主色后出方位图。
+    // 「场景包」对话框「参考室内图出方位」页签：用户在画布里选定室内参考与主色后出方位图。
     const chooseSceneReferences=(node:CanvasNodeData,interior:CanvasNodeData|undefined,palette:string)=>mediaTools.generateSceneViews(node,interior,palette);
     const selectedNodeIds = pageUi((state) => state.selectedNodeIds);
     const nodeImageSettingsOpen = pageUi((state) => state.nodeImageSettingsOpen);
@@ -223,7 +223,8 @@ export function CanvasProjectStageOverlays(props: CanvasProjectStageOverlaysProp
             {(() => {
                 const master = mediaTools.scenePackNodeId ? nodes.find((item) => item.id === mediaTools.scenePackNodeId) : undefined;
                 return master ? <ScenePackDialog master={master} nodes={nodes} onCancel={() => mediaTools.setScenePackNodeId(null)} onConfirm={(plan) => mediaTools.generateScenePack(master, plan)}
-                    onChooseExisting={(interior, palette) => { mediaTools.setScenePackNodeId(null); void chooseSceneReferences(master, interior, palette); }} /> : null;
+                    onChooseExisting={(interior, palette) => { mediaTools.setScenePackNodeId(null); void chooseSceneReferences(master, interior, palette); }}
+                    onAssign={(picks) => mediaTools.assignScenePack(master, picks)} /> : null;
             })()}
 
             {lightingNode?.metadata?.content ? (

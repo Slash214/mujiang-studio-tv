@@ -31,6 +31,7 @@ import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import { characterSheetModel } from "@/mujiang/character-sheet/generation";
 import { getCharacterSheetPreset } from "@/services/api/character-sheet-preset";
 import { masterMembership, sceneViewMetadata, submitScenePack, type ScenePackPlan } from "@/mujiang/scene-pack/submit";
+import { applyScenePackAssignment, type ScenePackPick } from "@/mujiang/scene-pack/assign";
 import { getEffectiveReversePrompt } from "@/lib/reverse-prompt-preference";
 import { createPortraitTextureNode } from "@/lib/canvas/canvas-image-source";
 import { mediaResultMetadata } from "@/lib/canvas/canvas-node-semantics";
@@ -586,6 +587,13 @@ export function useCanvasImageTools({
         }).catch(error => message.error(generationErrorMessage(error)));
     }, [generateImageEditNode, message, setNodes]);
 
+    /** 「归入已有图」：只改元数据，不生成新图。 */
+    const assignScenePack = useCallback((master: CanvasNodeData, picks: ScenePackPick[]) => {
+        setScenePackNodeId(null);
+        setNodes((current) => applyScenePackAssignment(master, current, picks));
+        message.success(`已归入 ${picks.length} 张图到场景包`);
+    }, [message, setNodes]);
+
     const generateLightingNode = useCallback((node: CanvasNodeData, options: CanvasImageLightingOptions, prompt: string) => {
         if (!node.metadata?.content) return;
         const generationConfig = { ...buildGenerationConfig(effectiveConfig, node, "image"), count: "1" };
@@ -637,7 +645,7 @@ export function useCanvasImageTools({
         clearDeletedImageNodes, angleNodeId, lightingNodeId, emotionNodeId, annotationNodeId,
         createCharacterSheetNode, createImageReversePromptNodes, openPortraitTextureEditor, cropImageNode, cropNodeId,
         generateSceneViews, generateAngleNode, generateLightingNode, maskEditImageNode: generateImageEditNode, maskEditNodeId, saveAnnotatedImageNode,
-        scenePackNodeId, setScenePackNodeId, generateScenePack,
+        scenePackNodeId, setScenePackNodeId, generateScenePack, assignScenePack,
         setAngleNodeId, setLightingNodeId, generateEmotionNode, setEmotionNodeId, setAnnotationNodeId,
         setCropNodeId, setMaskEditNodeId, setUpscaleNodeId, splitImageNode, upscaleImageNode, upscaleNodeId,
     };

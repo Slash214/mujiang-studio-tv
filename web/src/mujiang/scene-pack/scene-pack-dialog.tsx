@@ -1,4 +1,4 @@
-import { Checkbox, Input, Tabs } from "antd";
+import { App, Checkbox, Input, Tabs } from "antd";
 import { useState } from "react";
 
 import { AppModal } from "@/components/ui/product/app-modal";
@@ -10,20 +10,25 @@ import type { CanvasNodeData } from "@/types/canvas";
 import { SCENE_PACK_ANGLES, scenePackPrompt } from "./angles";
 import { isSceneMaster, exteriorSceneTitle } from "../storyboard/scene-views";
 import type { ScenePackPlan } from "./submit";
+import { ScenePackAssignPanel } from "./assign-existing-panel";
+import { scenePackMoves, type ScenePackPick } from "./assign";
 
-type ScenePackTab = "generate" | "existing";
+type ScenePackTab = "generate" | "existing" | "assign";
 
 /**
  * 「场景包」唯一入口：
  * - 生成新角度：以母版用多图编辑生成反打、侧面、俯视等角度图，确认后才提交；
- * - 从画布选已有图：从画布里选同一地点的已有场景图作空间参考，并填主色，出方位图。
+ * - 参考室内图出方位：从画布里选同一地点的室内图作空间参考，并填主色，生成四张方位图；
+ * - 归入已有图：把画布上已有的图直接标成这个包的角度图，不生成新图。
  */
-export function ScenePackDialog({ master, nodes, onCancel, onConfirm, onChooseExisting }: {
+export function ScenePackDialog({ master, nodes, onCancel, onConfirm, onChooseExisting, onAssign }: {
     master: CanvasNodeData; nodes: CanvasNodeData[];
     onCancel: () => void;
     onConfirm: (plan: ScenePackPlan) => void;
     onChooseExisting: (interior: CanvasNodeData | undefined, palette: string) => void;
+    onAssign: (picks: ScenePackPick[]) => void;
 }) {
+    const { modal } = App.useApp();
     const config = useEffectiveConfig();
     const model = pluginModelId(editId);
     const enabled = characterSheetModelOptions(config).includes(model);
@@ -38,7 +43,21 @@ export function ScenePackDialog({ master, nodes, onCancel, onConfirm, onChooseEx
     const exterior = exteriorSceneTitle(master.title);
     const chosen = angles.filter((angle) => angle.on && angle.prompt.trim());
     const packLabel = master.metadata?.scenePack?.label || master.title || "场景";
+    const [picks, setPicks] = useState<ScenePackPick[]>([]);
     const generating = tab === "generate";
+    const packTitle = master.metadata?.scenePack?.role === "master" ? master.metadata.scenePack.label : master.title || "场景";
+    const confirmAssign = () => {
+        const cleaned = picks.map(pick => ({ ...pick, label: pick.label.trim() }));
+        const moves = scenePackMoves(master, nodes, cleaned);
+        if (!moves.length) return onAssign(cleaned);
+        modal.confirm({
+            title: "移动到这个场景包？",
+            okText: "确认移动",
+            cancelText: "取消",
+            content: <ul className="m-0 grid gap-1 pl-4">{moves.map(move => <li key={move.nodeId}>「{move.title}」将从「{move.from}」移到「{packTitle}」</li>)}</ul>,
+            onOk: () => onAssign(cleaned),
+        });
+    };
 
     const interiorSelect = (emptyLabel: string) => (
         <label className="grid gap-1 text-xs font-medium">
@@ -97,23 +116,26 @@ export function ScenePackDialog({ master, nodes, onCancel, onConfirm, onChooseEx
 
     return (
         <AppModal open scrollBody width={720} title={`场景包 · ${packLabel}`} onCancel={onCancel}
-            okText={generating ? `确认生成 ${chosen.length} 张` : "生成方位图"} cancelText="取消"
+            okText={generating ? `确认生成 ${chosen.length} 张` : tab === "existing" ? "生成方位图" : `归入 ${picks.length} 张`} cancelText="取消"
             okButtonProps={{ disabled: generating
                 ? !chosen.length || !enabled || (exterior && chosen.some(a=>a.direction==="S") && !interior)
-                : exterior && !interior }}
-            onOk={() => generating
-                ? onConfirm({
+                : tab === "existing" ? exterior && !interior : !picks.length || picks.some(pick => !pick.label.trim()) }}
+            onOk={() => {
+                if (generating) return onConfirm({
                     model, interior,
                     angles: chosen.map((angle) => ({ label: angle.label, direction: angle.direction, prompt: scenePackPrompt(angle.prompt, spaceNote) })),
-                })
-                : onChooseExisting(interior, palette.trim())}>
+                });
+                if (tab === "existing") return onChooseExisting(interior, palette.trim());
+                confirmAssign();
+            }}>
             <div data-canvas-keyboard-scope>
                 <Tabs activeKey={tab} onChange={(key) => setTab(key as ScenePackTab)} items={[
                     { key: "generate", label: "生成新角度", children: generatePanel },
-                    { key: "existing", label: "从画布选已有图", disabled: !canChooseExisting, children: existingPanel },
+                    { key: "existing", label: "参考室内图出方位", disabled: !canChooseExisting, children: existingPanel },
+                    { key: "assign", label: "归入已有图", children: <ScenePackAssignPanel master={master} nodes={nodes} picks={picks} onChange={setPicks} /> },
                 ]} />
                 {!canChooseExisting && (
-                    <p className="m-0 text-xs text-[var(--user-ink-muted)]">「从画布选已有图」只对场景母版图可用（标题以「场景_」开头，或资产分类为场景）。</p>
+                    <p className="m-0 text-xs text-[var(--user-ink-muted)]">「参考室内图出方位」只对场景母版图可用（标题以「场景_」开头，或资产分类为场景）。</p>
                 )}
             </div>
         </AppModal>

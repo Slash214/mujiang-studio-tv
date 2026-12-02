@@ -23,7 +23,7 @@ export function masterMembership(master: CanvasNodeData): ScenePackMembership {
 
 const packDirections = { reverse:"S", left:"W", right:"E", overhead:"top" } as const;
 
-function angleMetadata(masterId:string, packId:string, label:string, direction?:ScenePackDirection) {
+export function angleMetadata(masterId:string, packId:string, label:string, direction?:ScenePackDirection) {
     const sceneDirection = (Object.keys(packDirections) as SceneDirection[]).find(key => packDirections[key] === direction);
     return {sceneMasterId:masterId, sceneDirection, scenePack:{packId,role:"angle" as const,label,direction}};
 }

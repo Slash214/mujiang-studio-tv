@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 
 import { CanvasNodeToolbar } from "../../src/components/canvas/canvas-node-toolbar";
 import { getAntThemeConfig } from "../../src/lib/app-theme";
+import { applyScenePackAssignment } from "../../src/mujiang/scene-pack/assign";
 import { ScenePackDialog } from "../../src/mujiang/scene-pack/scene-pack-dialog";
 import { CanvasNodeType, type CanvasNodeData } from "../../src/types/canvas";
 
@@ -20,14 +21,26 @@ const interior: CanvasNodeData = {
     ...master,
     id: "scene-interior",
     title: "场景_铁匠铺内",
-    metadata: { ...master.metadata, storageKey: "resource:scene-interior" },
+    metadata: { ...master.metadata, storageKey: "resource:scene-interior", scenePack: { packId: "pack-interior", role: "master", label: "铁匠铺内" } },
 };
+const image = (id: string, title: string, metadata: CanvasNodeData["metadata"] = {}): CanvasNodeData => ({
+    ...master, id, title, metadata: { status: "success", content: master.metadata?.content, ...metadata },
+});
+export const initialNodes: CanvasNodeData[] = [
+    master,
+    interior,
+    image("pack-window", "场景包_窗边"),
+    image("pack-overhead", "场景包_俯视"),
+    image("forge-reverse", "铁匠铺门口_反打", { sceneMasterId: interior.id, sceneDirection: "reverse", scenePack: { packId: "pack-interior", role: "angle", label: "反打", direction: "S" } }),
+];
 
-export type ScenePackHarnessCalls = { opened: string[]; existing: Array<{ interiorId?: string; palette: string }> };
+export type ScenePackHarnessCalls = { opened: string[]; existing: Array<{ interiorId?: string; palette: string }>; nodes: CanvasNodeData[] };
 
 function Harness({ width, calls }: { width: number; calls: ScenePackHarnessCalls }) {
     const containerRef = useRef<HTMLDivElement>(null);
     const [openNodeId, setOpenNodeId] = useState<string | null>(null);
+    const [nodes, setNodes] = useState(initialNodes);
+    useEffect(() => { calls.nodes = nodes; }, [calls, nodes]);
     // 真实画布里容器先于工具条挂载；这里等容器 ref 就绪后再挂工具条。
     const [containerReady, setContainerReady] = useState(false);
     useEffect(() => setContainerReady(true), []);
@@ -52,11 +65,12 @@ function Harness({ width, calls }: { width: number; calls: ScenePackHarnessCalls
             /> : null}
             {openNodeId ? (
                 <ScenePackDialog
-                    master={master}
-                    nodes={[master, interior]}
+                    master={nodes[0]}
+                    nodes={nodes}
                     onCancel={() => setOpenNodeId(null)}
                     onConfirm={() => setOpenNodeId(null)}
                     onChooseExisting={(picked, palette) => { calls.existing.push({ interiorId: picked?.id, palette }); setOpenNodeId(null); }}
+                    onAssign={(picks) => { setNodes(current => applyScenePackAssignment(current[0], current, picks)); setOpenNodeId(null); }}
                 />
             ) : null}
         </div>
@@ -64,7 +78,7 @@ function Harness({ width, calls }: { width: number; calls: ScenePackHarnessCalls
 }
 
 export function mountScenePackMenuHarness(root: HTMLElement, width: number) {
-    const calls: ScenePackHarnessCalls = { opened: [], existing: [] };
+    const calls: ScenePackHarnessCalls = { opened: [], existing: [], nodes: initialNodes };
     (window as unknown as { scenePackCalls: ScenePackHarnessCalls }).scenePackCalls = calls;
     createRoot(root).render(
         <ConfigProvider theme={getAntThemeConfig(false)}>
