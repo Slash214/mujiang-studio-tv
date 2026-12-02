@@ -8,7 +8,7 @@ export async function addTimeJumpCards(graph,plan,info,upload) {
   const boundaries=[];
   for(const [i,shot] of plan.shots.entries()) {
     if (i>0 && shot.transition==="time_jump") boundaries.push(frame);
-    frame+=shot.frames;
+    frame+=shot.exportFrames ?? shot.frames;
   }
   if (!boundaries.length) return;
   const save=graph["7"].inputs;

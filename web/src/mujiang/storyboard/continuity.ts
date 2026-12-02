@@ -24,6 +24,12 @@ export function nearestDisplayFrames(seconds: number, index: number) {
         Math.abs(frames - wanted) < Math.abs(best - wanted) ? frames : best);
 }
 
+export function directorExportFrames(frames:number, continuousIn:boolean, continuousOut:boolean) {
+    // The 22-frame guide moves the incoming segment five frames off the
+    // Director's 17-frame cycle. The next guide trims those five tail frames.
+    return continuousIn && continuousOut ? frames - continuityContext % 17 : frames;
+}
+
 export function continuityPlan(rows: StoryboardRow[], selected: string[], frames: number[], images?: {
     firstFrameNodeId?: string;
     byShot: Map<string, string[]>;
@@ -39,8 +45,12 @@ export function continuityPlan(rows: StoryboardRow[], selected: string[], frames
         if (!displayFrameOptions(index).includes(frames[index])) throw new Error(`镜头 ${row.shotNumber} 的采样帧数不在 H3 档位`);
         const startFrame = cursor;
         const titleFrames = index > 0 && row.transition === "time_jump" ? 2 * continuityFPS : 0;
-        cursor += titleFrames + frames[index];
-        return { ...(images && {referenceNodeIds: images.byShot.get(row.id) ?? []}), cameraPill:row.cameraPill, transition:row.transition, id: row.id, shotNumber: row.shotNumber, prompt, frames: frames[index], contextFrames: index && (!row.transition || row.transition === "continuous") ? continuityContext : 0, startFrame, endFrame: cursor };
+        const continuousIn = index > 0 && (!row.transition || row.transition === "continuous");
+        const next = ordered[index+1];
+        const continuousOut = Boolean(next && (!next.transition || next.transition === "continuous"));
+        const exportFrames = directorExportFrames(frames[index],continuousIn,continuousOut);
+        cursor += titleFrames + exportFrames;
+        return { ...(images && {referenceNodeIds: images.byShot.get(row.id) ?? []}), cameraPill:row.cameraPill, transition:row.transition, id: row.id, shotNumber: row.shotNumber, prompt, frames: frames[index], ...(exportFrames !== frames[index] && {exportFrames}), contextFrames: continuousIn ? continuityContext : 0, startFrame, endFrame: cursor };
     });
     return {...(images?.firstPanelNodeIds && {firstPanelNodeIds:images.firstPanelNodeIds}), timeJumpCards: true, version: 2 as const, fps: 24 as const, rootSeed: 42001, ...(images?.firstFrameNodeId && {firstFrameNodeId: images.firstFrameNodeId}), shots};
 }

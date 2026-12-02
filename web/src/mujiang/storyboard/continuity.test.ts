@@ -21,9 +21,9 @@ describe("连续段分镜交付",()=>{
         assert.throws(()=>continuityPlan(rows,ids,[363,102,102]), /采样帧数/);
         const four = [...rows,createStoryboardRow(4,{id:"s4",videoMotionPrompt:"结尾"})];
         const all = continuityPlan(four,four.map(row => row.id),[362,328,328,328]);
-        assert.equal(all.shots.at(-1)?.endFrame,1346);
+        assert.equal(all.shots.at(-1)?.endFrame,1336);
         const plan = continuityPlan(rows,ids,[141,124,124]);
-        assert.deepEqual(plan.shots.map(s=>[s.startFrame,s.endFrame,s.contextFrames]), [[0,141,0],[141,265,22],[265,389,22]]);
+        assert.deepEqual(plan.shots.map(s=>[s.startFrame,s.endFrame,s.contextFrames]), [[0,141,0],[141,260,22],[260,384,22]]);
     });
     it("成功后将同一资源回填各镜并按帧切分时间线，刷新重复处理不会增加节点",()=>{
         const script = createCanvasNode(CanvasNodeType.Script,{x:100,y:100},{storyboard:{rows,referenceNodeIds:[],visibleColumns:["shotNumber"]}});
@@ -36,7 +36,7 @@ describe("连续段分镜交付",()=>{
         const delivered = materializeContinuity(pending);
         assert.deepEqual(delivered[0].metadata?.storyboard?.rows.map(r=>r.videoNodeId), outputIds);
         assert.deepEqual(delivered.slice(1).map(n=>n.metadata?.storageKey), Array(3).fill("resource:complete"));
-        const expected = [[0,5875],[5875,5167],[11042,5166]];
+        const expected = [[0,5875],[5875,4958],[10833,5167]];
         assert.deepEqual(buildTimelineFromNodes(delivered).clips.map(c=>[c.sourceStartMs,c.durationMs]), expected);
         assert.deepEqual(delivered.slice(1).map(n=>{const c=continuityClipTiming(n,4000);return [c.sourceStartMs,c.durationMs]}), expected);
         assert.equal(materializeContinuity(delivered), delivered);
