@@ -49,3 +49,28 @@ test("建议过门跟拍补结尾图，并只在连续段编译时使用它",()=
     assert.ok(t8RowInput(exit,script,nodes,[],undefined,{useEndAnchor:true}).input.endAnchor);
     assert.equal(t8RowInput(exit,script,nodes,[]).input.endAnchor,undefined);
 });
+test("cut angles precede subjects, reuse image slots and retain exact speech and row clock",async()=>{
+    const {row,script,nodes}=fixture();
+    const angle=(id:string)=>({...createCanvasNode(CanvasNodeType.Image,{x:0,y:0},{storageKey:"resource:"+id}),id});
+    const images=[...nodes,angle("left"),angle("roof"),angle("opening")];
+    const cuts=[{id:"a",startSec:0,shotSize:"WS",camera:"left",action:"Raise the hammer.",angleRefNodeId:"roof"},
+        {id:"b",startSec:2.125,shotSize:"CU",camera:"right",action:"Open the gate.",angleRefNodeId:"left",refs:[{nodeId:"counter",role:"environment" as const}]},
+        {id:"c",startSec:3.55,shotSize:"MS",camera:"return",action:"Exit.",angleRefNodeId:"roof"}];
+    const authored={...row,subShots:cuts,dialogue:"Ash: 到了 00:02.125。",continuity:{start:"Hand on hammer",end:"Hammer on sill"}};
+    const r=t8RowInput(authored,script,images,[],undefined,{firstFrameId:"opening"});
+    assert.deepEqual(r.referenceIds.slice(0,2),["roof","left"]);
+    assert.equal(r.referenceIds.filter(id=>id==="roof").length,1);
+    const result=await compiledT8Row(r.input);
+    assert.match(result.prompt,/Blocking: Start: Hand on hammer; End: Hammer on sill/);
+    assert.match(result.prompt,/\[Shot 2\] At 00:02\.125, the camera cuts to CU/);
+    assert.match(result.prompt,/<Picture 2> is the camera angle for \[Shot 3\]/);
+    assert.match(result.prompt,/<Picture 3> is the camera angle for \[Shot 2\]/);
+    assert.match(result.prompt,/<d>\[Chinese\] 到了 00:02\.125。<\/d>/);
+    assert.doesNotMatch(result.prompt,/no cuts|walks to the counter/i);
+    assert.equal(result.endLedger,"Hammer on sill");
+    const unavailable=t8RowInput(authored,script,nodes,[]).input;
+    await assert.rejects(compiledT8Row(unavailable),/图片不可用/);
+    const more=Array.from({length:10},(_,i)=>angle("a"+i));
+    const tooMany=t8RowInput({...row,subShots:more.map((n,i)=>({...cuts[0],id:n.id,startSec:i,angleRefNodeId:n.id}))},script,[...nodes,...more],[]);
+    await assert.rejects(compiledT8Row(tooMany.input),/最多 9/);
+});

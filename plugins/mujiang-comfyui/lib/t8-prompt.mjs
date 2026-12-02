@@ -40,9 +40,25 @@ function speechLines(raw, subjects) {
   }).filter(line=>line.spoken);
 }
 
+function blockingLine(state) {
+  return [value(state?.start) && "Start: " + value(state.start), value(state?.end) && "End: " + value(state.end)].filter(Boolean).join("; ");
+}
+
+function renderCuts(cuts, translated) {
+  return cuts.map((cut,index) => {
+    const ms = Math.round(cut.startSec * 1000);
+    const clock = [Math.floor(ms / 60000), Math.floor(ms / 1000) % 60].map(n=>String(n).padStart(2,"0")).join(":") + "." + String(ms%1000).padStart(3,"0");
+    const label = "[Shot " + (index+1) + "]";
+    const refs = cut.refs?.map(n=>"<Picture "+n+">").join(", ");
+    return label + " At " + clock + ", the camera cuts to " + (translated?.[index] ?? [cut.shotSize,cut.camera,cut.action].filter(Boolean).join(". ")) + "." +
+      (cut.angle ? " <Picture " + cut.angle + "> is the camera angle for " + label + "." : "") +
+      (refs ? " Additional references for " + label + ": " + refs + "." : "");
+  }).join("\n");
+}
+
 export function parseDirectorReply(raw, input) {
   const json = raw.trim().replace(/^\x60\x60\x60(?:json)?\s*/i, "").replace(/\s*\x60\x60\x60$/, "");
-  const { prompt, endLedger } = JSON.parse(json);
+  const { prompt, endLedger, cutDescriptions } = JSON.parse(json);
   const fields = ["subject_definitions", "summary", "retention_analysis", "detailed_description", "overall_soundscape", "non_diegetic_music"];
   if (typeof prompt !== "string" || fields.some(field => !prompt.includes(field + ":")) ||
       typeof endLedger !== "string" || !endLedger.trim()) throw new Error("导演编译缺少六段正文或镜尾站位账本，请检查后重新编译");
@@ -65,6 +81,20 @@ export function parseDirectorReply(raw, input) {
   const start = withBackgrounds.indexOf("detailed_description:") + "detailed_description:".length;
   const end = withBackgrounds.indexOf("overall_soundscape:",start);
   if (end < start) throw new Error("导演编译的动作段和声音段顺序不正确");
+  const blocking = blockingLine(input.continuity);
+  if (input.subShots?.length) {
+    if (!Array.isArray(cutDescriptions) || cutDescriptions.length !== input.subShots.length ||
+        cutDescriptions.some(item=>!value(item) || /<d>|<Picture|\[Shot\s+\d+\]|\d{2}:\d{2}\.\d{3}/i.test(item)))
+      throw new Error("导演编译缺少逐刀机位和动作说明，请重新编译");
+    // Only the authored cut list supplies clock, picture slots and cut order.
+    // Keep validated speech, including its speaker, using the script's bindings.
+    const f = sourceFields(input);
+    const dialogue = f.lines.map(line=>line.speaker+" says: <d>[Chinese] "+line.spoken+"</d>").join("\n");
+    const structured = [blocking && "Blocking: "+blocking,renderCuts(input.subShots,cutDescriptions), ...(input.backgrounds ?? []),dialogue].filter(Boolean).join("\n");
+    const before = withBackgrounds.slice(0,start), after = withBackgrounds.slice(end);
+    if (/<d>/i.test(before+after)) throw new Error("导演编译把对白写在动作段外，请重新编译");
+    return {prompt:guardDirectorText(before+"\n"+structured+"\n\n"+after),endLedger:value(input.continuity?.end) || endLedger.trim()};
+  }
   let detail = withBackgrounds.slice(start,end).replace(/\[Shot\s+\d+\]/gi, "");
   const seconds = Number(input.row?.durationSeconds);
   if (spoken.length && seconds > 3) {
@@ -72,10 +102,10 @@ export function parseDirectorReply(raw, input) {
     detail = " All scripted speech occurs between 1.0s and " + last +
       "s. After the final syllable the speaker closes their mouth; only ambience continues.\n" + detail.trimStart();
   }
-  const singleTake = withBackgrounds.slice(0,start) +
+  const singleTake = withBackgrounds.slice(0,start) + (blocking ? "\nBlocking: "+blocking+"\n" : "") +
     " One unbroken camera take, with all action beats seen along the same continuous camera path.\n" +
     detail.trim() + "\n\n" + withBackgrounds.slice(end);
-  return { prompt: guardDirectorText(singleTake), endLedger: endLedger.trim() };
+  return { prompt: guardDirectorText(singleTake), endLedger: value(input.continuity?.end) || endLedger.trim() };
 }
 
 function lead(text, continuing) {
@@ -101,8 +131,9 @@ function render(input, fields) {
     "subject_definitions: " + (definitions.length ? definitions.join("; ")+ "." : "No picture references."),
     "summary: [reference generation] " + (fields.summary || fields.action),
     "retention_analysis: " + (retention.join("\n") || "Maintain visual continuity throughout the shot."),
-    "detailed_description: " + [fields.style,framing,"One smooth continuous take with no cuts; the camera moves slowly and fluidly.",
-      "[Shot 1] " + [fields.action,fields.beats,fields.camera].filter(Boolean).join(" "),dialogue].filter(Boolean).join("\n"),
+    "detailed_description: " + [blockingLine(input.continuity) && "Blocking: "+blockingLine(input.continuity),fields.style,framing,
+      !input.subShots?.length && "One smooth continuous take with no cuts; the camera moves slowly and fluidly.",
+      input.subShots?.length ? renderCuts(input.subShots) : "[Shot 1] " + [fields.action,fields.beats,fields.camera].filter(Boolean).join(" "),dialogue].filter(Boolean).join("\n"),
     "overall_soundscape: " + [fields.sound || "Natural ambient sound.",soundRule].join(" "),
     "non_diegetic_music: N/A",
   ].join("\n\n");
@@ -112,7 +143,7 @@ function render(input, fields) {
 function sourceFields(input) {
   const row = input.row ?? {};
   const subjects = input.subjects ?? [];
-  const action = movement(row.videoMotionPrompt || row.motion || row.plotDescription);
+  const action = input.subShots?.length ? input.subShots.map(cut=>cut.action).join(". ") : movement(row.videoMotionPrompt || row.motion || row.plotDescription);
   return {summary:movement(row.plotDescription) || action, action, beats:movement(row.timeBeats), camera:movement(row.camera),
     style:value(input.style), sound:value(row.audioEffects), names:subjects.map(s=>value(s.name)), retention:subjects.map(s=>value(s.retention)),
     lines:speechLines(row.dialogue, subjects).map(line=>({...line, tone:line.tone || value(row.emotion)}))};

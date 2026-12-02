@@ -23,7 +23,7 @@ export async function layoutDataUrl(url:string) {
 export async function directShot(input:T8PromptInput & {layoutGuides:string[];endAnchor?:string}, previousLedger:string, config:ReturnType<typeof directorConfig>) {
     const {layoutGuides,endAnchor,...shot}=input;
     const guides=await Promise.all(layoutGuides.map(layoutDataUrl));
-    const raw = await requestImageQuestion({...config,model:config.textModel,systemPrompt:method+"\n\n"+currentRules},
+    const raw = await requestImageQuestion({...config,model:config.textModel,systemPrompt:method+"\n\n"+currentRules+(input.subShots?.length ? "\nThis row explicitly requests edited cuts. Use the supplied subShots, not the unstructured videoMotionPrompt. Also return cutDescriptions: one concise English description per subShot in the given order, including its shot size, camera, action and any applicable lighting or end-anchor cues. Do not put timestamps, picture labels, shot labels or quoted speech inside these descriptions. Put scripted speech only inside detailed_description. The caller binds the supplied timestamps, angle images and exact dialogue." : "")},
         [{role:"user",content:[{type:"text",text:JSON.stringify({shot,previousLedger})},...guides.map(url=>({type:"image_url" as const,image_url:{url}})), ...(endAnchor ? [{type:"text" as const,text:"下一张是结尾锚点图。镜尾逐项匹配图中的人物、服装、动作、朝向、遮挡、机位及站位，把可见落点写入正文与 endLedger。用自然语言描述，不使用图片或视频槽位标签。保留 No readable text；无对白镜头保留 No voices。"}, {type:"image_url" as const,image_url:{url:await layoutDataUrl(endAnchor)}}] : [])]}],()=>{});
     return parseDirectorReply(raw, input);
 }

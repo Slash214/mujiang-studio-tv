@@ -51,6 +51,7 @@ export function makeRevisionNode(nodes: CanvasNodeData[], scriptId: string, edit
     if(edit.useCurrent && (!selected?.current || differences.some((r,i)=>i!==index && r.changes.length))) throw new Error("其他分镜也有修改，请使用「生成连续段」");
     if(edit.useCurrent && edit.expectedCurrent!==JSON.stringify(selected.current)) throw new Error("分镜表内容已更新，请重新确认");
     const current=selected?.current;
+    if(current?.issues?.length) throw new Error(current.issues.join("；"));
     const prompt = (current?.prompt ?? edit.prompt).trim();
     if (!prompt) throw new Error("请填写目标镜头的提示词");
     if (nodes.some(node => node.metadata?.continuityJob?.replay?.ownerId === owner.id && !node.metadata.continuityJob.delivered &&
@@ -121,7 +122,7 @@ export function makeRevisionNode(nodes: CanvasNodeData[], scriptId: string, edit
         JSON.stringify(referenceNodeIds ?? [])===JSON.stringify(shot.referenceNodeIds ?? [])) throw new Error("请修改目标镜的提示词、可用时长档位或参考图");
     const delta=frames-shot.frames;
     const timeline: ContinuityPlan = {...job.timeline, imageSlotNodeIds:slots, firstFrameNodeId, shots:job.timeline.shots.map((part,i) =>
-        i===index ? {...part,prompt,frames,endFrame:part.endFrame+delta,...(referenceNodeIds && {referenceNodeIds})}
+        i===index ? {...part,prompt,frames,...(part.exportFrames!==undefined && {exportFrames:part.exportFrames+delta}),endFrame:part.endFrame+delta,...(referenceNodeIds && {referenceNodeIds})}
             : i>index && delta ? {...part,startFrame:part.startFrame+delta,endFrame:part.endFrame+delta}:part)};
     const replay = {ownerId:owner.id,rowId:edit.rowId,nodeId:target.id,storageKey:target.metadata!.storageKey!,revision:job.revision ?? 0};
     const {model,size,vquality,seconds,generateAudio,videoEditOperation,videoStartFrameNodeId} = owner.metadata!;

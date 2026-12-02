@@ -40,7 +40,7 @@ export function continuityPlan(rows: StoryboardRow[], selected: string[], frames
     if (frames.length !== ordered.length) throw new Error("每个分镜都需要选择帧数");
     let cursor = 0;
     const shots = ordered.map((row, index) => {
-        const prompt = (row.videoMotionPrompt || row.plotDescription).trim();
+        const prompt = (row.subShots?.length ? row.subShots.map(cut=>cut.action).join(" ") : row.videoMotionPrompt || row.plotDescription).trim();
         if (!prompt) throw new Error(`镜头 ${row.shotNumber} 缺少视频提示词`);
         if (!displayFrameOptions(index).includes(frames[index])) throw new Error(`镜头 ${row.shotNumber} 的采样帧数不在 H3 档位`);
         const startFrame = cursor;

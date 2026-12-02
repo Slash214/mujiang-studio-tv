@@ -1,4 +1,5 @@
 import { resolveResourceUrl } from "@/services/api/resources";
+import { subShotIssues } from "./sub-shots";
 import { resolveSceneViews } from "./scene-views";
 import { compileT8Prompt } from "../../../../plugins/mujiang-comfyui/lib/t8-prompt.mjs";
 import { resolveT8References } from "@/mujiang/character-sheet/t8-references";
@@ -30,12 +31,34 @@ export function t8RowInput(row: StoryboardRow, script: CanvasNodeData, nodes: Ca
         }
     }
     const scene = resolveSceneViews(row,nodes,refs);
-    const {images,characters} = resolveT8References(row,nodes,scene.ids);
+    const cuts = row.subShots ?? [];
+    const angleIds = cuts.flatMap(cut => cut.angleRefNodeId ? [cut.angleRefNodeId] : []);
+    const extraRefs = cuts.flatMap(cut => cut.refs ?? []);
+    const extraRoles = new Map(extraRefs.map(ref => [ref.nodeId,ref.role]));
+    const roleFor = (id:string) => row.assetBindings?.find(ref=>ref.nodeId===id)?.role ?? extraRoles.get(id);
+    const structuredIds = [...new Set([...angleIds,...extraRefs.map(ref=>ref.nodeId)])];
+    const issues = subShotIssues(row.subShots,options.seconds ?? row.durationSeconds).map(issue=>issue.text);
+    for (const id of structuredIds) {
+        const node = nodeById.get(id);
+        if (node?.type !== CanvasNodeType.Image || !(node.metadata?.content || node.metadata?.storageKey))
+            issues.push("子镜头引用的图片不可用："+(node?.title || id));
+    }
+    const boundRow = extraRefs.length ? {...row, assetBindings:[...extraRefs.map(ref=>({...ref,priority:0})),...(row.assetBindings ?? [])]} : row;
+    const {images,characters} = resolveT8References(boundRow,nodes,[...structuredIds,...scene.ids]);
     const selected = images.filter(image => image.nodeId !== options.firstFrameId);
+    const orderedPictures = [...(options.firstFrameId ? [options.firstFrameId] : []),...selected.map(image=>image.nodeId)];
+    if (cuts.length && orderedPictures.length > 9) issues.push("每镜最多 9 张图片（含首帧），请精简子镜头参考。");
+    const picture = (id:string) => {
+        const actual = images.find(image=>image.originalNodeId===id)?.nodeId ?? id;
+        const index = orderedPictures.indexOf(actual);
+        return index >= 0 ? index+1 : undefined;
+    };
+    const subShots = cuts.map(cut=>({startSec:cut.startSec,shotSize:cut.shotSize,camera:cut.camera,action:cut.action,
+        angle:cut.angleRefNodeId ? picture(cut.angleRefNodeId) : undefined, refs:(cut.refs ?? []).flatMap(ref=>picture(ref.nodeId) ?? [])}));
     const subjects = selected.map((image,index) => {
         const bound = nodeById.get(image.originalNodeId)!;
         const role = bound.metadata?.sceneMasterId ? "environment" :
-            row.assetBindings?.find(binding => binding.nodeId === bound.id)?.role || storyboardAssetRoleForNode(bound) || "prop";
+            roleFor(bound.id) || storyboardAssetRoleForNode(bound) || "prop";
         const character = characters.find(item => item.nodeId === image.nodeId);
         return {picture:"<Picture "+(index+1+(options.firstFrameId ? 1 : 0))+">",nodeId:image.nodeId, role:character ? "character" : role,
             name:character?.name || bound.title, speakerName:character?.name,
@@ -48,7 +71,7 @@ export function t8RowInput(row: StoryboardRow, script: CanvasNodeData, nodes: Ca
     const backgrounds=scene.backgrounds.map(id=>selected.findIndex(n=>n.nodeId===id)).filter(index=>index>=0).map(index=>"background matches <Picture "+(index+1+(options.firstFrameId?1:0))+">");
     const anchor = options.useEndAnchor && row.endAnchorNodeId && nodeById.get(row.endAnchorNodeId);
     const endAnchor = anchor ? resolveResourceUrl(anchor.metadata?.storageKey,anchor.metadata?.content) : undefined;
-    const input = {endAnchor,missingSceneViews:scene.missing,cameraPill:row.cameraPill,transition:row.transition,blocking,backgrounds:endAnchor ? [] : backgrounds,layoutGuides:scene.layouts,row:{plotDescription,videoMotionPrompt,motion,timeBeats,dialogue,durationSeconds:options.seconds ?? durationSeconds,audioEffects,emotion,camera},
+    const input = {endAnchor,issues,subShots,continuity:row.continuity,missingSceneViews:angleIds.length && cuts.every(c=>c.angleRefNodeId) ? [] : scene.missing,cameraPill:row.cameraPill,transition:row.transition,blocking,backgrounds:endAnchor ? [] : backgrounds,layoutGuides:scene.layouts,row:{plotDescription,videoMotionPrompt,motion,timeBeats,dialogue,durationSeconds:options.seconds ?? durationSeconds,audioEffects,emotion,camera},
         subjects,style:style || "Semi-realistic 3D animation, refined cinematic render",aspectRatio:options.aspectRatio || project?.aspectRatio || "16:9",continuing:Boolean(options.continuing),
         openingFrame:Boolean(options.firstFrameId),override:row.t8PromptOverride};
     return {input, referenceIds:selected.map(image=>image.nodeId),firstPanelNodeIds:selected.filter(image=>image.firstPanel).map(image=>image.nodeId)};
@@ -57,9 +80,10 @@ export function t8RowInput(row: StoryboardRow, script: CanvasNodeData, nodes: Ca
 type CompiledShot = {prompt:string;warning:string;endLedger:string};
 const compilations = new Map<string,Promise<CompiledShot>>();
 export async function compiledT8Row(input:ReturnType<typeof t8RowInput>["input"],previousLedger=""):Promise<CompiledShot> {
+    if (input.issues?.length) throw new Error(input.issues.join("；"));
     if (input.missingSceneViews.length) throw new Error("当前机位缺少方位图，请在场景主图选择「出方位图」："+input.missingSceneViews.join("、"));
     const fallback = compileT8Prompt(input);
-    const literal = {...fallback,endLedger:input.blocking.exit || input.blocking.positions || fallback.prompt};
+    const literal = {...fallback,endLedger:input.continuity?.end || input.blocking.exit || input.blocking.positions || fallback.prompt};
     if(input.override?.trim()) return {...literal,endLedger:fallback.prompt};
     const {directorConfig,directShot}=await import("./director-llm");
     const config=directorConfig();

@@ -6,6 +6,8 @@ export interface T8PromptSubject {
     nodeId: string; name: string; role: string; retention?: string; speakerName?: string;
 }
 export interface T8PromptInput {
+    subShots?: Array<{startSec:number; shotSize:string; camera:string; action:string; angle?:number; refs?:number[]}>;
+    continuity?: {start:string;end:string};
     row: T8PromptRow; subjects: T8PromptSubject[]; style?: string; aspectRatio?: string;
     continuing?: boolean; openingFrame?: boolean; override?: string;
 }

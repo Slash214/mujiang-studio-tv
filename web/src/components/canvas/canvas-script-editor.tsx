@@ -82,7 +82,7 @@ export function storyboardEditorVideoButtonLabel(
 
 export function CanvasScriptEditor({
     node,
-    nodes, connections = [],
+    nodes,
     selectedCanvasNodeIds,
     connections = [],
     projectDefaults,
@@ -98,7 +98,6 @@ export function CanvasScriptEditor({
 }: {
     node: CanvasNodeData | null;
     nodes: CanvasNodeData[];
-    connections?: import("@/types/canvas").CanvasConnection[];
     selectedCanvasNodeIds?: Iterable<string>;
     connections?: CanvasConnection[];
     projectDefaults?: T8ProjectStyle & {defaultImageModel?:string};
@@ -117,6 +116,7 @@ export function CanvasScriptEditor({
 }) {
     const { message, modal } = App.useApp();
     const [query, setQuery] = useState("");
+    const [expandedCuts,setExpandedCuts] = useState<string[]>([]);
     const [previewId,setPreviewId] = useState<string>();
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const rows = node?.metadata?.storyboard?.rows || EMPTY_STORYBOARD_ROWS;
@@ -330,19 +330,23 @@ export function CanvasScriptEditor({
                 sticky
                 pagination={false}
                 scroll={{ x: Math.max(900, columns.length * 180), y: "calc(78vh - 170px)" }}
-                expandable={{expandedRowKeys:previewId ? [previewId] : [],showExpandColumn:false,
-                    expandedRowRender:row=>node && <T8RowPreview onReviewAnchor={onReviewAnchor} row={row} nodes={nodes} script={node} connections={connections}
-                        project={projectDefaults} readOnly={readOnly}
-                        sequence={sequence}
-                        onEdit={value=>updateRow(row.id,{t8PromptOverride:value})}/>}}
                 dataSource={filteredRows}
                 columns={columns}
                 rowSelection={readOnly ? undefined : { selectedRowKeys: selectedIds, onChange: (keys) => setSelectedIds(keys.map(String)) }}
                 expandable={{
                     columnTitle: "分刀",
-                    expandedRowRender: (row) => (
-                        <ShotStructurePanel row={row} previous={previousRow(row.id)} nodes={nodes} readOnly={readOnly} onChange={(patch) => updateRow(row.id, patch)} />
-                    ),
+                    expandedRowKeys:[...new Set([...expandedCuts,...(previewId ? [previewId] : [])])],
+                    onExpand:(open,row)=>{
+                        if(!open && previewId===row.id) setPreviewId(undefined);
+                        setExpandedCuts(ids=>open ? [...ids,row.id] : ids.filter(id=>id!==row.id));
+                    },
+                    expandedRowRender:row=><>
+                        {expandedCuts.includes(row.id) && <ShotStructurePanel row={row} previous={previousRow(row.id)} nodes={nodes} readOnly={readOnly} onChange={patch=>updateRow(row.id,patch)} />}
+                        {node && previewId===row.id && <T8RowPreview onReviewAnchor={onReviewAnchor} row={row} nodes={nodes} script={node} connections={connections}
+                        project={projectDefaults} readOnly={readOnly}
+                        sequence={sequence}
+                        onEdit={value=>updateRow(row.id,{t8PromptOverride:value})}/>}
+                    </>,
                 }}
             />
         </Modal>

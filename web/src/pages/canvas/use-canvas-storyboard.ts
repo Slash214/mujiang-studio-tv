@@ -519,10 +519,12 @@ export function useCanvasStoryboard({
         const selected = rowIds && new Set(rowIds);
         const active = activeGenerationBatchNodeIds(script, "storyboard_video");
         const targets = (script.metadata?.storyboard?.rows || []).flatMap((row) => {
-            if ((selected && !selected.has(row.id)) || !(row.videoMotionPrompt || row.plotDescription).trim()) return [];
+            if (selected && !selected.has(row.id)) return [];
             const video = nodes.find((node) => node.id === row.videoNodeId && node.type === CanvasNodeType.Video);
             if (video && (video.metadata?.content || active.has(video.id))) return [];
-            return [{ row, settings: storyboardVideoSettings(effectiveConfig, video, row) }];
+            const settings = storyboardVideoSettings(effectiveConfig,video,row);
+            const hasCuts = row.subShots?.length && workflowIdFromPluginModel(settings.model) === H3_ALLROUND_WORKFLOW_ID;
+            return hasCuts || (row.videoMotionPrompt || row.plotDescription).trim() ? [{row,settings}] : [];
         });
         if (!targets.length) return message.info("没有可提交的视频镜头，请检查提示词和生成状态");
         const missingFrame = targets.some(({ settings }) => settings.videoStartFrameNodeId &&
