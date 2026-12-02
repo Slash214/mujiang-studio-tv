@@ -1,3 +1,4 @@
+import { reviewForSegment } from "./video-review";
 import type { CanvasNodeData, CanvasNodeMetadata, StoryboardRow } from "@/types/canvas";
 import { deliverRevision } from "./continuity-replay";
 import presets from "../../../../plugins/mujiang-comfyui/presets.json";
@@ -84,7 +85,7 @@ export function materializeContinuity(nodes: CanvasNodeData[]): CanvasNodeData[]
                 storageKey:source.storageKey, content:source.content, durationMs:source.durationMs,
                 mimeType:source.mimeType, videoPreview:source.videoPreview,
             };
-            children.push({...parent,id,title:`镜头 ${shot.shotNumber} · 连续段`,position:{x:parent.position.x,y:parent.position.y+i*(parent.height+36)},metadata:{...metadata,shotIndex:shot.shotNumber,continuityRange:range}});
+            children.push({...parent,id,title:`镜头 ${shot.shotNumber} · 连续段`,position:{x:parent.position.x,y:parent.position.y+i*(parent.height+36)},metadata:{...metadata,t8Review:reviewForSegment(source.t8Review,shot.id),shotIndex:shot.shotNumber,continuityRange:range}});
         }
         const owner = children.find(child => child.id === parent.id);
         next = next.map(node => node.id === script.id ? {...script,metadata:{...script.metadata, storyboard:{...script.metadata!.storyboard!,rows}}}

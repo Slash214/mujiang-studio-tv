@@ -238,6 +238,7 @@ export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: 
                 node,
                 {
                     ...videoMetadata(video),
+                    t8Review: result.t8Review,
                     ...(lastFrameSource ? { lastFrameUrl: lastFrameSource } : {}),
                     ...(lastFrameKey ? { lastFrameStorageKey: lastFrameKey } : {}),
                     ...(smartEraseSubtitles ? { smartEraseSubtitles } : { smartEraseSubtitles: undefined }),

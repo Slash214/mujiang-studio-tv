@@ -242,6 +242,7 @@ export type CanvasImageHistoryItem = {
 };
 
 export type CanvasNodeMetadata = {
+    t8Review?: import("@/mujiang/storyboard/video-review").VideoReview;
     layoutGroupTitle?: string;
     continuityRange?: StoryboardRow["continuityRange"];
     continuityJob?: import("@/mujiang/storyboard/continuity-replay").ContinuityJob;
