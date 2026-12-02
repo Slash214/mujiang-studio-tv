@@ -21,7 +21,9 @@ export function updateSubShot(subShots: StoryboardSubShot[], id: string, patch: 
 }
 
 export function removeSubShot(subShots: StoryboardSubShot[], id: string) {
-    return subShots.filter((item) => item.id !== id);
+    const remaining = subShots.filter((item) => item.id !== id);
+    if (subShots[0]?.id === id && remaining.length) remaining[0] = { ...remaining[0], startSec: 0 };
+    return remaining;
 }
 
 /** 上下移动只交换内容；开始秒数留在原位置，时间轴不会因为排序变成倒序。 */
