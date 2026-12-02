@@ -2,12 +2,22 @@ import { expect, test } from "bun:test";
 import { createCanvasNode } from "../src/lib/canvas/canvas-project-domain";
 import { angleImageOptionGroups } from "../src/mujiang/storyboard/sub-shots";
 import { SCENE_PACK_ANGLES, scenePackPrompt } from "../src/mujiang/scene-pack/angles";
-import { masterMembership, submitScenePack } from "../src/mujiang/scene-pack/submit";
+import { masterMembership, sceneViewMetadata, submitScenePack } from "../src/mujiang/scene-pack/submit";
 import { CanvasNodeType, type CanvasNodeData } from "../src/types/canvas";
 
 const master = createCanvasNode(CanvasNodeType.Image, {x:0,y:0}, {storageKey:"resource:master"});
 const plan = {model:"local-edit", angles:SCENE_PACK_ANGLES.filter(angle=>angle.defaultOn)
     .map(angle=>({...angle,prompt:scenePackPrompt(angle.prompt,"白墙红门")}))};
+
+test("四张方位结果与母版共享包号，方向和原有机位读取一致",()=>{
+    const pack=masterMembership(master);
+    const tagged={...master,metadata:{...master.metadata,scenePack:pack}};
+    expect(masterMembership(tagged).packId).toBe(pack.packId);
+    const directions=["reverse","left","right","overhead"] as const;
+    const results=directions.map(view=>sceneViewMetadata(master.id,pack.packId,view));
+    expect(results.map(r=>[r.scenePack.label,r.scenePack.direction])).toEqual([["反打","S"],["左侧","W"],["右侧","E"],["俯视","top"]]);
+    results.forEach((result,i)=>expect(result).toMatchObject({sceneMasterId:master.id,sceneDirection:directions[i],scenePack:{role:"angle",packId:pack.packId}}));
+});
 
 test("confirmed angles keep the master, camera instructions and one selectable group", async () => {
     const nodes: CanvasNodeData[] = [];

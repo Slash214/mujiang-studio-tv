@@ -74,7 +74,7 @@ function Harness() {
             <ConfigProvider theme={{ token: { motion: false } }} button={{ autoInsertSpace: false }}>
                 <App>
                 <button onClick={()=>setChosen(rows.map(r=>r.id))}>选中第5镜</button>
-                <ContinuityButton rows={rows} selected={chosen} disabled={false} onGenerate={(ids,frames)=>setSubmitted(JSON.stringify({ids,frames}))}/>
+                <ContinuityButton rows={rows} nodes={[]} selected={chosen} disabled={false} onGenerate={(ids,frames,cuts)=>setSubmitted(JSON.stringify({ids,frames,cuts}))}/>
                 <output data-testid="continuity-submission">{submitted}</output>
                 <div
                     data-testid="canvas-surface"

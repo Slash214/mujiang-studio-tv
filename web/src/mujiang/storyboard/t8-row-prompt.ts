@@ -81,7 +81,7 @@ type CompiledShot = {prompt:string;warning:string;endLedger:string};
 const compilations = new Map<string,Promise<CompiledShot>>();
 export async function compiledT8Row(input:ReturnType<typeof t8RowInput>["input"],previousLedger=""):Promise<CompiledShot> {
     if (input.issues?.length) throw new Error(input.issues.join("；"));
-    if (input.missingSceneViews.length) throw new Error("当前机位缺少方位图，请在场景主图选择「出方位图」："+input.missingSceneViews.join("、"));
+    if (input.missingSceneViews.length) throw new Error("当前机位缺少场景角度图，请在场景母版图选择「图片工具 → 场景包」："+input.missingSceneViews.join("、"));
     const fallback = compileT8Prompt(input);
     const literal = {...fallback,endLedger:input.continuity?.end || input.blocking.exit || input.blocking.positions || fallback.prompt};
     if(input.override?.trim()) return {...literal,endLedger:fallback.prompt};

@@ -30,7 +30,7 @@ import { persistSceneViewNode } from "@/mujiang/storyboard/persist-scene-view";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import { characterSheetModel } from "@/mujiang/character-sheet/generation";
 import { getCharacterSheetPreset } from "@/services/api/character-sheet-preset";
-import { submitScenePack, type ScenePackPlan } from "@/mujiang/scene-pack/submit";
+import { masterMembership, sceneViewMetadata, submitScenePack, type ScenePackPlan } from "@/mujiang/scene-pack/submit";
 import { getEffectiveReversePrompt } from "@/lib/reverse-prompt-preference";
 import { createPortraitTextureNode } from "@/lib/canvas/canvas-image-source";
 import { mediaResultMetadata } from "@/lib/canvas/canvas-node-semantics";
@@ -543,7 +543,6 @@ export function useCanvasImageTools({
 
     const generateSceneViews = useCallback(async (node: CanvasNodeData, interior?:CanvasNodeData,palette="") => {
         if(exteriorSceneTitle(node.title) && !interior){message.error("请指定同一地点的室内场景图，再生成店外反打");return;}
-        setNodes(current=>current.map(n=>n.id===node.id?{...n,metadata:{...n.metadata,scenePalette:palette,sceneInteriorId:interior?.id}}:n));
         const localSource = localTextToImage(node.metadata?.model);
         const model = localSource ? pluginModelId(editId) : undefined;
         if (model && !effectiveConfig.channels.some(channel => channel.id === COMFYUI_PLUGIN_CHANNEL_ID && channel.models.includes(editId))) {
@@ -551,6 +550,9 @@ export function useCanvasImageTools({
             return;
         }
         try {
+            const pack = masterMembership(node);
+            setNodes(current => current.map(n => n.id === node.id
+                ? {...n,metadata:{...n.metadata,scenePack:pack,scenePalette:palette,sceneInteriorId:interior?.id}} : n));
             for (const direction of Object.keys(sceneViews) as SceneDirection[]) {
                 const exists = nodesRef.current.some(n => n.metadata?.sceneMasterId === node.id && n.metadata.sceneDirection === direction && n.metadata.scenePalette===palette && (direction!=="reverse" || n.metadata.sceneInteriorId===interior?.id) && (n.metadata.storageKey || n.metadata.status === "loading"));
                 if (exists) continue;
@@ -558,7 +560,7 @@ export function useCanvasImageTools({
                     sceneReference:direction==="reverse" ? interior : undefined,
                     prompt: [sceneViewPrompt(node,direction),palette && "场景设定主色："+palette,direction==="reverse" && interior && reverseInteriorGuide].filter(Boolean).join("\n"),
                     title: node.title + "_" + sceneViews[direction],
-                    nodeMetadata: { sceneMasterId: node.id, sceneDirection: direction, scenePalette:palette, sceneInteriorId:direction==="reverse"?interior?.id:undefined },
+                    nodeMetadata: { ...sceneViewMetadata(node.id,pack.packId,direction), scenePalette:palette, sceneInteriorId:direction==="reverse"?interior?.id:undefined },
                     generationConfig: { count: "1", size: "16:9", ...(model ? { model } : {}) },
                 });
                 if (!succeeded) break;

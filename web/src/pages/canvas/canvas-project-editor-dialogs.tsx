@@ -269,7 +269,7 @@ export function CanvasProjectEditorDialogs({
                 onGenerateImages={rowIds => { if (activeScriptNode) void generation.generateScriptImages(activeScriptNode.id, rowIds); }}
                 onPrepareAnchor={(rowId,firstInSequence)=>generation.prepareRowAnchor(activeScriptNode!.id,rowId,firstInSequence)}
                 onReviewAnchor={(rowId,firstInSequence)=>generation.reviewRowAnchor(activeScriptNode!.id,rowId,firstInSequence)}
-                onGenerateContinuity={async (rowIds,frames) => { if (activeScriptNode) { await generation.generateContinuousShots(activeScriptNode.id,rowIds,frames); dialogs.setScriptEditorNodeId(null); } }}
+                onGenerateContinuity={async (rowIds,frames,cuts) => { if (activeScriptNode) { await generation.generateContinuousShots(activeScriptNode.id,rowIds,frames,cuts); dialogs.setScriptEditorNodeId(null); } }}
                 onRegenerateContinuity={edit => { if (activeScriptNode) { generation.regenerateContinuousShot(activeScriptNode.id,edit); dialogs.setScriptEditorNodeId(null); } }}
                 onGenerateVideos={rowIds => { if (!activeScriptNode) return; if (activeScriptNode.metadata?.storyboardVideoInputMode === "keyframe") void generation.generateScriptVideos(activeScriptNode.id, rowIds); else void generation.createAndGenerateScriptVideos(activeScriptNode.id, rowIds); }}
                 onVideoInputModeChange={storyboardVideoInputMode => { if (activeScriptNode) nodeEditor.handleConfigNodeChange(activeScriptNode.id, { storyboardVideoInputMode }); }}

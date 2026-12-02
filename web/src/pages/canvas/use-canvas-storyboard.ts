@@ -27,7 +27,8 @@ import { buildNodeMentionReferences } from "@/lib/canvas/canvas-resource-referen
 import { buildStoryboardAssetCatalog } from "@/lib/canvas/canvas-storyboard-assets";
 import { resolveStoryboardGenerationContext } from "@/lib/canvas/canvas-storyboard-context";
 import { captureRows } from "@/mujiang/storyboard/continuity-current";
-import { continuityGroups, continuityPlan, hasIncompleteContinuityRun } from "@/mujiang/storyboard/continuity";
+import { groupsAtCuts } from "@/mujiang/storyboard/continuity-groups";
+import { continuityPlan, hasIncompleteContinuityRun } from "@/mujiang/storyboard/continuity";
 import { makeRevisionNode, type ShotRevision } from "@/mujiang/storyboard/continuity-replay";
 import { compiledT8Row, t8RowInput } from "@/mujiang/storyboard/t8-row-prompt";
 import { H3_ALLROUND_WORKFLOW_ID, workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
@@ -586,13 +587,13 @@ export function useCanvasStoryboard({
         nodesRef.current=next;connectionsRef.current=edges;setNodes(next);setConnections(edges);
         message.success("锚点草稿已连好参考图，检查后可在图片节点点生成");
     };
-    const generateContinuousShots = useCallback(async (nodeId: string, rowIds: string[], frames: number[]) => {
+    const generateContinuousShots = useCallback(async (nodeId: string, rowIds: string[], frames: number[], cuts: string[]) => {
         const script = nodesRef.current.find(node => node.id === nodeId);
         const rows = script?.metadata?.storyboard?.rows;
         if (!script || !rows) throw new Error("分镜表已关闭，请重新打开后提交");
-        const groups = continuityGroups(rows, rowIds);
+        const groups = groupsAtCuts(rows, rowIds, cuts);
         if (frames.length !== rowIds.length) throw new Error("每个分镜都需要选择帧数");
-        if (groups.length > 1 && hasIncompleteContinuityRun(script.metadata?.generationBatches || [], nodesRef.current, groups.flat().map(row => row.id))) {
+        if (hasIncompleteContinuityRun(script.metadata?.generationBatches || [], nodesRef.current, groups.flat().map(row => row.id))) {
             throw new Error("这组分镜已有失败批次，请在分镜表的生成队列点击重试失败项。已完成的批次会保留。");
         }
         const active = activeGenerationBatchNodeIds(script, "storyboard_video");
@@ -645,7 +646,7 @@ export function useCanvasStoryboard({
         }
         const latest = nodesRef.current.find(node=>node.id===nodeId);
         const latestRows = latest?.metadata?.storyboard?.rows ?? [];
-        if (!latest || JSON.stringify(continuityGroups(latestRows,rowIds).map(group=>group.map(row=>row.id))) !== JSON.stringify(groups.map(group=>group.map(row=>row.id))) ||
+        if (!latest || JSON.stringify(groupsAtCuts(latestRows,rowIds,cuts).map(group=>group.map(row=>row.id))) !== JSON.stringify(groups.map(group=>group.map(row=>row.id))) ||
             prepared.some(({inputs, ordered, groupFrames})=>ordered.some((old,i)=>{
                 const row=latestRows.find(item=>item.id===old.id)!;
                 return JSON.stringify(t8RowInput(row,latest,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,
