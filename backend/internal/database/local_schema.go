@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 33
+const CurrentSchemaVersion int64 = 34
 
 type localSchemaMigration struct {
 	Version   int64 `gorm:"primaryKey;autoIncrement:false"`
@@ -53,7 +53,7 @@ func LocalModels() []any {
 		&model.Resource{}, &model.ResourceDeletionJob{}, &model.UserDailyUploadUsage{}, &model.UserUploadReservation{}, &model.ArkPrivateAssetBinding{},
 		&model.Asset{}, &model.AssetFolder{}, &model.AssetVersion{}, &model.AssetRepresentation{},
 		&model.ProjectAssetLink{}, &model.ProjectAssetFolder{}, &model.ProjectAssetCandidate{},
-		&model.VoiceProfile{}, &model.CharacterVoiceBinding{},
+		&model.VoiceProfile{}, &model.CharacterVoiceBinding{}, &model.ElevenLabsPreview{},
 		&model.Project{}, &model.ProjectFolder{}, &model.StyleProfile{}, &model.ProjectUnit{}, &model.CanvasUnitLink{},
 		&model.Shot{}, &model.ShotRevision{}, &model.ShotArtifact{}, &model.ShotAssetReference{},
 		&model.WorkflowTemplateVersion{}, &model.WorkflowInstance{}, &model.WorkflowStepInstance{}, &model.WorkflowStepTask{}, &model.ProductionTaskLink{},
@@ -209,6 +209,7 @@ func canonicalLocalMigrations() []localMigration {
 		}},
 		{version: 32, name: "assistant-referenced-resources", apply: migrateAssistantReferencedResources},
 		{version: 33, name: "assistant-production-mandates", apply: migrateAssistantProductionMandates},
+		{version: 34, name: "elevenlabs-design-previews", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.ElevenLabsPreview{}) }},
 	}
 }
 

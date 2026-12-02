@@ -37,7 +37,7 @@ func TestElevenLabsVoiceEndpointsOnlyAllowTrustedOwnerUI(t *testing.T) {
 		t.Helper()
 		engine := gin.New()
 		engine.Use(RuntimeDependenciesMiddleware(RuntimeDependencies{DesktopTrust: func(*http.Request) bool { return trusted }}))
-		registerElevenLabsVoiceRoutes(engine.Group("/api"), elevenVoiceTestOwner{ownerErr}, nil, func(ctx context.Context, ids []string) ([]string, error) { calls++; return nil, nil })
+		registerElevenLabsVoiceRoutes(engine.Group("/api"), elevenVoiceTestOwner{ownerErr}, nil, func(ctx context.Context, ids []string) ([]string, error) { calls++; return nil, nil }, nil, nil)
 		req := httptest.NewRequest("POST", "http://127.0.0.1:18081/api"+path, strings.NewReader(body))
 		req.RemoteAddr = "127.0.0.1:13001"
 		req.Header.Set("Content-Type", "application/json")

@@ -435,4 +435,17 @@ BeefTV 官方算力的 Seedance 视频任务由本机后端上传参考素材后
 
 托管参考素材共用 `/v1/media/uploads`：客户端申请时传 `resumable: true`，按 API 返回的单 PUT 或 COS/R2 原生分片计划上传。分片断流后查询同票据 `/resume`，跳过已收完整的片段；确认丢失时复用原票据 `/complete`，最终仍核验整文件大小、SHA-256 和类型。取消或最终失败会尽力 `/abort` 清理。文件流式散列与上传，不能 seek 的来源才暂存到临时文件；不新增通用文件上限。沿用系统和环境代理。所有重试均发生在模型提交前，不重复发生成请求。
 
+### ElevenLabs 角色音色
+
+以下接口位于 `/api/voice-profiles/elevenlabs`，仅供本机工作区界面调用。成功响应按平台约定从 `data` 读取。
+
+| 请求 | 入参 | 返回 |
+| --- | --- | --- |
+| GET `/account-voices` | 可选查询参数 `search`、`pageToken` | `{voices: [{voiceId, name, category, labels, description, previewUrl}], nextPageToken}`，末页游标为空字符串 |
+| POST `/design` | `{description, previewText?, confirmed: true}` | `[{generatedVoiceId, resourceId, durationMs}]` |
+| POST `/design/save` | `{generatedVoiceId, name, description, sampleResourceId, projectId?, characterAssetId?}` | `{profile, character?}`，已绑定时包含角色详情 |
+| POST 基础路径 | `{voiceId, name, language?, timbre?}` | `{profile}`，账号音色有试听时填入 `profile.sampleResourceId` |
+
+设计描述为 20 至 1000 字符。试听台词最多 1000 字符，少于 100 字符时保留原台词并结合人物描述补写中性试听文本。每次付费设计须确认，失败后由用户决定是否再次提交。保存时将所选候选的 `resourceId` 作为 `sampleResourceId`。前端同时传入项目与角色 ID 时绑定，省略项目 ID 时只建档。
+
 `GET /api/agent-clients/activity` 使用与客户端管理相同的桌面信任校验，返回当前工作区最近十次 MCP 工具调用。每行包含时间、客户端类型、工具、费用状态，以及可用时的模型与已结算金额（人民币）。

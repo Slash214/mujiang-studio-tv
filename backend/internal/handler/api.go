@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"infinite-canvas/backend/internal/mujiang/elevenlabs"
 	"net/http"
@@ -170,6 +171,12 @@ func registerShortDramaRoutes(r *gin.RouterGroup, svc CanvasAPIService) {
 	RegisterProjectRoutes(r, svc, projectDomain, svc)
 	registerElevenLabsVoiceRoutes(r, svc, projectDomain, func(ctx context.Context, ids []string) ([]string, error) {
 		return elevenlabs.VerifyAccountVoices(ctx, ids, svc.ReadLocalModelConfig)
+	}, elevenlabs.NewLibrary(func() ([]byte, error) { return svc.ReadLocalModelConfig() }, nil), func(user string, data []byte, duration int64) (string, error) {
+		resource, err := svc.ResourceService().StoreGenerated(user, "audio", "elevenlabs-preview.mp3", "audio/mpeg", int64(len(data)), 0, 0, duration, bytes.NewReader(data))
+		if err != nil {
+			return "", err
+		}
+		return resource.ID, nil
 	})
 }
 
