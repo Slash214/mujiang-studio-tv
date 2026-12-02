@@ -1,3 +1,4 @@
+import { isPluginManagedChannel } from "@/lib/plugin-managed-channel";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Checkbox, Form, Input, Segmented, Select, Spin } from "antd";
 import { ArrowLeft, Check, ChevronDown, KeyRound, Pencil, Search, Settings2, ShieldCheck, Trash2 } from "lucide-react";
@@ -74,7 +75,44 @@ export function updateManualModelEntry(options: {
 }
 
 
-export function ModelServiceEditor({ initial, onClose, onSave }: { initial?: ModelChannel; onClose: () => void; onSave: (channel: ModelChannel) => Promise<void> }) {
+type ServiceEditorProps = { initial?: ModelChannel; onClose: () => void; onSave: (channel: ModelChannel) => Promise<void> };
+
+export function ModelServiceEditor(props: ServiceEditorProps) {
+    if (props.initial && isPluginManagedChannel(props.initial)) return <PluginAccessEditor {...props} initial={props.initial} />;
+    return <CustomServiceEditor {...props} />;
+}
+
+function PluginAccessEditor({ initial, onClose, onSave }: ServiceEditorProps & { initial: ModelChannel }) {
+    const [key, setKey] = useState("");
+    const [enabled, setEnabled] = useState(initial.enabled !== false);
+    const [error, setError] = useState("");
+    const [saving, setSaving] = useState(false);
+    const pending = useRef(false);
+    const save = async () => {
+        if (pending.current) return;
+        pending.current = true;
+        setSaving(true);
+        try {
+            await onSave({ ...initial, apiKey: key, enabled });
+            onClose();
+        } catch (e) {
+            setError(e instanceof Error ? e.message : "保存失败，请重试");
+        } finally {
+            pending.current = false;
+            setSaving(false);
+        }
+    };
+    return <AppModal open centered width={440} title={initial.name} onCancel={onClose} closable={!saving} keyboard={!saving} mask={{ closable: false }} footer={null}>
+        <Form layout="vertical" disabled={saving} onFinish={save}>
+            <Form.Item label="API Key"><Input.Password aria-label="API Key" autoComplete="new-password" placeholder="留空保留已有密钥" value={key} onChange={event => setKey(event.target.value)} /></Form.Item>
+            <Form.Item><Checkbox checked={enabled} onChange={event => setEnabled(event.target.checked)}>启用渠道</Checkbox></Form.Item>
+            {error && <Alert type="error" title={error} />}
+            <Button type="primary" htmlType="submit" loading={saving}>保存</Button>
+        </Form>
+    </AppModal>;
+}
+
+function CustomServiceEditor({ initial, onClose, onSave }: ServiceEditorProps) {
     const [draft, setDraft] = useState<ModelChannel>(() => initial ? structuredClone(initial) : { ...createModelChannel(), name: "", baseUrl: "" });
     const [presetId, setPresetId] = useState<ModelServicePresetId>(() => initial ? servicePresetFor(initial) : "compatible");
     const [step, setStep] = useState(initial ? 1 : 0);

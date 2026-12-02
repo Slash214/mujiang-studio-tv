@@ -1,10 +1,11 @@
 import { countCharacters, readCharacterLimit } from "./billing.mjs";
+import definition from "./package.json" with {type:"json"};
 
-const origin = "https://api.elevenlabs.io";
-const model = "eleven_multilingual_v2";
+const provider = definition.beeftv.contributes.providers[0];
+const origin = provider.baseUrl;
 
 export async function models() {
-  return [{ id: model, displayName: "ElevenLabs 角色配音", capability: "audio" }];
+  return definition.mujiangModels.map(entry => ({...entry}));
 }
 
 export async function submit(request, ctx) {
@@ -12,7 +13,7 @@ export async function submit(request, ctx) {
     return { status: "failed", message: "请在幕匠渠道设置中填写 ElevenLabs 官方地址和密钥" };
   }
   const voice = request.extra?.audioVoice;
-  if (!/^[A-Za-z0-9]{20}$/.test(voice) || request.model !== model || typeof request.prompt !== "string" || !request.prompt.trim()) {
+  if (!/^[A-Za-z0-9]{20}$/.test(voice) || !definition.mujiangModels.some(entry => entry.id === request.model) || typeof request.prompt !== "string" || !request.prompt.trim()) {
     return { status: "failed", message: "请选择已绑定的 ElevenLabs 音色并填写台词" };
   }
   try {
@@ -24,8 +25,8 @@ export async function submit(request, ctx) {
   }
   const response = await fetch(`${origin}/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, {
     method: "POST", redirect: "error", signal: ctx.signal,
-    headers: { "xi-api-key": ctx.config.apiKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
-    body: JSON.stringify({ model_id: model, text: request.prompt })
+    headers: { [provider.auth.header]: ctx.config.apiKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
+    body: JSON.stringify({ model_id: request.model, text: request.prompt })
   });
   if (!response.ok) {
     // A failed result without a task ID authorizes route fallback. After a paid
