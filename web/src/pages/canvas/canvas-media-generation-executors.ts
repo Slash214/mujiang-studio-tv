@@ -1,3 +1,4 @@
+import { H3_ALLROUND_WORKFLOW_ID, workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
 import { nanoid } from "nanoid";
 
 import { continuityImageSnapshot } from "@/mujiang/storyboard/continuity-replay";
@@ -150,7 +151,9 @@ export async function executeVideoGeneration({
                 ...(clientOperationId ? { clientOperationId } : {}),
                 mode: "video",
                 resolveReferenceLinks,
-                prompt: effectivePrompt,
+                prompt: workflowIdFromPluginModel(generationConfig.videoModel || generationConfig.model) === H3_ALLROUND_WORKFLOW_ID &&
+                    sourceNode?.metadata?.t8StoryboardPrompt && sourceNode.metadata.prompt === sourceNode.metadata.t8StoryboardPrompt
+                    ? sourceNode.metadata.t8StoryboardPrompt : effectivePrompt,
                 config: generationConfig,
                 referenceImages: generationContext.referenceImages,
                 referenceVideos: generationContext.referenceVideos,

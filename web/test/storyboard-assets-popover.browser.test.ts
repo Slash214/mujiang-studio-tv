@@ -23,6 +23,12 @@ beforeAll(async () => {
             {
                 name: "stub-vite-glob",
                 setup(builder) {
+                    builder.onResolve({ filter: /\?raw$/ }, args => ({
+                        path: Bun.resolveSync(args.path.slice(0, -4), args.resolveDir), namespace: "test-raw",
+                    }));
+                    builder.onLoad({ filter: /.*/, namespace: "test-raw" }, async args => ({
+                        contents: await Bun.file(args.path).text(), loader: "text",
+                    }));
                     builder.onResolve({ filter: /model-logo$/ }, () => ({ path: "model-logo", namespace: "test-icons" }));
                     builder.onResolve({ filter: /^@\// }, (args) => ({
                         path: Bun.resolveSync("../src/" + args.path.slice(2), import.meta.dir),

@@ -1,3 +1,5 @@
+import { App } from "antd";
+import { isSceneMaster } from "@/mujiang/storyboard/scene-views";
 import { lazy, Suspense } from "react";
 import { ArrowLeftRight } from "lucide-react";
 
@@ -77,6 +79,17 @@ export function CanvasProjectStageOverlays(props: CanvasProjectStageOverlaysProp
     const { containerRef, viewport, viewportRef, size } = viewportState;
     const { fitCanvasContent, handleViewportChange, previewViewport, setZoomScale } = viewportController;
     const { nodes } = document;
+    const {modal}=App.useApp();
+    const chooseSceneReferences=(node:CanvasNodeData)=>{
+        const candidates=nodes.filter(n=>n.id!==node.id && isSceneMaster(n) && (n.metadata?.storageKey || n.metadata?.content));
+        let interiorId=node.metadata?.sceneInteriorId || "";
+        let palette=node.metadata?.scenePalette || "";
+        modal.confirm({title:"生成方位图",okText:"生成",cancelText:"取消",content:<div className="grid gap-2">
+            <label>反打图的室内场景参考<select className="block w-full" defaultValue={interiorId} onChange={e=>{interiorId=e.target.value}}>
+                <option value="">当前主图即为空间参考</option>{candidates.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}
+            </select></label><label>场景主色<input className="block w-full" defaultValue={palette} placeholder="例如白墙、红黄色带" onChange={e=>{palette=e.target.value}}/></label></div>,
+            onOk:()=>mediaTools.generateSceneViews(node,candidates.find(n=>n.id===interiorId),palette.trim())});
+    };
     const selectedNodeIds = pageUi((state) => state.selectedNodeIds);
     const nodeImageSettingsOpen = pageUi((state) => state.nodeImageSettingsOpen);
     const setDialogNodeId = pageUi((state) => state.setDialogNodeId);
@@ -369,6 +382,7 @@ export function CanvasProjectStageOverlays(props: CanvasProjectStageOverlaysProp
                 extractingVideoFrames={toolbarNode?.id === extractingVideoFramesNodeId}
                 extractingAudio={segmentRunningMode === "audio"}
                 trimmingVideo={inlineTrimRunning}
+                onSceneViews={chooseSceneReferences}
                 onCharacterSheet={mediaTools.createCharacterSheetNode}
                 onReversePrompt={mediaTools.createImageReversePromptNodes}
                 onRetry={retryCanvasNode}

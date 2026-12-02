@@ -2,7 +2,7 @@ import type { CanvasGenerationBatch, CanvasNodeData, CanvasNodeMetadata, Storybo
 import { deliverRevision } from "./continuity-replay";
 import presets from "../../../../plugins/mujiang-comfyui/presets.json";
 
-export const continuityContext = 39;
+export const continuityContext = 22;
 export const continuityFPS = 24;
 
 export function adjacentShots(rows: StoryboardRow[], selected: string[]) {
@@ -48,8 +48,8 @@ export function hasIncompleteContinuityRun(batches: CanvasGenerationBatch[], nod
     return latest?.status === "partial_failed";
 }
 
-export function displayFrameOptions(index: number) {
-    return presets.durations.map(({ frames }) => frames - (index ? continuityContext : 0));
+export function displayFrameOptions(_index: number) {
+    return presets.durations.map(({ frames }) => frames);
 }
 
 export function nearestDisplayFrames(seconds: number, index: number) {
@@ -58,9 +58,16 @@ export function nearestDisplayFrames(seconds: number, index: number) {
         Math.abs(frames - wanted) < Math.abs(best - wanted) ? frames : best);
 }
 
+export function directorExportFrames(frames:number, continuousIn:boolean, continuousOut:boolean) {
+    // The 22-frame guide moves the incoming segment five frames off the
+    // Director's 17-frame cycle. The next guide trims those five tail frames.
+    return continuousIn && continuousOut ? frames - continuityContext % 17 : frames;
+}
+
 export function continuityPlan(rows: StoryboardRow[], selected: string[], frames: number[], images?: {
     firstFrameNodeId?: string;
     byShot: Map<string, string[]>;
+    firstPanelNodeIds?:string[];
 }) {
     const ordered = selected.length === 1 ? rows.filter(row => row.id === selected[0]) : adjacentShots(rows, selected);
     if (!ordered.length) throw new Error("未找到连续段分镜");
@@ -68,17 +75,22 @@ export function continuityPlan(rows: StoryboardRow[], selected: string[], frames
     if (frames.length !== ordered.length) throw new Error("每个分镜都需要选择帧数");
     let cursor = 0;
     const shots = ordered.map((row, index) => {
-        const prompt = (row.videoMotionPrompt || row.plotDescription).trim();
+        const prompt = (row.subShots?.length ? row.subShots.map(cut=>cut.action).join(" ") : row.videoMotionPrompt || row.plotDescription).trim();
         if (!prompt) throw new Error(`镜头 ${row.shotNumber} 缺少视频提示词`);
         if (!displayFrameOptions(index).includes(frames[index])) throw new Error(`镜头 ${row.shotNumber} 的采样帧数不在 H3 档位`);
         const startFrame = cursor;
-        cursor += frames[index];
-        return { ...(images && {referenceNodeIds: images.byShot.get(row.id) ?? []}), id: row.id, shotNumber: row.shotNumber, prompt, frames: frames[index], contextFrames: index ? continuityContext : 0, startFrame, endFrame: cursor };
+        const titleFrames = index > 0 && row.transition === "time_jump" ? 2 * continuityFPS : 0;
+        const continuousIn = index > 0 && (!row.transition || row.transition === "continuous");
+        const next = ordered[index+1];
+        const continuousOut = Boolean(next && (!next.transition || next.transition === "continuous"));
+        const exportFrames = directorExportFrames(frames[index],continuousIn,continuousOut);
+        cursor += titleFrames + exportFrames;
+        return { ...(images && {referenceNodeIds: images.byShot.get(row.id) ?? []}), ...(row.endAnchorNodeId && {endAnchorNodeId:row.endAnchorNodeId}), cameraPill:row.cameraPill, transition:row.transition, id: row.id, shotNumber: row.shotNumber, prompt, frames: frames[index], ...(exportFrames !== frames[index] && {exportFrames}), contextFrames: continuousIn ? continuityContext : 0, startFrame, endFrame: cursor };
     });
-    return {version: 1 as const, fps: 24 as const, rootSeed: 42001, ...(images?.firstFrameNodeId && {firstFrameNodeId: images.firstFrameNodeId}), shots};
+    return {...(images?.firstPanelNodeIds && {firstPanelNodeIds:images.firstPanelNodeIds}), timeJumpCards: true, version: 2 as const, fps: 24 as const, rootSeed: 42001, ...(images?.firstFrameNodeId && {firstFrameNodeId: images.firstFrameNodeId}), shots};
 }
 
-export type ContinuityPlan = ReturnType<typeof continuityPlan> & { imageSlotNodeIds?:string[] };
+export type ContinuityPlan = Omit<ReturnType<typeof continuityPlan>, "timeJumpCards"> & { timeJumpCards?:boolean; imageSlotNodeIds?:string[] };
 
 export function continuityClipTiming(node: CanvasNodeData, fallbackMs: number) {
     const range = node.metadata?.continuityRange;

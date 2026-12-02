@@ -51,6 +51,7 @@ export function makeRevisionNode(nodes: CanvasNodeData[], scriptId: string, edit
     if(edit.useCurrent && (!selected?.current || differences.some((r,i)=>i!==index && r.changes.length))) throw new Error("其他分镜也有修改，请使用「生成连续段」");
     if(edit.useCurrent && edit.expectedCurrent!==JSON.stringify(selected.current)) throw new Error("分镜表内容已更新，请重新确认");
     const current=selected?.current;
+    if(current?.issues?.length) throw new Error(current.issues.join("；"));
     const prompt = (current?.prompt ?? edit.prompt).trim();
     if (!prompt) throw new Error("请填写目标镜头的提示词");
     if (nodes.some(node => node.metadata?.continuityJob?.replay?.ownerId === owner.id && !node.metadata.continuityJob.delivered &&
@@ -59,7 +60,7 @@ export function makeRevisionNode(nodes: CanvasNodeData[], scriptId: string, edit
     if (!job.images) {
         // Older jobs retained their original ordered resource URLs in the output node.
         const sourceIds = [...new Set([job.timeline.firstFrameNodeId ?? owner.metadata?.videoStartFrameNodeId,
-            ...job.timeline.shots.flatMap(part => part.referenceNodeIds ?? [])].filter((id):id is string => Boolean(id)))];
+            ...job.timeline.shots.flatMap(part => part.referenceNodeIds ?? []), ...job.timeline.shots.map(part=>part.endAnchorNodeId)].filter((id):id is string => Boolean(id)))];
         const keys = (owner.metadata?.references ?? []).map(ref => ref.startsWith("resource:") ? ref : ownedResourceStorageKey("",ref));
         if (!sourceIds.length || !keys.length || keys.some(key => !key)) throw new Error("原任务缺少参考图快照，请先重新生成整段");
         for (const id of sourceIds) {
@@ -72,7 +73,7 @@ export function makeRevisionNode(nodes: CanvasNodeData[], scriptId: string, edit
     const shot = job.timeline.shots[index]!;
     let referenceNodeIds = shot.referenceNodeIds;
     const originalSlots = job.timeline.imageSlotNodeIds ?? [...new Set([job.timeline.firstFrameNodeId,
-        ...job.timeline.shots.flatMap(part => part.referenceNodeIds ?? [])].filter((id):id is string => Boolean(id)))];
+        ...job.timeline.shots.flatMap(part => part.referenceNodeIds ?? []), ...job.timeline.shots.map(part=>part.endAnchorNodeId)].filter((id):id is string => Boolean(id)))];
     const slots = [...originalSlots];
     if (!slots.length && images[0]) slots.push(images[0].id);
     let firstFrameNodeId = job.timeline.firstFrameNodeId;
@@ -107,6 +108,7 @@ export function makeRevisionNode(nodes: CanvasNodeData[], scriptId: string, edit
         }
         if (!slots.includes(imageId)) {
             const used = new Set(job.timeline.shots.flatMap((part,i) => i === index ? referenceNodeIds ?? [] : part.referenceNodeIds ?? []));
+            for (const part of job.timeline.shots) if (part.endAnchorNodeId) used.add(part.endAnchorNodeId);
             if (firstFrameNodeId) used.add(firstFrameNodeId);
             const reusable = slots.findIndex(id => !used.has(id));
             if (reusable < 0) slots.push(imageId);
@@ -120,7 +122,7 @@ export function makeRevisionNode(nodes: CanvasNodeData[], scriptId: string, edit
         JSON.stringify(referenceNodeIds ?? [])===JSON.stringify(shot.referenceNodeIds ?? [])) throw new Error("请修改目标镜的提示词、可用时长档位或参考图");
     const delta=frames-shot.frames;
     const timeline: ContinuityPlan = {...job.timeline, imageSlotNodeIds:slots, firstFrameNodeId, shots:job.timeline.shots.map((part,i) =>
-        i===index ? {...part,prompt,frames,endFrame:part.endFrame+delta,...(referenceNodeIds && {referenceNodeIds})}
+        i===index ? {...part,prompt,frames,...(part.exportFrames!==undefined && {exportFrames:part.exportFrames+delta}),endFrame:part.endFrame+delta,...(referenceNodeIds && {referenceNodeIds})}
             : i>index && delta ? {...part,startFrame:part.startFrame+delta,endFrame:part.endFrame+delta}:part)};
     const replay = {ownerId:owner.id,rowId:edit.rowId,nodeId:target.id,storageKey:target.metadata!.storageKey!,revision:job.revision ?? 0};
     const {model,size,vquality,seconds,generateAudio,videoEditOperation,videoStartFrameNodeId} = owner.metadata!;

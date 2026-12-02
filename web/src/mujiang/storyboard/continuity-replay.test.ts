@@ -11,8 +11,8 @@ function scene() {
     const ids=rows.map(r=>r.id);
     const script=createCanvasNode(T.Script,{x:0,y:0},{storyboard:{rows,referenceNodeIds:[],visibleColumns:["shotNumber"]}});
     const image=createCanvasNode(T.Image,{x:0,y:0},{storageKey:"resource:old",content:"/api/resources/old/file"});
-    const owner=createCanvasNode(T.Video,{x:0,y:0},{model:"local:iv2",status:"success",storageKey:"resource:original",content:"old.mp4",durationMs:14375});
-    const timeline={...continuityPlan(rows,ids,[141,102,102]),rootSeed:938419,firstFrameNodeId:image.id};
+    const owner=createCanvasNode(T.Video,{x:0,y:0},{model:"local:iv2",status:"success",storageKey:"resource:original",content:"old.mp4",durationMs:16208});
+    const timeline={...continuityPlan(rows,ids,[141,124,124]),rootSeed:938419,firstFrameNodeId:image.id};
     owner.metadata!.continuityJob={scriptId:script.id,outputIds:[owner.id,"b","c"],timeline,
         images:[{id:image.id,type:"image/png",name:"old",dataUrl:"",storageKey:"resource:old"}]};
     return {nodes:materializeContinuity([script,image,owner]),script,ids,owner,image};
@@ -26,10 +26,10 @@ describe("重生成一镜",()=>{
         const stage=makeRevisionNode(nodes,script.id,{rowId:ids[1],prompt:"换成跟拍"});
         const job=stage.metadata!.continuityJob!;
         assert.equal(job.timeline.rootSeed,938419);
-        assert.deepEqual(job.timeline.shots.map(s=>[s.prompt,s.frames,s.contextFrames]),[["镜头1",141,0],["换成跟拍",102,39],["镜头3",102,39]]);
+        assert.deepEqual(job.timeline.shots.map(s=>[s.prompt,s.frames,s.contextFrames]),[["镜头1",141,0],["换成跟拍",124,22],["镜头3",124,22]]);
         const pending=[...nodes,stage];
         assert.equal(materializeContinuity(pending),pending);
-        Object.assign(stage.metadata!,{status:"success",content:"new.mp4",storageKey:"resource:new",durationMs:14375});
+        Object.assign(stage.metadata!,{status:"success",content:"new.mp4",storageKey:"resource:new",durationMs:16208});
         const next=materializeContinuity(pending);
         assert.equal(next.find(n=>n.id===target.id)?.metadata?.storageKey,"resource:new");
         assert.equal(next.find(n=>n.id===owner.id)?.metadata?.storageKey,"resource:original");

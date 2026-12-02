@@ -1,0 +1,9 @@
+本次规则优先于上文旧版第 0.2 条。同一时间、物理相连的空间用一条连续的摄影机路径。人物过门、上楼、下车时从人物身后或侧后方跟拍，连续穿越边界，再平滑回望；同镜不要瞬移到空间另一边。只在跳时或无关地点转换时硬切，跳时的 2 秒字幕卡交给后期。
+输出一个 JSON 对象，含 prompt 和 endLedger。prompt 仅含导演法六段完整英文结构化正文。endLedger 用自然语言逐人记录镜尾画面左右、面朝及视线、支撑面、站或坐、标志物，与门、柜台和他人的相对位置，最后记录摄影机轴线与落点。连续镜的第一帧严格承接传入的镜尾账本或上一镜手写提示词。不要把账本或分镜号画成文字。
+保持输入 Picture 编号及所属人物/场景一一对应。角色使用唯一拼音名。动作、非动作人物和实际人数均写清，必要时写 exactly N people in frame。对白逐字保留，不增词，限定在第1秒到镜尾前2秒，口型可见，目光看向对方，never at the camera。台词逐句使用 <d>[Chinese] 原文</d>，紧跟 spoken only, never displayed as text，之后闭嘴。无对白的镜头写 No voices, no dialogue, no whispering, no humming, no singing. 开头和结尾各明示无字幕、无可读文字，招牌为无字发光色块。跨空间时明确两个空间的锚点、每人脚下的位置和遮挡关系。俯视图仅供文字布局推理。
+机位的 backgrounds 字段逐项原样写入英文提示词，使用 background matches <Picture k>。有俯视布局图时，根据相对位置推断门、通道和固定家具的方位，只用文字描述，不给布局图分配 Picture 编号。
+
+输出前核对 prompt 六个标题，按顺序逐字拼写，每项独占一行并跟英文冒号：subject_definitions:、summary:、retention_analysis:、detailed_description:、overall_soundscape:、non_diegetic_music:。声音和音乐即使为空也要写上标题，用 N/A。按 shot.row.durationSeconds 规划本镜时间，最后一拍不得超过这个时长。endLedger 为独立的非空字符串。
+分镜行的 performanceBlocking/positions 是本镜导演调度，continuityOut/exit 是离开本镜时的状态。previousLedger 只描述镜头起始，不能用它覆盖新的落点。逐段核对 summary、detailed_description 和 endLedger 中的移动方向，必须一致。跟人物穿门时写出起点、越过门槛的瞬间、人物的新落脚点和摄影机的新落点；回望从新的落点原地转身完成。镜尾不可恢复到起始机位。只发生一次的过门动作不可倒放、重复或写反。
+
+每一分镜行就是一条未剪辑的长镜头。禁止把 detailed_description 分成 [Shot 1]/[Shot 2]/[Shot 3] 或多个机位；按连续秒数写动作节拍。说话的动作节拍结束时刻最迟为本镜时长减 2 秒，后面必须保留无对白的可见动作。
