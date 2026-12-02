@@ -58,7 +58,22 @@ export function parseDirectorReply(raw, input) {
   const withBackgrounds = missingBackgrounds.length
     ? normalized.replace("detailed_description:", "detailed_description:\n" + missingBackgrounds.join(". ") + ".")
     : normalized;
-  return { prompt: withBackgrounds.trim(), endLedger: endLedger.trim() };
+  // The director manual also covers edited sequences. Within one storyboard row
+  // the model needs temporal beats of one take, not several indexed shots.
+  const start = withBackgrounds.indexOf("detailed_description:") + "detailed_description:".length;
+  const end = withBackgrounds.indexOf("overall_soundscape:",start);
+  if (end < start) throw new Error("导演编译的动作段和声音段顺序不正确");
+  let detail = withBackgrounds.slice(start,end).replace(/\[Shot\s+\d+\]/gi, "");
+  const seconds = Number(input.row?.durationSeconds);
+  if (spoken.length && seconds > 3) {
+    const last = Math.floor((seconds - 2) * 10) / 10;
+    detail = " All scripted speech occurs between 1.0s and " + last +
+      "s. After the final syllable the speaker closes their mouth; only ambience continues.\n" + detail.trimStart();
+  }
+  const singleTake = withBackgrounds.slice(0,start) +
+    " One unbroken camera take, with all action beats seen along the same continuous camera path.\n" +
+    detail.trim() + "\n\n" + withBackgrounds.slice(end);
+  return { prompt: singleTake.trim(), endLedger: endLedger.trim() };
 }
 
 function lead(text, continuing) {
