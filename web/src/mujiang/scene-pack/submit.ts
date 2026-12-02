@@ -1,4 +1,4 @@
-import { exteriorSceneTitle, reverseInteriorGuide } from "../storyboard/scene-views";
+import { exteriorSceneTitle, reverseInteriorGuide, sceneViews, type SceneDirection } from "../storyboard/scene-views";
 import { nanoid } from "nanoid";
 import type { CanvasNodeData, CanvasNodeMetadata, ScenePackDirection, ScenePackMembership } from "@/types/canvas";
 
@@ -21,6 +21,17 @@ export function masterMembership(master: CanvasNodeData): ScenePackMembership {
     return { packId: nanoid(), role: "master", label: master.title || "场景" };
 }
 
+const packDirections = { reverse:"S", left:"W", right:"E", overhead:"top" } as const;
+
+function angleMetadata(masterId:string, packId:string, label:string, direction?:ScenePackDirection) {
+    const sceneDirection = (Object.keys(packDirections) as SceneDirection[]).find(key => packDirections[key] === direction);
+    return {sceneMasterId:masterId, sceneDirection, scenePack:{packId,role:"angle" as const,label,direction}};
+}
+
+export function sceneViewMetadata(masterId:string, packId:string, view:SceneDirection) {
+    return angleMetadata(masterId,packId,sceneViews[view],packDirections[view]);
+}
+
 /**
  * 标记母版后逐个角度提交多图编辑：每张以母版为图 1，结果节点带同一包号。
  * 角度逐张生成，以免多个方位节点同时更新同一画布版本。
@@ -34,13 +45,11 @@ export async function submitScenePack(master: CanvasNodeData, plan: ScenePackPla
     const pack = masterMembership(master);
     deps.tagMaster(master.id, pack);
     const taggedMaster = { ...master, metadata: { ...master.metadata, scenePack: pack } };
-    const directions = { N: undefined, E: "right", S: "reverse", W: "left", top: "overhead" } as const;
     for (const angle of plan.angles) {
         const interior = angle.direction==="S" ? plan.interior : undefined;
         const metadata = {
             ...(interior && {sceneInteriorId:interior.id}),
-            scenePack: { packId: pack.packId, role: "angle" as const, label: angle.label, direction: angle.direction },
-            sceneMasterId: master.id, sceneDirection: angle.direction && directions[angle.direction],
+            ...angleMetadata(master.id,pack.packId,angle.label,angle.direction),
         };
         const completed = await deps.generate(taggedMaster, {
             prompt: interior ? angle.prompt+"\n"+reverseInteriorGuide : angle.prompt,

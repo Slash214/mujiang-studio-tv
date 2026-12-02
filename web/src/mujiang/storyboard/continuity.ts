@@ -5,37 +5,8 @@ import presets from "../../../../plugins/mujiang-comfyui/presets.json";
 export const continuityContext = 22;
 export const continuityFPS = 24;
 
-export function adjacentShots(rows: StoryboardRow[], selected: string[]) {
-    const ids = new Set(selected);
-    const ordered = rows.filter(row => ids.has(row.id));
-    if (ordered.length < 2 || ordered.length !== ids.size) throw new Error("请选择至少两个相邻分镜");
-    const first = rows.indexOf(ordered[0]);
-    if (ordered.some((row, i) => rows[first + i] !== row)) throw new Error("连续段只能包含相邻分镜");
-    return ordered;
-}
-
-export const maxContinuityShots = 4;
-
-// A short selection stays a single sequence, as in the original editor.
-// For longer selections, explicit scene bindings mark a new location.
-export function continuityGroups(rows: StoryboardRow[], selected: string[]) {
-    const ordered = adjacentShots(rows, selected);
-    if (ordered.length <= maxContinuityShots) return [ordered];
-    const groups: StoryboardRow[][] = [];
-    let scene = "";
-    for (const row of ordered) {
-        const boundScene = JSON.stringify((row.assetBindings || []).filter(binding => binding.role === "environment").map(binding => binding.nodeId).sort());
-        const nextScene = boundScene === "[]" ? "" : boundScene;
-        let current = groups.at(-1);
-        if (!current || current.length === maxContinuityShots || (nextScene && scene && scene !== nextScene)) {
-            current = [];
-            groups.push(current);
-        }
-        current.push(row);
-        if (nextScene) scene = nextScene;
-    }
-    return groups;
-}
+export { adjacentShots } from "./continuity-groups";
+import { adjacentShots, maxContinuityShots } from "./continuity-groups";
 
 export function hasIncompleteContinuityRun(batches: CanvasGenerationBatch[], nodes: CanvasNodeData[], selected: string[]) {
     const byId = new Map(nodes.map(node => [node.id, node]));
