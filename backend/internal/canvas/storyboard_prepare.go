@@ -78,6 +78,9 @@ func (s *Service) PrepareUserCanvasStoryboard(userID, canvasID, nodeID string, i
 			metadata := findCanvasNode(doc, nodeID)["metadata"].(map[string]any)
 			storyboard = metadata["storyboard"].(map[string]any)
 			for i, draft := range input.Script.Rows {
+				if err := validateStoryboardStructure(doc, nil, draft); err != nil {
+					return UserDataSummary{}, result, err
+				}
 				row := buildStoryboardRow(i+1, draft)
 				if plot, _ := row["plotDescription"].(string); strings.TrimSpace(plot) == "" {
 					if imgPrompt, _ := row["imageGenerationPrompt"].(string); strings.TrimSpace(imgPrompt) != "" {

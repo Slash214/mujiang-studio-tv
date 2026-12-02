@@ -4,6 +4,8 @@ import { workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
 import { ContinuityReplayButton } from "@/mujiang/storyboard/continuity-replay-button";
 import type { ShotRevision } from "@/mujiang/storyboard/continuity-replay";
 import { ContinuityButton } from "@/mujiang/storyboard/continuity-button";
+import { shotStructureSummary } from "@/mujiang/storyboard/row-continuity";
+import { ShotStructurePanel } from "@/mujiang/storyboard/shot-structure-panel";
 import { App, Button, Input, InputNumber, Modal, Segmented, Select, Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { ChevronDown, ChevronUp, Copy, Film, Image as ImageIcon, Link2, Plus, Trash2 } from "lucide-react";
@@ -137,6 +139,7 @@ export function CanvasScriptEditor({
         () => resolveStoryboardGenerationRowIds(filteredRows, selectedIds),
         [filteredRows, selectedIds],
     );
+    const previousRow = (rowId: string) => rows[rows.findIndex((row) => row.id === rowId) - 1];
     const updateRow = (rowId: string, patch: Partial<StoryboardRow>) => onUpdateRows(rows.map((row) => (row.id === rowId ? { ...row, ...patch } : row)));
     const moveRow = (rowId: string, direction: -1 | 1) => {
         const index = rows.findIndex((row) => row.id === rowId);
@@ -175,7 +178,7 @@ export function CanvasScriptEditor({
             fixed: option.value === "shotNumber" ? ("left" as const) : undefined,
             render: (_: unknown, row: StoryboardRow) =>
                 option.value === "shotNumber" ? (
-                    <span className="font-semibold tabular-nums">{row.shotNumber}{row.continuityRange && <small className="block font-normal">{(row.continuityRange.startFrame / 24).toFixed(3)}–{(row.continuityRange.endFrame / 24).toFixed(3)} 秒</small>}</span>
+                    <span className="font-semibold tabular-nums">{row.shotNumber}{row.continuityRange && <small className="block font-normal">{(row.continuityRange.startFrame / 24).toFixed(3)}–{(row.continuityRange.endFrame / 24).toFixed(3)} 秒</small>}<ShotStructureBadge row={row} previous={previousRow(row.id)} /></span>
                 ) : option.value === "durationSeconds" ? (
                     <InputNumber className="w-full" min={1} max={60} disabled={readOnly} value={row.durationSeconds} suffix="s" onChange={(value) => updateRow(row.id, { durationSeconds: Number(value) || 1 })} />
                 ) : option.value === "assets" ? (
@@ -290,8 +293,25 @@ export function CanvasScriptEditor({
                 dataSource={filteredRows}
                 columns={columns}
                 rowSelection={readOnly ? undefined : { selectedRowKeys: selectedIds, onChange: (keys) => setSelectedIds(keys.map(String)) }}
+                expandable={{
+                    columnTitle: "分刀",
+                    expandedRowRender: (row) => (
+                        <ShotStructurePanel row={row} previous={previousRow(row.id)} nodes={nodes} readOnly={readOnly} onChange={(patch) => updateRow(row.id, patch)} />
+                    ),
+                }}
             />
         </Modal>
+    );
+}
+
+function ShotStructureBadge({ row, previous }: { row: StoryboardRow; previous?: StoryboardRow }) {
+    const { cuts, conflicts } = shotStructureSummary(row, previous);
+    if (!cuts && !conflicts) return null;
+    return (
+        <small className="block font-normal text-[var(--user-ink-muted)]" title="展开本行查看子镜头与衔接状态">
+            {cuts ? `${cuts} 刀` : ""}
+            {conflicts ? <span style={{ color: "var(--status-warning)" }}>{cuts ? " · " : ""}衔接 {conflicts}</span> : null}
+        </small>
     );
 }
 
