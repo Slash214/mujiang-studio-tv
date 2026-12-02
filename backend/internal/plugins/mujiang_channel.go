@@ -91,34 +91,9 @@ func (c *Runtime) upgradeMujiangChannel() error {
 				if slot == "" {
 					continue
 				}
-				if repairComfyProfile(profile, capabilities[model], provider) {
+				if repairComfyProfile(profile, capabilities[model], slot, provider, catalog.Video) {
 					changed = true
 				}
-				if profile["capability"] != "video" {
-					continue
-				}
-				operation := map[string]string{"video_t2v": "text_to_video", "video_i2v": "image_to_video", "video_r2v": "reference_to_video"}[slot]
-				if operation == "" {
-					continue
-				}
-				if capability, exists := profile["capabilityConfig"]; exists {
-					config, _ := capability.(map[string]any)
-					video, _ := config["video"].(map[string]any)
-					if _, exists := video["generateAudio"]; video != nil && !exists {
-						video["generateAudio"] = catalog.Video["generateAudio"]
-						changed = true
-					}
-					if upgradeMujiangDuration(capability, catalog.Video["duration"]) {
-						changed = true
-					}
-					continue
-				}
-				video := maps.Clone(catalog.Video)
-				video["references"] = map[string]any{}
-				video["operations"] = []string{operation}
-				video["defaultOperation"] = operation
-				profile["capabilityConfig"] = map[string]any{"version": 1, "video": video}
-				changed = true
 			}
 		}
 		if !changed {
@@ -155,22 +130,58 @@ func upgradeMujiangDuration(capability, duration any) bool {
 }
 
 // repairComfyProfile reconciles provider-owned fields without losing workflow-specific options.
-func repairComfyProfile(profile map[string]any, capability string, provider *protocol.ManifestProvider) bool {
+func repairComfyProfile(profile map[string]any, capability, slot string, provider *protocol.ManifestProvider, defaults map[string]any) bool {
 	changed := false
 	if profile["capability"] != capability {
 		profile["capability"] = capability
 		if capability == "image" {
 			profile["capabilityConfig"] = workspace.MujiangImageCapability(profile["model"].(string))
-		} else {
-			delete(profile, "capabilityConfig")
 		}
 		changed = true
+	}
+	if capability == "video" {
+		operation := map[string]string{"video_t2v": "text_to_video", "video_i2v": "image_to_video", "video_r2v": "reference_to_video"}[slot]
+		if operation != "" && repairComfyVideo(profile, operation, defaults) {
+			changed = true
+		}
 	}
 	for key, value := range map[string]string{"protocol": provider.ID, "authType": provider.Auth.Type} {
 		if profile[key] != value {
 			profile[key] = value
 			changed = true
 		}
+	}
+	return changed
+}
+
+func repairComfyVideo(profile map[string]any, operation string, defaults map[string]any) bool {
+	config, _ := profile["capabilityConfig"].(map[string]any)
+	video, _ := config["video"].(map[string]any)
+	if len(video) == 0 {
+		if config == nil {
+			config = map[string]any{}
+			profile["capabilityConfig"] = config
+		}
+		delete(config, "image")
+		config["version"] = 1
+		video = maps.Clone(defaults)
+		video["references"] = map[string]any{}
+		video["operations"] = []any{operation}
+		video["defaultOperation"] = operation
+		config["video"] = video
+		return true
+	}
+	changed := false
+	if _, ok := config["image"]; ok {
+		delete(config, "image")
+		changed = true
+	}
+	if _, ok := video["generateAudio"]; !ok {
+		video["generateAudio"] = defaults["generateAudio"]
+		changed = true
+	}
+	if upgradeMujiangDuration(config, defaults["duration"]) {
+		changed = true
 	}
 	return changed
 }
