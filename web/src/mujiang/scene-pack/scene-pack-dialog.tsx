@@ -71,7 +71,7 @@ export function ScenePackDialog({ master, nodes, onCancel, onConfirm, onChooseEx
 
     const generatePanel = (
         <div className="grid gap-4">
-            <p className="m-0 text-[13px] leading-5 text-[var(--user-ink-muted)]">
+            <p className="m-0 text-[13px] leading-5 text-muted-foreground">
                 以这张图为母版，每个角度用多图编辑生成一张，归进同一个场景包；分镜子镜头选角度图时从包里选。母版里最好没有人和文字，否则人脸会被带进每一张角度图。
             </p>
             <p className="m-0 text-xs">出图模型 · 本机 H3 多图参考编辑{!enabled && "（请先在本机生成设置启用）"}</p>
@@ -103,7 +103,7 @@ export function ScenePackDialog({ master, nodes, onCancel, onConfirm, onChooseEx
 
     const existingPanel = (
         <div className="grid gap-4">
-            <p className="m-0 text-[13px] leading-5 text-[var(--user-ink-muted)]">
+            <p className="m-0 text-[13px] leading-5 text-muted-foreground">
                 从画布里选同一地点已有的场景图作空间参考，按反打、左侧、右侧、俯视出方位图；已经出过的方位不会重复生成。
             </p>
             {interiorSelect("当前主图即为空间参考")}
@@ -135,7 +135,7 @@ export function ScenePackDialog({ master, nodes, onCancel, onConfirm, onChooseEx
                     { key: "assign", label: "归入已有图", children: <ScenePackAssignPanel master={master} nodes={nodes} picks={picks} onChange={setPicks} /> },
                 ]} />
                 {!canChooseExisting && (
-                    <p className="m-0 text-xs text-[var(--user-ink-muted)]">「参考室内图出方位」只对场景母版图可用（标题以「场景_」开头，或资产分类为场景）。</p>
+                    <p className="m-0 text-xs text-muted-foreground">「参考室内图出方位」只对场景母版图可用（标题以「场景_」开头，或资产分类为场景）。</p>
                 )}
             </div>
         </AppModal>

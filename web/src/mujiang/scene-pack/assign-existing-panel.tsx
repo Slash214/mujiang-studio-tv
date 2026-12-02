@@ -23,7 +23,7 @@ export function ScenePackAssignPanel({ master, nodes, picks, onChange }: {
 
     return (
         <div className="grid gap-3">
-            <p className="m-0 text-[13px] leading-5 text-[var(--user-ink-muted)]">
+            <p className="m-0 text-[13px] leading-5 text-muted-foreground">
                 把画布上已经有的图归进这个场景包，分镜挑机位、自动分批和整理节点都会把它们认作这个场景的角度图。不会生成新图。
             </p>
             {candidates.length ? (
@@ -34,13 +34,13 @@ export function ScenePackAssignPanel({ master, nodes, picks, onChange }: {
                         const inPack = !owner && node.metadata?.sceneMasterId === master.id;
                         const thumb = resolveResourceUrl(node.metadata?.storageKey, node.metadata?.content);
                         return (
-                            <li key={node.id} className="grid gap-2 rounded-[var(--radius-md)] border border-[var(--user-border)] p-2">
+                            <li key={node.id} className="grid gap-2 rounded-md border border-border p-2">
                                 <div className="flex min-w-0 items-center gap-2">
                                     <Checkbox checked={Boolean(pick)} onChange={event => toggle(node, event.target.checked)} aria-label={`归入：${node.title}`} />
-                                    {thumb ? <img src={thumb} alt="" className="size-10 shrink-0 rounded-[var(--radius-sm)] object-cover" /> : null}
+                                    {thumb ? <img src={thumb} alt="" className="size-10 shrink-0 rounded-sm object-cover" /> : null}
                                     <span className="min-w-0 flex-1 truncate text-[13px] leading-5" title={node.title}>{node.title}</span>
-                                    {owner ? <span className="shrink-0 text-xs text-[var(--user-ink-muted)]">属于：{owner}</span> : null}
-                                    {inPack ? <span className="shrink-0 text-xs text-[var(--user-ink-muted)]">已在本包 · {node.metadata?.scenePack?.label}</span> : null}
+                                    {owner ? <span className="shrink-0 text-xs text-muted-foreground">属于：{owner}</span> : null}
+                                    {inPack ? <span className="shrink-0 text-xs text-muted-foreground">已在本包 · {node.metadata?.scenePack?.label}</span> : null}
                                 </div>
                                 {pick ? (
                                     <div className="grid grid-cols-[140px_minmax(0,1fr)] gap-2 pl-6">
@@ -62,7 +62,7 @@ export function ScenePackAssignPanel({ master, nodes, picks, onChange }: {
                     })}
                 </ul>
             ) : (
-                <p className="m-0 text-[13px] leading-5 text-[var(--user-ink-muted)]">画布上没有其他可归入的图片。</p>
+                <p className="m-0 text-[13px] leading-5 text-muted-foreground">画布上没有其他可归入的图片。</p>
             )}
         </div>
     );
