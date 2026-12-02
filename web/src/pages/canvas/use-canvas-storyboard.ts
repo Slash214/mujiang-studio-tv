@@ -545,20 +545,20 @@ export function useCanvasStoryboard({
     }, [connectionsRef, confirmGenerationSubmission, createScriptVideoNodes, effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, nodesRef, pageUi]);
     // MUJIANG:END
 
-    const reviewRowAnchor = async (scriptId:string,rowId:string) => {
+    const reviewRowAnchor = async (scriptId:string,rowId:string,firstInSequence=false) => {
         const rows=nodesRef.current.find(n=>n.id===scriptId)?.metadata?.storyboard?.rows ?? [];
         const index=rows.findIndex(r=>r.id===rowId);
         if(index<0)throw new Error("找不到分镜");
         const {reviewAnchor}=await import("@/mujiang/storyboard/anchor-review");
-        return reviewAnchor(projectId,rows[index],rows[index-1],nodesRef.current);
+        return reviewAnchor(projectId,rows[index],firstInSequence ? undefined : rows[index-1],nodesRef.current);
     };
-    const prepareRowAnchor = async (scriptId:string,rowId:string) => {
+    const prepareRowAnchor = async (scriptId:string,rowId:string,firstInSequence=false) => {
         const all=nodesRef.current;
         const script=all.find(n=>n.id===scriptId);
         const rows=script?.metadata?.storyboard?.rows ?? [];
         const i=rows.findIndex(r=>r.id===rowId);
         if(!script || i<0)throw new Error("找不到分镜");
-        const row=rows[i],prev=rows[i-1];
+        const row=rows[i],prev=firstInSequence ? undefined : rows[i-1];
         const {anchorPrompt,anchorSources,boundaryStill}=await import("@/mujiang/storyboard/anchor-review");
         const {editId}=await import("@/mujiang/comfyui/image-workflows");
         const {pluginModelId}=await import("@/mujiang/comfyui/contract");
@@ -591,7 +591,7 @@ export function useCanvasStoryboard({
         if (first.imageNodeId && !readyImages.has(first.imageNodeId)) throw new Error("首镜绑定的首帧还未就绪，请先生成或解除绑定");
         if (domainProjectId && !projectDefaults.data) throw new Error("尚未读取项目画风，请稍后重试");
         for(const row of ordered.filter(r=>r.endAnchorNodeId)) {
-            const warnings=await reviewRowAnchor(nodeId,row.id);
+            const warnings=await reviewRowAnchor(nodeId,row.id,row.id===first.id);
             if(warnings.length && !await modal.confirm({title:"镜"+row.shotNumber+" 锚点连续性",content:warnings.join(" "),okText:"按当前锚点继续",cancelText:"返回修改"}))throw new Error("已暂停连续段生成，可修改结尾锚点后重试");
         }
         const inputs = ordered.map((row,i)=>t8RowInput(row,script,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,

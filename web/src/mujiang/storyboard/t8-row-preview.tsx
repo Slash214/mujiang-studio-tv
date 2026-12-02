@@ -7,7 +7,7 @@ import type { CanvasConnection, CanvasNodeData, StoryboardRow } from "@/types/ca
 
 type Props = {
     row:StoryboardRow; script:CanvasNodeData; nodes:CanvasNodeData[]; connections:CanvasConnection[];
-    onReviewAnchor?:(rowId:string)=>Promise<string[]>; project?:T8ProjectStyle; sequence:StoryboardRow[]; readOnly:boolean; onEdit:(value?:string)=>void;
+    onReviewAnchor?:(rowId:string,firstInSequence?:boolean)=>Promise<string[]>; project?:T8ProjectStyle; sequence:StoryboardRow[]; readOnly:boolean; onEdit:(value?:string)=>void;
 };
 
 export function T8RowPreview({row, script, nodes, connections, project, sequence, readOnly, onEdit,onReviewAnchor}:Props) {
@@ -38,7 +38,7 @@ export function T8RowPreview({row, script, nodes, connections, project, sequence
                 if (!active) return;
                 result = await compiledT8Row(shot,result?.endLedger);
             }
-            const warnings = requested===key && continuous && row.endAnchorNodeId && onReviewAnchor ? await onReviewAnchor(row.id) : [];
+            const warnings = requested===key && continuous && row.endAnchorNodeId && onReviewAnchor ? await onReviewAnchor(row.id,segmentIndex===0) : [];
             return result && {...result,warnings};
         }
         compile().then(result=>{

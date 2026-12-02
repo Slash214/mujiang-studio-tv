@@ -374,13 +374,13 @@ export function useCanvasImageTools({
                     batchRootId: rootId, ...generationMetadata, ...styleMetadata, ...extraNodeMetadata, taskOutputIndex: index % editPlan.outputsPerRequest,
                 },
             }));
-            const sourceConnection = { id: nanoid(), fromNodeId: node.id, toNodeId: rootId };
+            const sourceConnections = references.map(ref => ({ id: nanoid(), fromNodeId: ref.id, toNodeId: rootId }));
             const isSceneView = Boolean(extraNodeMetadata.sceneDirection && extraNodeMetadata.sceneMasterId);
-            if (isSceneView) await operation.wait(persistSceneViewNode(projectId, rootNode, sourceConnection));
+            if (isSceneView) await operation.wait(persistSceneViewNode(projectId, rootNode, sourceConnections));
             setRunningNodeId(rootId);
             nodesRef.current = [...nodesRef.current, rootNode, ...childNodes];
             setNodes((current) => [...current, rootNode, ...childNodes]);
-            setConnections((current) => [...current, sourceConnection, ...(extra && payload.sceneReference ? [{id:nanoid(),fromNodeId:payload.sceneReference.id,toNodeId:rootId}] : []), ...childIds.map((childId) => ({ id: nanoid(), fromNodeId: rootId, toNodeId: childId }))]);
+            setConnections((current) => [...current, ...sourceConnections, ...childIds.map((childId) => ({ id: nanoid(), fromNodeId: rootId, toNodeId: childId }))]);
             pageUi.getState().setSelectedNodeIds(new Set([rootId, ...childIds]));
             pageUi.getState().setSelectedConnectionId(null);
             pageUi.getState().setDialogNodeId(rootId);
@@ -433,7 +433,7 @@ export function useCanvasImageTools({
                                     ...(binding.confirmed ? { assetId: binding.assetId } : {}),
                                     ...(finalizedNode.metadata.taskId ? { taskId: finalizedNode.metadata.taskId, taskStatus: "succeeded", taskProgress: 100 } : {}),
                                 };
-                                await operation.wait(persistSceneViewNode(projectId, rootNode, sourceConnection, output));
+                                await operation.wait(persistSceneViewNode(projectId, rootNode, sourceConnections, output));
                             } else {
                                 await operation.wait(persistMediaNodes([finalizedNode], [], {}));
                             }
@@ -479,7 +479,7 @@ export function useCanvasImageTools({
                 }
                 if (failureCount > 0) {
                     if (isSceneView && !hasSuccess) {
-                        await operation.wait(persistSceneViewNode(projectId, rootNode, sourceConnection, {
+                        await operation.wait(persistSceneViewNode(projectId, rootNode, sourceConnections, {
                             status: NODE_STATUS_ERROR, errorDetails: representativeError || "方位图生成失败",
                         }));
                     }

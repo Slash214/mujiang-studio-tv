@@ -11,6 +11,7 @@ describe("scene direction generation", () => {
     it("registers each target and preserves edits made while the image was queued", async () => {
         let revision = 44;
         const nodes = new Map([[master.id, master]]);
+        nodes.set("interior", { ...master, id: "interior" });
         const edges = new Map<string, CanvasConnection>();
         const read = async () => ({ revision, nodes: Array.from(nodes.values()), connections: Array.from(edges.values()) });
         const patch: NonNullable<Parameters<typeof persistSceneViewNode>[5]> = async p => {
@@ -22,17 +23,20 @@ describe("scene direction generation", () => {
         };
         for (const d of ["reverse", "left", "right", "overhead"]) {
             const n = scene(d);
-            await persistSceneViewNode("project", n, edge(d), undefined, read, patch);
+            const sources = [edge(d)];
+            if (d === "reverse") sources.push({id:"edge-interior",fromNodeId:"interior",toNodeId:d});
+            await persistSceneViewNode("project", n, sources, undefined, read, patch);
+            if (d === "reverse") expect(edges.get("edge-interior")?.toNodeId).toBe(d);
             expect(nodes.get(d)?.metadata?.sceneDirection).toBe(d);
             nodes.set(d, { ...n, title: "用户改名" });
             revision++;
-            await persistSceneViewNode("project", n, edge(d), { status: "success", storageKey: "resource:" + d }, read, patch);
+            await persistSceneViewNode("project", n, sources, { status: "success", storageKey: "resource:" + d }, read, patch);
             expect(nodes.get(d)?.title).toBe("用户改名");
         }
-        expect(edges.size).toBe(4);
+        expect(edges.size).toBe(5);
         expect(Array.from(nodes.values()).filter(n => n.metadata?.storageKey).length).toBe(4);
         nodes.delete("left");
-        await expect(persistSceneViewNode("project", scene("left"), edge("left"), { storageKey: "resource:left" }, read, patch)).rejects.toThrow("已删除");
+        await expect(persistSceneViewNode("project", scene("left"), [edge("left")], { storageKey: "resource:left" }, read, patch)).rejects.toThrow("已删除");
     });
     it("describes different camera positions in the same fixed world", () => {
         expect(sceneViewPrompt(master, "reverse")).toContain("180-degree");

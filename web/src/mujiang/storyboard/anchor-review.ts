@@ -11,8 +11,9 @@ export function anchorSources(row:StoryboardRow,previous:StoryboardRow|undefined
     const bound=(r:StoryboardRow|undefined,roles:string[]) => (r?.assetBindings ?? []).filter(b=>roles.includes(b.role)).flatMap(b=>ready(b.nodeId) ?? []);
     const characters=bound(row,["character","wardrobe"]);
     const scenes=bound(row,["environment"]);
-    const interior=bound(previous,["environment"]);
-    return {characters,scenes,interior, previousVideo:ready(previous?.videoNodeId),opening:ready(row.imageNodeId),previousStill:ready(previous?.imageNodeId)};
+    const continuous = !row.transition || row.transition === "continuous";
+    const interior=bound(continuous ? previous : undefined,["environment"]);
+    return {characters,scenes,interior, previousVideo:continuous ? ready(previous?.videoNodeId) : undefined,opening:ready(row.imageNodeId),previousStill:continuous ? ready(previous?.endAnchorNodeId) : undefined};
 }
 export async function boundaryStill(canvasId:string,row:StoryboardRow,previous:StoryboardRow|undefined,nodes:CanvasNodeData[]) {
     const {previousVideo,opening,previousStill}=anchorSources(row,previous,nodes);

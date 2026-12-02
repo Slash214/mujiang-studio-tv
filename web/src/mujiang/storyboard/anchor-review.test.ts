@@ -22,3 +22,14 @@ test("准备锚点时沿用本镜角色、服装，并读取前镜场景和实�
     assert.deepEqual(refs.characters.map(n=>n.id),["role","costume"]);
     assert.deepEqual(refs.interior.map(n=>n.id),["interior"]);
 });
+
+test("cuts never reuse the preceding set or its opening frame", () => {
+    const image = (id:string) => ({...createCanvasNode(CanvasNodeType.Image,{x:0,y:0},{storageKey:"resource:"+id}),id});
+    const prior = createStoryboardRow(1,{imageNodeId:"old-opening",endAnchorNodeId:"old-end",assetBindings:[{role:"environment",nodeId:"old-set",priority:90}]});
+    const nodes = ["old-opening","old-end","old-set","new-opening"].map(image);
+    const row = createStoryboardRow(2,{transition:"location_change",imageNodeId:"new-opening"});
+    assert.equal(anchorSources(row,prior,nodes).opening?.id,"new-opening");
+    assert.deepEqual(anchorSources(row,prior,nodes).interior,[]);
+    assert.equal(anchorSources(row,prior,nodes).previousStill,undefined);
+    assert.equal(anchorSources({...row,transition:"continuous"},prior,nodes).previousStill?.id,"old-end");
+});

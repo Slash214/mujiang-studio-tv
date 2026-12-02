@@ -106,8 +106,8 @@ export function CanvasScriptEditor({
     onVisibleColumnsChange: (columns: StoryboardColumn[]) => void;
     onGenerateImages: (rowIds: string[]) => void;
     onGenerateVideos: (rowIds: string[]) => void;
-    onPrepareAnchor?:(rowId:string)=>Promise<void>;
-    onReviewAnchor?:(rowId:string)=>Promise<string[]>;
+    onPrepareAnchor?:(rowId:string,firstInSequence?:boolean)=>Promise<void>;
+    onReviewAnchor?:(rowId:string,firstInSequence?:boolean)=>Promise<string[]>;
     onRegenerateContinuity?: (edit:ShotRevision) => void;
     onGenerateContinuity?: (rowIds:string[], frames:number[]) => Promise<void> | void;
     onVideoInputModeChange: (mode: StoryboardVideoInputMode) => void;
@@ -142,6 +142,7 @@ export function CanvasScriptEditor({
             return next.length === current.length && next.every((id, index) => id === current[index]) ? current : next;
         });
     }, [rows]);
+    const sequence = selectedIds.length >= 2 ? rows.filter(item => selectedIds.includes(item.id)) : rows;
     const targetRowIds = useMemo(
         () => resolveStoryboardGenerationRowIds(filteredRows, selectedIds),
         [filteredRows, selectedIds],
@@ -222,8 +223,8 @@ export function CanvasScriptEditor({
             placeholder="选择画布图片" value={row.endAnchorNodeId}
             options={nodes.filter(n=>n.type==="image" && (n.metadata?.content || n.metadata?.storageKey)).map(n=>({value:n.id,label:n.title}))}
             onChange={endAnchorNodeId=>updateRow(row.id,{endAnchorNodeId})}/>
-        {onPrepareAnchor && <Button size="small" disabled={readOnly} onClick={()=>void onPrepareAnchor(row.id).catch(e=>message.error(e.message))}>准备锚点图</Button>}
-        {row.endAnchorNodeId && onReviewAnchor && <Button size="small" onClick={()=>void onReviewAnchor(row.id).then(warnings=>{modal.info({title:"锚点连续性核对",content:warnings.join(" ") || "起点和锚点的机位、服装、场景核对通过"});}).catch(e=>message.error(e.message))}>核对锚点</Button>}
+        {onPrepareAnchor && <Button size="small" disabled={readOnly} onClick={()=>void onPrepareAnchor(row.id,sequence[0]?.id===row.id).catch(e=>message.error(e.message))}>准备锚点图</Button>}
+        {row.endAnchorNodeId && onReviewAnchor && <Button size="small" onClick={()=>void onReviewAnchor(row.id,sequence[0]?.id===row.id).then(warnings=>{modal.info({title:"锚点连续性核对",content:warnings.join(" ") || "起点和锚点的机位、服装、场景核对通过"});}).catch(e=>message.error(e.message))}>核对锚点</Button>}
         {!row.endAnchorNodeId && suggestsEndAnchor(row) && <small>建议加结尾锚点图</small>}
     </div>});
     columns.push({title:"镜头衔接",key:"transition",width:132,render:(_,row)=>
@@ -328,7 +329,7 @@ export function CanvasScriptEditor({
                 expandable={{expandedRowKeys:previewId ? [previewId] : [],showExpandColumn:false,
                     expandedRowRender:row=>node && <T8RowPreview onReviewAnchor={onReviewAnchor} row={row} nodes={nodes} script={node} connections={connections}
                         project={projectDefaults} readOnly={readOnly}
-                        sequence={selectedIds.length>=2 ? rows.filter(item=>selectedIds.includes(item.id)) : rows}
+                        sequence={sequence}
                         onEdit={value=>updateRow(row.id,{t8PromptOverride:value})}/>}}
                 dataSource={filteredRows}
                 columns={columns}
