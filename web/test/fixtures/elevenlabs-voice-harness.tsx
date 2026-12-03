@@ -3,6 +3,8 @@ import { App as AntApp, ConfigProvider } from "antd";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import { ElevenLabsNodeSettings } from "../../src/components/canvas/elevenlabs-node-settings";
+import { defaultConfig, createModelChannel } from "../../src/stores/use-config-store";
 import { CanvasNodeContextMenu } from "../../src/components/canvas/canvas-context-menu";
 import { CanvasCharacterReferenceModal } from "../../src/components/canvas/canvas-character-reference-modal";
 import { CanvasNodeType, type CanvasNodeData } from "../../src/types/canvas";
@@ -50,6 +52,13 @@ function CanvasImageFixture({ bound }: { bound: boolean }) {
     </>;
 }
 
+function SpeechSettingsFixture() {
+    const [options, setOptions] = useState<NonNullable<NonNullable<CanvasNodeData["metadata"]>["providerOptions"]>>({});
+    const channel = createModelChannel({id:"mujiang-elevenlabs",models:["eleven_v4"],modelProfiles:[{model:"eleven_v4",capability:"audio",supportedVoiceSettings:["stability","similarity_boost"]}]});
+    return <><ElevenLabsNodeSettings config={{...defaultConfig,channels:[channel],model:"mujiang-elevenlabs::eleven_v4"}} options={options} onChange={setOptions} />
+        <output>{JSON.stringify(options[channel.id] ?? {})}</output></>;
+}
+
 function Harness() {
     const [asset, setAsset] = useState(initialAsset);
     const [voiceAsset, setVoiceAsset] = useState<ProjectAsset | null>(null);
@@ -78,7 +87,7 @@ export function mountElevenLabsVoiceHarness(root: HTMLElement) {
         <QueryClientProvider client={client}>
             <ConfigProvider theme={getAntThemeConfig(false)}>
                 <AntApp>
-                    {location.search ? <CanvasImageFixture bound={location.search === "?bound"} /> : <Harness />}
+                    {location.search === "?speech" ? <SpeechSettingsFixture /> : location.search ? <CanvasImageFixture bound={location.search === "?bound"} /> : <Harness />}
                 </AntApp>
             </ConfigProvider>
         </QueryClientProvider>,

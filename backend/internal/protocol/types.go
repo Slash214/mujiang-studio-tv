@@ -134,10 +134,11 @@ type RequestFilePart struct {
 }
 
 type CreateResult struct {
-	TaskID  string  `json:"taskId,omitempty"`
-	Status  Status  `json:"status"`
-	Result  *Result `json:"result,omitempty"`
-	Message string  `json:"message,omitempty"`
+	Terminal bool    `json:"terminal,omitempty"` // Provider rejected this request; do not try another route.
+	TaskID   string  `json:"taskId,omitempty"`
+	Status   Status  `json:"status"`
+	Result   *Result `json:"result,omitempty"`
+	Message  string  `json:"message,omitempty"`
 }
 
 type PollResult struct {

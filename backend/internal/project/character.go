@@ -9,6 +9,7 @@ import (
 
 	"infinite-canvas/backend/internal/kernel"
 	"infinite-canvas/backend/internal/model"
+	"infinite-canvas/backend/internal/mujiang/elevenlabs"
 
 	"gorm.io/gorm"
 )
@@ -441,6 +442,9 @@ func characterAssetPayload(assetID string, versionID string, name string, defini
 
 func voiceProfileSummary(profile model.VoiceProfile) VoiceProfileSummary {
 	compatible := []string{}
+	if profile.Provider == elevenlabs.ChannelID {
+		profile.CompatibleModelsJSON = elevenLabsCompatibleModels
+	}
 	_ = json.Unmarshal([]byte(profile.CompatibleModelsJSON), &compatible)
 	return VoiceProfileSummary{ID: profile.ID, Name: profile.Name, Provider: profile.Provider, VoiceKey: profile.VoiceKey, Language: profile.Language, Timbre: profile.Timbre, SampleResourceID: profile.SampleResourceID, CompatibleModels: compatible, Status: profile.Status}
 }

@@ -14,8 +14,10 @@ import (
 	"testing"
 
 	"infinite-canvas/backend/internal/asset"
+	"infinite-canvas/backend/internal/generation"
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/playback"
+	"infinite-canvas/backend/internal/protocol"
 	"infinite-canvas/backend/internal/repository"
 
 	"gorm.io/driver/sqlite"
@@ -568,6 +570,32 @@ func TestIngestResultJSONRoundTripKeepsDeterministicBytes(t *testing.T) {
 	}
 	if strings.Contains(string(encoded), "data:video/") {
 		t.Fatalf("result still inline: %s", encoded)
+	}
+}
+
+func TestAudioCharacterAlignmentAndActualCostSurviveIngest(t *testing.T) {
+	ingestor, _, repo, db, _ := newIngestHarness(t, ingestNopQuota{})
+	conn, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	alignment := map[string]any{"characters": []string{"来", "。"}, "character_start_times_seconds": []float64{0, 0.3}, "character_end_times_seconds": []float64{0.3, 0.5}}
+	source := &protocol.Result{Audios: []protocol.MediaReference{{DataURL: dataURL("audio/mpeg", []byte("ID3fixture-audio")), MIMEType: "audio/mpeg", Metadata: map[string]any{"alignment": alignment, "outputFormat": "mp3_44100_128", "formatWarning": "已回退到 128 kbps"}}}, Usage: map[string]any{"characterCost": 0.5}}
+	out, err := generation.FinishProtocolResult(context.Background(), generation.Config{}, "audio", "", source, generation.DefaultVideoPollPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := ingestor.IngestResult("user-1", out, IngestOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio := stored["audio"].(map[string]any)
+	res, err := repo.ResourceForUser("user-1", audio["resourceId"].(string))
+	got, _ := json.Marshal(audio["alignment"])
+	want, _ := json.Marshal(alignment)
+	if err != nil || res.Kind != "audio" || audio["outputFormat"] != "mp3_44100_128" || audio["formatWarning"] != "已回退到 128 kbps" || string(got) != string(want) || stored["usage"].(map[string]any)["characterCost"] != 0.5 {
+		t.Fatalf("audio result: %v, %v", stored, err)
 	}
 }
 

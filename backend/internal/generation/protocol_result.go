@@ -118,7 +118,17 @@ func finishProtocolResult(ctx context.Context, config Config, mode string, taskI
 	case "video":
 		return map[string]interface{}{"mode": "video", "video": items[0]}, nil
 	default:
-		return map[string]interface{}{"mode": "audio", "audio": items[0]}, nil
+		audio := items[0].(map[string]any)
+		for _, key := range []string{"alignment", "outputFormat", "formatWarning"} {
+			if value, ok := references[0].Metadata[key]; ok {
+				audio[key] = value
+			}
+		}
+		output := map[string]any{"mode": "audio", "audio": audio}
+		if result.Usage != nil {
+			output["usage"] = result.Usage
+		}
+		return output, nil
 	}
 }
 

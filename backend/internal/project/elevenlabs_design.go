@@ -24,12 +24,15 @@ func (s *Service) DesignElevenLabsVoice(ctx context.Context, user string, req el
 	if err != nil {
 		return nil, err
 	}
+	if req.ModelID == "" {
+		req.ModelID = elevenlabs.DesignModel
+	}
 	now := time.Now()
-	log := model.ApiCallLog{ID: kernel.NewID(), UserID: user, ChannelID: elevenlabs.ChannelID, Model: elevenlabs.DesignModel, Source: "voice_design", Capability: "audio", Operation: "voice_design", Method: "POST", Path: "/v1/text-to-voice/design", StartedAt: now, CreatedAt: now, ProviderStatus: "submitted"}
+	log := model.ApiCallLog{ID: kernel.NewID(), UserID: user, ChannelID: elevenlabs.ChannelID, Model: req.ModelID, Source: "voice_design", Capability: "audio", Operation: "voice_design", Method: "POST", Path: "/v1/text-to-voice/design", StartedAt: now, CreatedAt: now, ProviderStatus: "submitted"}
 	if err = s.repo.Create(&log); err != nil {
 		return nil, err
 	}
-	audio, cost, upstreamErr := lib.Design(ctx, strings.TrimSpace(req.Description), text)
+	audio, cost, upstreamErr := lib.Design(ctx, req.ModelID, strings.TrimSpace(req.Description), text)
 	log.DurationMs = time.Since(now).Milliseconds()
 	log.Status = model.ApiCallStatusSucceeded
 	log.ProviderStatus = "completed"

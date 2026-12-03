@@ -9,9 +9,10 @@ import (
 	"unicode/utf8"
 )
 
-const DesignModel = "eleven_multilingual_ttv_v2"
+const DesignModel = "eleven_ttv_v3"
 
 type DesignRequest struct {
+	ModelID     string `json:"modelId"`
 	Description string `json:"description"`
 	PreviewText string `json:"previewText"`
 	Confirmed   bool   `json:"confirmed"`
@@ -30,6 +31,9 @@ func designText(req DesignRequest) (string, error) {
 	if !req.Confirmed {
 		return "", kernel.BadAuthRequest("请先确认使用 ElevenLabs 额度生成试听")
 	}
+	if req.ModelID != "" && req.ModelID != DesignModel && req.ModelID != "eleven_multilingual_ttv_v2" {
+		return "", kernel.BadAuthRequest("不支持的 ElevenLabs 声音设计模型")
+	}
 	desc := []rune(strings.TrimSpace(req.Description))
 	if len(desc) < 20 || len(desc) > 1000 {
 		return "", kernel.BadAuthRequest("人物声音描述需要 20 至 1000 个字符")
@@ -44,7 +48,7 @@ func designText(req DesignRequest) (string, error) {
 	}
 	return text, nil
 }
-func (l *Library) Design(ctx context.Context, description, text string) ([]AudioPreview, *int64, error) {
+func (l *Library) Design(ctx context.Context, modelID, description, text string) ([]AudioPreview, *int64, error) {
 	var out struct {
 		Previews []struct {
 			ID      string  `json:"generated_voice_id"`
@@ -52,7 +56,7 @@ func (l *Library) Design(ctx context.Context, description, text string) ([]Audio
 			Seconds float64 `json:"duration_secs"`
 		} `json:"previews"`
 	}
-	h, err := l.post(ctx, "/v1/text-to-voice/design", map[string]string{"model_id": DesignModel, "voice_description": description, "text": text}, &out, 64<<20)
+	h, err := l.post(ctx, "/v1/text-to-voice/design", map[string]string{"model_id": modelID, "voice_description": description, "text": text}, &out, 64<<20)
 	var cost *int64
 	if n, e := strconv.ParseInt(h.Get("character-cost"), 10, 64); e == nil && n >= 0 {
 		cost = &n

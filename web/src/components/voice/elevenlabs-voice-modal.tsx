@@ -69,6 +69,7 @@ export function ElevenLabsVoiceModal({ open, target, character, defaultLine, onC
     const search = useDebouncedValue(keyword.trim(), 300);
     const [accountVoiceId, setAccountVoiceId] = useState("");
     const [description, setDescription] = useState(() => defaultVoiceDescription(character));
+    const [modelId, setModelId] = useState("eleven_ttv_v3");
     const [previewText, setPreviewText] = useState(defaultLine ?? "");
     const [previews, setPreviews] = useState<ElevenLabsDesignPreview[]>([]);
     const [previewId, setPreviewId] = useState("");
@@ -86,7 +87,7 @@ export function ElevenLabsVoiceModal({ open, target, character, defaultLine, onC
     const accountVoice = accountVoices.find(voice => voice.voiceId === accountVoiceId);
 
     const design = useMutation({
-        mutationFn: () => designElevenLabsVoice({ description, previewText }),
+        mutationFn: () => designElevenLabsVoice({ description, previewText, modelId }),
         onSuccess: (result) => {
             setPreviews(result);
             setPreviewId(result[0]?.generatedVoiceId ?? "");
@@ -158,13 +159,17 @@ export function ElevenLabsVoiceModal({ open, target, character, defaultLine, onC
     const designPanel = (
         <div className="grid gap-3">
             <label className="grid gap-1 text-xs font-medium">
+                设计模型
+                <select value={modelId} onChange={event => setModelId(event.target.value)}><option value="eleven_ttv_v3">Voice Design v3</option><option value="eleven_multilingual_ttv_v2">Multilingual v2</option></select>
+            </label>
+            <label className="grid gap-1 text-xs font-medium">
                 声音描述
                 <Input.TextArea autoSize={{ minRows: 3, maxRows: 6 }} value={description} onChange={event => setDescription(event.target.value)}
                     placeholder="例如：二十岁左右的少年，嗓音干净略带沙哑，说话急促有劲，普通话。" />
             </label>
             <label className="grid gap-1 text-xs font-medium">
                 试听台词
-                <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} value={previewText} onChange={event => setPreviewText(event.target.value)} placeholder="留空则由 ElevenLabs 自动生成一段" />
+                <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} value={previewText} onChange={event => setPreviewText(event.target.value)} placeholder="不足 100 字时，按人物描述补充中性试听文本" />
             </label>
             <div className="flex items-center gap-3">
                 <Button onClick={confirmDesign} loading={design.isPending} disabled={!description.trim() || bind.isPending}>{previews.length ? "重新生成试听" : "生成试听"}</Button>

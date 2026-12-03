@@ -34,9 +34,10 @@ func elevenLabsPackageRoot(id, officialDir, root string, ok bool) (string, bool)
 }
 
 type audioCatalogModel struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"displayName"`
-	Capability  string `json:"capability"`
+	ID            string `json:"id"`
+	DisplayName   string `json:"displayName"`
+	Capability    string `json:"capability"`
+	VoiceSettings []any  `json:"voiceSettings"`
 }
 
 type audioChannelDefinition struct {
@@ -157,9 +158,15 @@ func addElevenLabsChannel(config map[string]any, def audioChannelDefinition, cre
 	profiles := make([]any, 0, len(def.Models))
 	for _, m := range def.Models {
 		models = append(models, m.ID)
-		profiles = append(profiles, map[string]any{"model": m.ID, "displayName": m.DisplayName, "capability": m.Capability, "protocol": def.Protocol, "authType": def.Auth})
+		profiles = append(profiles, map[string]any{"model": m.ID, "displayName": m.DisplayName, "capability": m.Capability, "protocol": def.Protocol, "authType": def.Auth, "supportedVoiceSettings": m.VoiceSettings})
 	}
 	changed := fresh
+	// Upgrade the workspace default once when expanding the original v2-only catalog.
+	// Existing nodes keep their explicit model; later selections of v2 survive a restart.
+	if reflect.DeepEqual(channel["models"], []any{"eleven_multilingual_v2"}) && config["audioModel"] == elevenLabsID+"::eleven_multilingual_v2" {
+		config["audioModel"] = elevenLabsID + "::" + def.Models[0].ID
+		changed = true
+	}
 	owned := map[string]any{"name": def.Name, "baseUrl": def.BaseURL, "scope": "user", "apiFormat": "openai", "interfaceType": def.Protocol, "models": models, "modelProfiles": profiles}
 	// Older editors also stored the auth override at channel level.
 	if _, exists := channel["authType"]; exists {

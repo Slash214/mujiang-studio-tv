@@ -442,10 +442,10 @@ BeefTV 官方算力的 Seedance 视频任务由本机后端上传参考素材后
 | 请求 | 入参 | 返回 |
 | --- | --- | --- |
 | GET `/account-voices` | 可选查询参数 `search`、`pageToken` | `{voices: [{voiceId, name, category, labels, description, previewUrl}], nextPageToken}`，末页游标为空字符串 |
-| POST `/design` | `{description, previewText?, confirmed: true}` | `[{generatedVoiceId, resourceId, durationMs}]` |
+| POST `/design` | `{description, previewText?, modelId?, confirmed: true}` | `[{generatedVoiceId, resourceId, durationMs}]` |
 | POST `/design/save` | `{generatedVoiceId, name, description, sampleResourceId, projectId?, characterAssetId?}` | `{profile, character?}`，已绑定时包含角色详情 |
 | POST 基础路径 | `{voiceId, name, language?, timbre?}` | `{profile}`，账号音色有试听时填入 `profile.sampleResourceId` |
 
-设计描述为 20 至 1000 字符。试听台词最多 1000 字符，少于 100 字符时保留原台词并结合人物描述补写中性试听文本。每次付费设计须确认，失败后由用户决定是否再次提交。保存时将所选候选的 `resourceId` 作为 `sampleResourceId`。前端同时传入项目与角色 ID 时绑定，省略项目 ID 时只建档。
+设计模型默认 `eleven_ttv_v3`，另可选择 `eleven_multilingual_ttv_v2`。设计描述为 20 至 1000 字符。试听台词最多 1000 字符，少于 100 字符时保留原台词并结合人物描述补写中性试听文本。每次付费设计须确认，失败后由用户决定是否再次提交。保存时将所选候选的 `resourceId` 作为 `sampleResourceId`。前端同时传入项目与角色 ID 时绑定，省略项目 ID 时只建档。
 
 `GET /api/agent-clients/activity` 使用与客户端管理相同的桌面信任校验，返回当前工作区最近十次 MCP 工具调用。每行包含时间、客户端类型、工具、费用状态，以及可用时的模型与已结算金额（人民币）。

@@ -91,6 +91,24 @@ beforeAll(async () => {
 afterAll(async () => { await browser?.close(); });
 beforeEach(() => { requests = []; });
 
+test("v4 音频节点留空沿用音色，显式零值和清空可区分", async () => {
+    await page.goto("https://beeftv-voice.test/?speech");
+    const field = page.getByLabel("稳定度");
+    await field.waitFor();
+    expect(await field.inputValue()).toBe("");
+    expect(await page.getByLabel("相似度").isVisible()).toBe(true);
+    expect(await page.getByLabel("语速").count()).toBe(0);
+    await field.fill("0");
+    expect(await page.locator("output").textContent()).toBe('{"stability":0}');
+    await field.fill("");
+    expect(await page.locator("output").textContent()).toBe("{}");
+    const bitrate = page.getByLabel("MP3 码率");
+    await bitrate.selectOption("mp3_44100_128");
+    expect(await page.locator("output").textContent()).toBe('{"outputFormat":"mp3_44100_128"}');
+    await bitrate.selectOption("");
+    expect(await page.locator("output").textContent()).toBe("{}");
+});
+
 async function openElevenLabs() {
     await page.goto("https://beeftv-voice.test/", { waitUntil: "domcontentloaded" });
     await page.addStyleTag({ content: appStyles });
@@ -151,7 +169,7 @@ test("按描述设计：确认后才调用付费接口，出 3 版逐个试听�
     await dialog.getByRole("button", { name: "生成试听" }).click();
     await page.getByRole("dialog").filter({ hasText: "生成 ElevenLabs 试听？" }).getByRole("button", { name: "确认生成" }).click();
     await dialog.getByText("第 3 版").waitFor({ timeout: 5000 });
-    expect(requests.filter(r => r.path.endsWith("/design")).map(r => r.body)).toEqual([{ description: expect.stringContaining("阿烬的声音"), previewText: "我来拉风箱！", confirmed: true }]);
+    expect(requests.filter(r => r.path.endsWith("/design")).map(r => r.body)).toEqual([{ description: expect.stringContaining("阿烬的声音"), previewText: "我来拉风箱！", modelId: "eleven_ttv_v3", confirmed: true }]);
 
     for (const n of [1, 2, 3]) {
         await dialog.getByRole("button", { name: `试听：第 ${n} 版` }).click();

@@ -12,6 +12,8 @@ import (
 	"infinite-canvas/backend/internal/mujiang/elevenlabs"
 )
 
+const elevenLabsCompatibleModels = `["eleven_v4","eleven_v4_turbo","eleven_flash_v2_5","eleven_v3","eleven_multilingual_v2"]`
+
 type CreateElevenLabsVoiceRequest struct {
 	VoiceID  string `json:"voiceId"`
 	Name     string `json:"name"`
@@ -68,7 +70,7 @@ func (s *Service) CreateElevenLabsVoice(ctx context.Context, userID string, inpu
 	return s.ensureElevenLabsProfile(userID, id, name, language, timbre, sampleID)
 }
 func (s *Service) ensureElevenLabsProfile(userID, id, name, language, timbre, sampleID string) (VoiceProfileSummary, error) {
-	voice := model.VoiceProfile{ID: kernel.NewID(), UserID: userID, Name: name, Provider: elevenlabs.ChannelID, VoiceKey: id, SampleResourceID: sampleID, Language: language, Timbre: timbre, CompatibleModelsJSON: `["eleven_multilingual_v2"]`, Status: "active"}
+	voice := model.VoiceProfile{ID: kernel.NewID(), UserID: userID, Name: name, Provider: elevenlabs.ChannelID, VoiceKey: id, SampleResourceID: sampleID, Language: language, Timbre: timbre, CompatibleModelsJSON: elevenLabsCompatibleModels, Status: "active"}
 	if err := s.repo.EnsureElevenLabsProfile(voice); err != nil {
 		return VoiceProfileSummary{}, err
 	}

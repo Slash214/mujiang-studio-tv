@@ -20,7 +20,7 @@ import (
 // operation as desktop. Its only credentials are invented, local test markers.
 func TestShippedAudioChannelRepairCatalogAndCredentialRoundTrip(t *testing.T) {
 	const pluginID = "mujiang-elevenlabs"
-	const modelID = "eleven_multilingual_v2"
+	wantModels := map[string]bool{"eleven_v4": true, "eleven_v4_turbo": true, "eleven_flash_v2_5": true, "eleven_v3": true, "eleven_multilingual_v2": true}
 	const oldMarker, newMarker = "test-only-before", "test-only-after"
 	dir := t.TempDir()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -61,11 +61,7 @@ func TestShippedAudioChannelRepairCatalogAndCredentialRoundTrip(t *testing.T) {
 		var found []modelcatalog.PublicChannelModel
 		for _, c := range catalog.Channels {
 			if c.ID == pluginID {
-				for _, m := range c.Models {
-					if m.ModelKey == modelID || m.ID == modelID {
-						found = append(found, m)
-					}
-				}
+				found = append(found, c.Models...)
 			}
 		}
 		return found
@@ -76,8 +72,14 @@ func TestShippedAudioChannelRepairCatalogAndCredentialRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	audio := matches("audio")
-	if len(audio) != 1 || audio[0].Capability != "audio" || audio[0].Protocol != pluginID || len(matches("image")) != 0 {
-		t.Fatal("model.catalog did not expose exactly one repaired TTS model exclusively as audio")
+	if len(audio) != len(wantModels) || len(matches("image")) != 0 {
+		t.Fatal("unexpected public TTS catalog")
+	}
+	for _, m := range audio {
+		if !wantModels[m.ModelKey] || m.Capability != "audio" || m.Protocol != pluginID {
+			t.Fatalf("unexpected public model %q", m.ModelKey)
+		}
+		delete(wantModels, m.ModelKey)
 	}
 	ad, ok := rt.Registry().Get(pluginID)
 	if !ok {
@@ -147,7 +149,7 @@ func TestShippedAudioChannelRepairCatalogAndCredentialRoundTrip(t *testing.T) {
 	if _, err = plugins.NewRuntime(dir); err != nil {
 		t.Fatal(err)
 	}
-	if readTestCredential() != newMarker || len(matches("audio")) != 1 {
+	if readTestCredential() != newMarker || len(matches("audio")) != len(audio) {
 		t.Fatal("explicit credential replacement or repaired catalog did not survive restart")
 	}
 }

@@ -57,7 +57,7 @@ func TestCreateElevenLabsVoiceIsVerifiedAndOwnerScoped(t *testing.T) {
 	}
 	wg.Wait()
 	for i, v := range results {
-		if errs[i] != nil || v.ID == "" || v.ID != results[0].ID || v.Provider != elevenlabs.ChannelID || v.VoiceKey != voiceID || v.Language != "zh" || len(v.CompatibleModels) != 1 || v.CompatibleModels[0] != "eleven_multilingual_v2" {
+		if errs[i] != nil || v.ID == "" || v.ID != results[0].ID || v.Provider != elevenlabs.ChannelID || v.VoiceKey != voiceID || v.Language != "zh" || len(v.CompatibleModels) != 5 || v.CompatibleModels[0] != "eleven_v4" || v.CompatibleModels[4] != "eleven_multilingual_v2" {
 			t.Fatalf("result[%d] = %+v, %v", i, v, errs[i])
 		}
 	}
