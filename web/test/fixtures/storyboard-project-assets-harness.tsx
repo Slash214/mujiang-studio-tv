@@ -1,5 +1,6 @@
 import { App as AntApp, ConfigProvider } from "antd";
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { CanvasProjectLinkContext } from "../../src/components/canvas/canvas-project-link-context";
@@ -62,34 +63,46 @@ function PanelFixture() {
 }
 
 /** 拆分结果只有角色名：自动对上项目角色，并把角色卡放上画布（只放一次）。 */
-function AutoLinkFixture() {
+function AutoLinkFixture({ failure }: { failure: boolean }) {
+    const [canvasId, setCanvasId] = useState("canvas-test");
+    const failedOnce = useRef(false);
     const [nodes, setNodes] = useState<CanvasNodeData[]>(() => [scriptNode()]);
     const nodesRef = useRef(nodes);
     nodesRef.current = nodes;
     const [insertCalls, setInsertCalls] = useState(0);
-    useStoryboardProjectAssets({
-        detail, projectLoaded: true, readOnly: false, nodes, nodesRef,
+    const { insertProjectAssets } = useStoryboardProjectAssets({
+        canvasId, linkedProjectId: canvasId === "canvas-test" ? detail.project.id : "new-project", detail, projectLoaded: true, readOnly: false, nodes, nodesRef,
         setNodes: (value) => setNodes((current) => { const next = typeof value === "function" ? value(current) : value; nodesRef.current = next; return next; }),
         insertPayloads: async (payloads, position) => {
             setInsertCalls((count) => count + 1);
+            if (failure && !failedOnce.current) {
+                failedOnce.current = true;
+                throw new Error("插入失败");
+            }
             const placed = await buildCanvasAssetPayloadNodes(payloads, position || { x: 0, y: 0 });
             setNodes((current) => { const next = [...current, ...placed]; nodesRef.current = next; return next; });
             return placed;
         },
     });
     const rows = nodes.find((node) => node.id === "script")?.metadata?.storyboard?.rows || [];
-    return <Output value={{
+    return <>
+        <button onClick={() => { void insertProjectAssets(detail.assets); }}>重试关联</button>
+        <button onClick={() => {
+            void insertProjectAssets(detail.assets);
+            flushSync(() => setCanvasId("switched"));
+        }}>切换画布</button>
+        <Output value={{
         insertCalls,
         rows: rows.map((row) => row.characters.map((ref) => [ref.characterName, ref.characterAssetId || null, ref.characterVersionId || null])),
         characterNodes: nodes.filter((node) => node.metadata?.workflowKind === "character").map((node) => ({ title: node.title, assetId: node.metadata?.characterAssetId, y: node.position.y })),
-    }} />;
+    }} /></>;
 }
 
 export function mountStoryboardProjectAssetsHarness(root: HTMLElement) {
     const fixture = new URLSearchParams(window.location.search).get("fixture");
     createRoot(root).render(
         <ConfigProvider theme={getAntThemeConfig(false)}>
-            <AntApp>{fixture === "auto-link" ? <AutoLinkFixture /> : <PanelFixture />}</AntApp>
+            <AntApp>{fixture?.startsWith("auto-link") ? <AutoLinkFixture failure={fixture === "auto-link-fail"} /> : <PanelFixture />}</AntApp>
         </ConfigProvider>,
     );
 }

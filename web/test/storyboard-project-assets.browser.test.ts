@@ -74,3 +74,23 @@ test("拆分结果只有角色名：自动对上同名或别名的项目角色�
     // 放在分镜表下方，不压在表格上。
     expect(result.characterNodes.every((node: { y: number }) => node.y >= 680 && node.y <= 700)).toBe(true);
 }, 30_000);
+
+test("插入失败不会写绑定或循环重试，手动重试成功后补全", async () => {
+    await page.goto("https://beeftv-storyboard.test/?fixture=auto-link-fail");
+    await page.getByText(/角色卡未放上画布/).waitFor();
+    expect((await output()).rows[0][0]).toEqual(["林恩", null, null]);
+    expect((await output()).insertCalls).toBe(1);
+    await page.getByRole("button", { name: "重试关联" }).click();
+    await page.waitForFunction(() => document.querySelector("[data-testid=out]")?.textContent?.includes("lynn-v1"));
+    expect((await output()).insertCalls).toBe(2);
+});
+
+test("等待素材期间切换画布不会写入新画布或使用旧项目查询", async () => {
+    await page.goto("https://beeftv-storyboard.test/?fixture=auto-link-fail");
+    await page.getByText(/角色卡未放上画布/).waitFor();
+    await page.getByRole("button", { name: "切换画布" }).click();
+    const result = await output();
+    expect(result.insertCalls).toBe(1);
+    expect(result.characterNodes).toEqual([]);
+    expect(result.rows[0][0]).toEqual(["林恩", null, null]);
+});

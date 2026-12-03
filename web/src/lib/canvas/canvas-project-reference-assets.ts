@@ -16,15 +16,15 @@ export function canvasNodeForProjectAsset(nodes: CanvasNodeData[], asset: Pick<P
     return nodes.find((node) => node.metadata?.characterAssetId === asset.id || node.metadata?.assetId === asset.id);
 }
 
-export type ProjectCharacterIdentity = { asset: ProjectAsset; versionId: string; names: string[] };
+export type ProjectCharacterIdentity = { asset: ProjectAsset; versionId: string; name: string; aliases: string[] };
 
 export function projectCharacterIdentities(detail?: ProjectDetail): ProjectCharacterIdentity[] {
     return (detail?.assets || []).flatMap((asset) => {
         const card = asset.category === "character" ? asset.character : undefined;
         if (!card?.versionId) return [];
         const aliases = Array.isArray(card.definition.aliases) ? card.definition.aliases.filter((alias): alias is string => typeof alias === "string") : [];
-        const names = [asset.title, ...aliases].map(normalizeCharacterName).filter(Boolean);
-        return names.length ? [{ asset, versionId: card.versionId, names }] : [];
+        const name = normalizeCharacterName(asset.title);
+        return [{ asset, versionId: card.versionId, name, aliases: aliases.map(normalizeCharacterName).filter(Boolean) }];
     });
 }
 
@@ -36,7 +36,7 @@ function normalizeCharacterName(value: string) {
  * 分镜行里只有角色名（模型拆分结果）时，按名称或别名对上同名项目角色，补上角色 ID 和版本。
  * 已经带角色 ID 的引用保持不动；没有任何改动时原样返回同一个数组。
  */
-export function matchStoryboardRowCharacters(rows: StoryboardRow[], characters: ProjectCharacterIdentity[]) {
+export function matchStoryboardRowCharacters(rows: StoryboardRow[], characters: ProjectCharacterIdentity[], available?: ReadonlySet<string>) {
     const matched = new Map<string, ProjectCharacterIdentity>();
     if (!characters.length) return { rows, matched: [] as ProjectCharacterIdentity[] };
     let changed = false;
@@ -45,8 +45,12 @@ export function matchStoryboardRowCharacters(rows: StoryboardRow[], characters: 
         const refs = (row.characters || []).map((ref) => {
             if (ref.characterAssetId?.trim()) return ref;
             const name = normalizeCharacterName(ref.characterName || "");
-            const identity = name ? characters.find((candidate) => candidate.names.includes(name)) : undefined;
-            if (!identity) return ref;
+            if (!name) return ref;
+            const exact = characters.filter((candidate) => candidate.name === name);
+            const candidates = exact.length ? exact : characters.filter((candidate) => candidate.aliases.includes(name));
+            if (candidates.length !== 1) return ref;
+            const identity = candidates[0];
+            if (available && !available.has(identity.asset.id)) return ref;
             matched.set(identity.asset.id, identity);
             rowChanged = true;
             return { ...ref, characterAssetId: identity.asset.id, characterVersionId: identity.versionId };

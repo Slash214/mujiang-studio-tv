@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
 
 import type { InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
@@ -9,6 +9,8 @@ import { useAssetStore } from "@/stores/use-asset-store";
 import { CanvasNodeType, type CanvasNodeData, type Position } from "@/types/canvas";
 
 type Options = {
+    canvasId: string;
+    linkedProjectId?: string;
     detail?: ProjectDetail;
     projectLoaded: boolean;
     readOnly: boolean;
@@ -23,9 +25,15 @@ type Options = {
  * - insertProjectAssets：把项目角色/素材放上画布（已经在画布上的直接复用），供分镜行「+ 关联」使用；
  * - 拆分结果里只有角色名时，自动对上同名项目角色，并把还不在画布上的角色卡放到分镜表下方，生成时才能引用到。
  */
-export function useStoryboardProjectAssets({ detail, projectLoaded, readOnly, nodes, nodesRef, setNodes, insertPayloads }: Options) {
+export function useStoryboardProjectAssets({ canvasId, linkedProjectId, detail, projectLoaded, readOnly, nodes, nodesRef, setNodes, insertPayloads }: Options) {
     const { message } = App.useApp();
+    const scope = useMemo(() => ({ active: false, attempted: new Set<string>() }), [canvasId, linkedProjectId, projectLoaded, readOnly]);
+    useLayoutEffect(() => {
+        scope.active = Boolean(canvasId && linkedProjectId && projectLoaded && !readOnly);
+        return () => { scope.active = false; };
+    }, [scope, canvasId, linkedProjectId, projectLoaded, readOnly]);
     const insertProjectAssets = useCallback(async (assets: ProjectAsset[], position?: Position) => {
+        if (!scope.active) return [];
         const existing: CanvasNodeData[] = [];
         const missing: ProjectAsset[] = [];
         for (const asset of assets) {
@@ -36,12 +44,13 @@ export function useStoryboardProjectAssets({ detail, projectLoaded, readOnly, no
         if (!missing.length) return existing;
         const mediaById = new Map(useAssetStore.getState().assets.map((asset) => [asset.id, asset]));
         const payloads = await Promise.all(missing.map((asset) => resolveProjectAssetInsertPayload(asset, mediaById.get(asset.id))));
-        return [...existing, ...(await insertPayloads(payloads, position))];
-    }, [insertPayloads, nodesRef]);
+        if (!scope.active) return [];
+        const inserted = await insertPayloads(payloads, position);
+        return scope.active ? [...existing, ...inserted] : [];
+    }, [insertPayloads, nodesRef, scope]);
 
-    const linking = useRef(false);
     useEffect(() => {
-        if (!projectLoaded || readOnly || !detail || linking.current) return;
+        if (!scope.active || !detail || detail.project.id !== linkedProjectId) return;
         const characters = projectCharacterIdentities(detail);
         if (!characters.length) return;
         const scripts = nodes.filter((node) => node.type === CanvasNodeType.Script && node.metadata?.storyboard?.rows.length);
@@ -54,22 +63,27 @@ export function useStoryboardProjectAssets({ detail, projectLoaded, readOnly, no
             matched.forEach((identity) => matchedById.set(identity.asset.id, identity.asset));
         }
         if (!anchor) return;
-        // 先写回行里的角色 ID：之后的渲染不会再命中这里，插入角色卡失败也不会反复重试。
-        setNodes((current) => current.map((node) => {
-            const rows = node.type === CanvasNodeType.Script ? node.metadata?.storyboard?.rows : undefined;
-            if (!rows?.length) return node;
-            const next = matchStoryboardRowCharacters(rows, characters).rows;
-            return next === rows ? node : { ...node, metadata: { ...node.metadata, storyboard: { ...node.metadata!.storyboard!, rows: next } } };
-        }));
-        const missing = [...matchedById.values()].filter((asset) => !canvasNodeForProjectAsset(nodesRef.current, asset));
+        const available = new Set([...matchedById.values()].filter((asset) => canvasNodeForProjectAsset(nodes, asset)).map((asset) => asset.id));
+        if (available.size) {
+            setNodes((current) => {
+                if (!scope.active) return current;
+                return current.map((node) => {
+                    const rows = node.type === CanvasNodeType.Script ? node.metadata?.storyboard?.rows : undefined;
+                    if (!rows?.length) return node;
+                    const next = matchStoryboardRowCharacters(rows, characters, available).rows;
+                    return next === rows ? node : { ...node, metadata: { ...node.metadata, storyboard: { ...node.metadata!.storyboard!, rows: next } } };
+                });
+            });
+        }
+        const missing = [...matchedById.values()].filter((asset) => !available.has(asset.id) && !scope.attempted.has(asset.id));
         if (!missing.length) return;
-        linking.current = true;
-        // 插入位置是新节点的中心点：角色卡约 320×260，中心下移半个卡高，让卡片上沿离分镜表 80px。
+        missing.forEach((asset) => scope.attempted.add(asset.id));
         const position = { x: anchor.position.x + 160, y: anchor.position.y + anchor.height + 80 + 130 };
-        void insertProjectAssets(missing, position)
-            .catch((error) => message.warning(error instanceof Error ? `分镜角色已对上项目角色，但角色卡没能放上画布：${error.message}` : "分镜角色已对上项目角色，但角色卡没能放上画布"))
-            .finally(() => { linking.current = false; });
-    }, [detail, insertProjectAssets, message, nodes, nodesRef, projectLoaded, readOnly, setNodes]);
+        const warn = () => { if (scope.active) message.warning("角色卡未放上画布，可在分镜行点「+ 关联」从项目资产重试"); };
+        void insertProjectAssets(missing, position).then((inserted) => {
+            if (missing.some((asset) => !canvasNodeForProjectAsset(inserted, asset))) warn();
+        }).catch(warn);
+    }, [detail, insertProjectAssets, linkedProjectId, message, nodes, scope, setNodes]);
 
     return { insertProjectAssets };
 }
