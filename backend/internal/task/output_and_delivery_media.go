@@ -301,6 +301,23 @@ func PublicTaskInputJSON(raw string) string {
 			host = strings.ToLower(u.Hostname())
 		}
 		parameters["affectedChannel"] = config["credentialRef"] == "beeftv" || channelurl.IsBeefTVHost(host)
+		// Completed tasks already contain a public summary. Preserve its allowed
+		// fields when listing or fetching the task after completion.
+		if summary, ok := input["videoParameters"].(map[string]any); ok && config == nil && input["referenceImages"] == nil && input["referenceVideos"] == nil && input["referenceAudios"] == nil {
+			for _, key := range []string{"model", "size"} {
+				if value, ok := summary[key].(string); ok {
+					parameters[key] = value
+				}
+			}
+			for _, key := range []string{"imageCount", "videoCount", "audioCount"} {
+				if value, ok := summary[key].(float64); ok && value >= 0 && value == float64(int(value)) {
+					parameters[key] = int(value)
+				}
+			}
+			if value, ok := summary["affectedChannel"].(bool); ok {
+				parameters["affectedChannel"] = value
+			}
+		}
 		public["videoParameters"] = parameters
 	}
 	for _, key := range []string{"mode", "metadata", "workflowStepId", "domainProjectId", "assetVersionId", "resourceId", "mediaType", "role"} {

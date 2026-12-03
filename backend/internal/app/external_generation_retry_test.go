@@ -10,7 +10,7 @@ import (
 
 func submitExternalNode(t *testing.T, svc *Service, r *operations.Registry, canvasID, nodeID, operationID string) error {
 	t.Helper()
-	params, _ := json.Marshal(map[string]any{"canvasId": canvasID, "nodeIds": []string{nodeID}, "expectedRevision": canvasRevisionOf(t, svc, canvasID), "expectedModelConfigRevision": 1})
+	params, _ := json.Marshal(map[string]any{"canvasId": canvasID, "nodeIds": []string{nodeID}, "expectedRevision": canvasRevisionOf(t, svc, canvasID), "expectedModelConfigRevision": externalImageConfigRevision(t, svc)})
 	_, err := r.Execute(operations.Request{Op: "canvas.generation.submit", OpID: operationID, UserID: "local", Caller: operations.ExternalCaller(false), Params: params})
 	return err
 }

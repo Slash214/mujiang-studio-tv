@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { storyboardRowsFromTask } from "../src/lib/canvas/canvas-project-domain";
+import { storyboardRowsFromTask } from "../src/lib/canvas/canvas-storyboard-result";
 import type { GenerationTask } from "../src/services/api/task-center";
 
 function storyboardTask(resultJson: string): GenerationTask {
@@ -21,8 +21,8 @@ describe("storyboardRowsFromTask", () => {
         expect(result.rows).toHaveLength(2);
         expect(result.rows[0].shotNumber).toBe(1);
         expect(result.rows[0].status).toBe("idle");
-        expect(result.rows[0].characters).toEqual(["刘备"]);
-        expect(result.rows[1].characters).toEqual(["刘备", "关羽"]);
+        expect(result.rows[0].characters).toEqual([{ characterName: "刘备" }]);
+        expect(result.rows[1].characters).toEqual([{ characterName: "刘备" }, { characterName: "关羽" }]);
     });
 
     test("text 内层被 ```json 代码块包裹时仍可解析", () => {
@@ -44,10 +44,10 @@ describe("storyboardRowsFromTask", () => {
         expect(storyboardRowsFromTask(task).rows).toHaveLength(1);
     });
 
-    test("text 内层不是 JSON 时抛出缺行错误", () => {
+    test("text 内层不是 JSON 时提示解析失败", () => {
         // 无契约时期模型返回 Markdown 表格的真实场景。
         const task = storyboardTask(JSON.stringify({ mode: "text", text: "| 7-41 | 全景/拉远 | 桃园结义 |" }));
-        expect(() => storyboardRowsFromTask(task)).toThrow("分镜任务没有返回镜头行");
+        expect(() => storyboardRowsFromTask(task)).toThrow("分镜结果解析失败");
     });
 
     test("rows 为空数组时抛出缺行错误", () => {

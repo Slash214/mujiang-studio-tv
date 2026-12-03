@@ -1,22 +1,15 @@
 package project
 
 import (
-	"encoding/json"
 	"fmt"
-	"infinite-canvas/backend/internal/modelcatalog"
-	"infinite-canvas/backend/internal/mujiang/elevenlabs"
-	"infinite-canvas/backend/internal/operations"
 	"maps"
 	"strconv"
 	"strings"
+
+	"infinite-canvas/backend/internal/mujiang/elevenlabs"
+	"infinite-canvas/backend/internal/operations"
 )
 
-func supportsVoiceSample(config map[string]any) bool {
-	raw, _ := json.Marshal(config["capabilityConfig"])
-	var caps modelcatalog.ModelCapabilityConfig
-	_ = json.Unmarshal(raw, &caps)
-	return caps.Video != nil && caps.Video.References.MaxAudios > 0
-}
 func (s *Service) CanvasGenerationInput(userID, canvasID string, target operations.GenerationTarget, nodes map[string]map[string]any, config map[string]any) (map[string]any, error) {
 	input := map[string]any{"mode": target.Kind, "prompt": target.Prompt, "config": config, "metadata": map[string]any{"nodeId": target.NodeID, "sourceNodeId": target.NodeID, "outputNodeIds": []string{target.NodeID}, "source": "assistant-production"}}
 	for key, value := range target.Metadata {
@@ -43,17 +36,10 @@ func (s *Service) CanvasGenerationInput(userID, canvasID string, target operatio
 			return operations.InvalidArg("unsupported_reference", "不支持的素材类型")
 		}
 		list, _ := input[field].([]any)
-		input[field] = append(list, map[string]any{"id": id, "storageKey": key, "mimeType": resource.MimeType, "width": resource.Width, "height": resource.Height, "durationMs": resource.DurationMs})
+		input[field] = append(list, map[string]any{"id": id, "name": canvasReferenceFilename(id, kind, nodes[id]), "bytes": resource.Size, "storageKey": key, "mimeType": resource.MimeType, "width": resource.Width, "height": resource.Height, "durationMs": resource.DurationMs})
 		return nil
 	}
-	samples := map[string]bool{}
-	for _, id := range target.ReferenceNodeIDs {
-		if node := nodes[id]; node["type"] == "audio" {
-			meta, _ := node["metadata"].(map[string]any)
-			key, _ := meta["storageKey"].(string)
-			samples[strings.TrimPrefix(key, "resource:")] = true
-		}
-	}
+	var characters []videoCharacterReference
 	for _, id := range target.ReferenceNodeIDs {
 		node := nodes[id]
 		meta, _ := node["metadata"].(map[string]any)
@@ -112,15 +98,6 @@ func (s *Service) CanvasGenerationInput(userID, canvasID string, target operatio
 				}
 				continue
 			}
-			if target.Kind == "video" && card.Voice != nil && supportsVoiceSample(config) {
-				sample := card.Voice.Profile.SampleResourceID
-				if sample != "" && !samples[sample] {
-					if err := appendRef(id+"-voice", "audio", "resource:"+sample); err != nil {
-						return nil, err
-					}
-					samples[sample] = true
-				}
-			}
 			var image string
 			for _, role := range []string{"turnaround_sheet", "primary", "front", "side", "back"} {
 				for _, rep := range card.Representations {
@@ -136,6 +113,10 @@ func (s *Service) CanvasGenerationInput(userID, canvasID string, target operatio
 			if image == "" {
 				return nil, operations.PreconditionFailed("generation_dependencies_not_ready", "角色缺少参考图或可用音色", nil)
 			}
+			if target.Kind == "video" {
+				characters = append(characters, videoCharacterReference{id, detail, image})
+				continue
+			}
 			if err := appendRef(id, "image", "resource:"+image); err != nil {
 				return nil, err
 			}
@@ -145,6 +126,19 @@ func (s *Service) CanvasGenerationInput(userID, canvasID string, target operatio
 		if err := appendRef(id, fmt.Sprint(node["type"]), key); err != nil {
 			return nil, err
 		}
+	}
+	if target.Kind == "video" {
+		if err := finishVideoReferences(input, characters, target.ReferenceNodeIDs, appendRef); err != nil {
+			return nil, err
+		}
+		references := []string{}
+		for _, field := range []string{"referenceImages", "referenceVideos", "referenceAudios"} {
+			items, _ := input[field].([]any)
+			for _, item := range items {
+				references = append(references, item.(map[string]any)["storageKey"].(string))
+			}
+		}
+		input["metadata"].(map[string]any)["references"] = references
 	}
 	return input, nil
 }

@@ -20,11 +20,11 @@ import {
     createStoryboardRow,
     buildCanvasStoryboardExecutionPrompt,
     composeStoryboardSourcePrompt,
-    storyboardRowsFromTask,
     storyboardPromptTemplateMetadata,
 } from "@/lib/canvas/canvas-project-domain";
 import { buildNodeMentionReferences } from "@/lib/canvas/canvas-resource-references";
 import { buildStoryboardAssetCatalog } from "@/lib/canvas/canvas-storyboard-assets";
+import { storyboardRowsFromTask } from "@/lib/canvas/canvas-storyboard-result";
 import { resolveStoryboardGenerationContext } from "@/lib/canvas/canvas-storyboard-context";
 import { captureRows } from "@/mujiang/storyboard/continuity-current";
 import { groupsAtCuts } from "@/mujiang/storyboard/continuity-groups";
@@ -306,6 +306,7 @@ export function useCanvasStoryboard({
                     resultOrigin: undefined,
                     fileUploadAttemptId: undefined,
                     ...generationTaskMetadata(completed),
+                    content: undefined,
                     storyboard: {
                         rows: result.rows,
                         visibleColumns: cinematicStoryboardColumns(node.metadata?.storyboard?.visibleColumns),

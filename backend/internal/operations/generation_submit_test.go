@@ -1122,11 +1122,11 @@ func TestGenerationTargetsUntaggedReferencesDefaultOperationAndFrameSlots(t *tes
 	if got := byID["shot-min-two-one-img"].Parameters["videoStartFrameNodeId"]; got != "" {
 		t.Fatalf("shot-min-two-one-img should not assign start frame in reference mode, got %q", got)
 	}
-	if got := byID["shot-mention-order"].Parameters["videoStartFrameNodeId"]; got != "img-z" {
-		t.Fatalf("shot-mention-order start frame = %q, want img-z (prompt @图片2 mention order)", got)
+	if got := byID["shot-mention-order"].Parameters["videoStartFrameNodeId"]; got != "img-a" {
+		t.Fatalf("shot-mention-order start frame = %q, want img-a (first connected image)", got)
 	}
-	if got := byID["shot-mention-order"].Parameters["videoEndFrameNodeId"]; got != "img-a" {
-		t.Fatalf("shot-mention-order end frame = %q, want img-a", got)
+	if got := byID["shot-mention-order"].Parameters["videoEndFrameNodeId"]; got != "img-z" {
+		t.Fatalf("shot-mention-order end frame = %q, want img-z", got)
 	}
 	if _, err := GenerationTargets(probe, doc, []string{"shot-over-audio"}); err == nil || !strings.Contains(err.Error(), "最多支持 1 段参考音频") {
 		t.Fatalf("shot-over-audio expected audio limit error, got %v", err)

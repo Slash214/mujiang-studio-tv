@@ -16,7 +16,7 @@ import type { Asset } from "@/stores/use-asset-store";
 import { assertCanvasImageReferenceTable, findCanvasImageReferenceTableError, type CanvasImageTableReference } from "@/lib/canvas/canvas-reference-table";
 import { findBoundMediaImageTableError, type BoundMediaMention, type CharacterReferenceBinding } from "@/lib/canvas/generation-reference-contract";
 
-export { compileNodeGenerationReferences, hydrateNodeGenerationContext } from "./canvas-node-generation-hydrate";
+export { compileNodeGenerationReferences, hydrateCanvasSubmissionContext, hydrateNodeGenerationContext } from "./canvas-node-generation-hydrate";
 
 export type CharacterGenerationReference = {
     nodeId: string;

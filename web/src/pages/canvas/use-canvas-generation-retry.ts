@@ -6,7 +6,7 @@ import { App } from "antd";
 import {
     buildNodeGenerationContext,
     compileNodeGenerationReferences,
-    hydrateNodeGenerationContext,
+    hydrateCanvasSubmissionContext,
 } from "@/components/canvas/canvas-node-generation";
 import { isDepthCaptureResultNode } from "@/lib/canvas/canvas-depth-capture";
 import { resolveCanvasGenerationInputSource } from "@/lib/canvas/canvas-generation-failure-ux";
@@ -25,7 +25,6 @@ import {
     runBackendCanvasGenerationTask,
     runCanvasGenerationTaskToConsumer,
     sourceNodeReferenceImages,
-    supportsVideoReferenceAudio,
 } from "@/lib/canvas/canvas-project-generation";
 import { resolveCanvasStyleExecution } from "@/lib/canvas/canvas-style-execution";
 import { generationFailureMetadata } from "@/lib/generation-error";
@@ -272,14 +271,13 @@ export function useCanvasGenerationRetry({
                 const promptOnly = retryMode === "video";
                 rawContext = useStoredSource
                     ? null
-                    : await hydrateNodeGenerationContext(
+                    : await hydrateCanvasSubmissionContext(
                           buildNodeGenerationContext(sourceNode.id, nodesRef.current, connectionsRef.current, retryContextPrompt, assets, promptOnly, {
                               preserveMediaBindings: retryMode === "video", textOnlyImage: retryMode === "image" && localTextToImage(generationConfig.model),
                           }),
                           projectId,
                           domainProjectId,
                           retryMode,
-                          retryMode === "video" && supportsVideoReferenceAudio(generationConfig),
                           !promptOnly && retryMode !== "audio",
                       );
             } catch (error) {
