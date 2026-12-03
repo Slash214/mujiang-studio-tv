@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Dropdown } from "antd";
+import { Link } from "react-router";
 import { AlignLeft, ArrowRight, AudioLines, Check, ChevronDown, ChevronUp, CircleUserRound, Clapperboard, FolderKanban, ImagePlus, Images, MoreHorizontal, MousePointer2, Palette, Pencil, Plus, PlusCircle, ScanLine, Sparkles, Type, Upload, Video, X } from "lucide-react";
 
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -8,17 +9,32 @@ import type { CanvasShortDramaProgress, CanvasShortDramaStepId } from "@/lib/can
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import type { CanvasNodeData } from "@/types/canvas";
 
-export function CanvasLinkedProjectEmptyState({ projectName, hasChapter, onAddFirstChapter, onOpenAssets, onAddText }: { projectName: string; hasChapter: boolean; onAddFirstChapter: () => void; onOpenAssets: () => void; onAddText: () => void }) {
+export function CanvasLinkedProjectEmptyState({ projectId, projectName, hasChapter, onStartFromScript, onAddFirstChapter, onOpenAssets, onAddText }: { projectId: string; projectName: string; hasChapter: boolean; onStartFromScript: () => void; onAddFirstChapter: () => void; onOpenAssets: () => void; onAddText: () => void }) {
     const theme = canvasThemes[useActiveTheme()];
+    const secondary = "flex h-9 min-w-0 items-center justify-center gap-1 rounded-md border px-2 text-[var(--fs-label)] font-medium";
+    const secondaryStyle = { borderColor: theme.node.stroke, background: theme.node.fill, color: theme.node.text };
     return (
         <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center px-4 pb-16 pt-20">
             <div className="pointer-events-auto w-full max-w-[440px] rounded-lg border p-3 shadow-sm backdrop-blur" data-canvas-no-zoom style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}>
                 <div className="flex items-center gap-2.5"><span className="grid size-8 shrink-0 place-items-center rounded-md" style={{ background: theme.toolbar.itemHover, color: theme.node.muted }}><FolderKanban className="size-4" /></span><div className="min-w-0"><h2 className="truncate text-sm font-semibold">{projectName}</h2><p className="mt-0.5 text-[var(--fs-label)]" style={{ color: theme.node.muted }}>项目画布为空</p></div></div>
-                <div className="mt-3 grid grid-cols-3 gap-1.5">
-                    <button type="button" disabled={!hasChapter} onClick={onAddFirstChapter} className="flex h-9 min-w-0 items-center justify-center gap-1 rounded-md border px-2 text-[var(--fs-label)] font-medium disabled:opacity-35" style={{ borderColor: theme.node.stroke, background: theme.node.fill }}><Plus className="size-3.5 shrink-0" /><span className="truncate">添加首章</span></button>
-                    <button type="button" onClick={onOpenAssets} className="flex h-9 min-w-0 items-center justify-center gap-1 rounded-md border px-2 text-[var(--fs-label)] font-medium" style={{ borderColor: theme.node.stroke, background: theme.node.fill }}><Images className="size-3.5 shrink-0" /><span className="truncate">项目资产</span></button>
-                    <button type="button" onClick={onAddText} className="flex h-9 min-w-0 items-center justify-center gap-1 rounded-md border px-2 text-[var(--fs-label)] font-medium" style={{ borderColor: theme.node.stroke, background: theme.node.fill }}><Type className="size-3.5 shrink-0" /><span className="truncate">新建文本</span></button>
+                <button type="button" onClick={onStartFromScript} className="mt-3 flex w-full items-center gap-2.5 rounded-md border px-3 py-2.5 text-left outline-none transition hover:brightness-105 focus-visible:ring-2" style={{ borderColor: theme.accent.primary, background: theme.node.fill, "--tw-ring-color": theme.accent.primary } as CSSProperties}>
+                    <Clapperboard className="size-4 shrink-0" style={{ color: theme.accent.primary }} />
+                    <span className="min-w-0 flex-1">
+                        <span className="block text-[13px] font-medium leading-5">从剧本开始（分镜脚本）</span>
+                        <span className="block text-xs leading-[18px]" style={{ color: theme.node.muted }}>粘贴剧本，自动拆分成可编辑的镜头表</span>
+                    </span>
+                    <ArrowRight className="size-4 shrink-0" style={{ color: theme.node.muted }} />
+                </button>
+                <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                    {hasChapter ? (
+                        <button type="button" onClick={onAddFirstChapter} className={secondary} style={secondaryStyle}><Plus className="size-3.5 shrink-0" /><span className="truncate">添加首章</span></button>
+                    ) : (
+                        <Link to={`/projects/${projectId}/chapters`} className={secondary} style={secondaryStyle} title="项目还没有章节，先导入剧本或新建章节"><Upload className="size-3.5 shrink-0" /><span className="truncate">导入剧本 / 新建章节</span></Link>
+                    )}
+                    <button type="button" onClick={onOpenAssets} className={secondary} style={secondaryStyle}><Images className="size-3.5 shrink-0" /><span className="truncate">项目资产</span></button>
+                    <button type="button" onClick={onAddText} className={secondary} style={secondaryStyle}><Type className="size-3.5 shrink-0" /><span className="truncate">新建文本</span></button>
                 </div>
+                {hasChapter ? null : <p className="mt-2 text-xs leading-[18px]" style={{ color: theme.node.muted }}>项目还没有章节：可以直接用分镜脚本拆分剧本，也可以先导入剧本生成章节。</p>}
             </div>
         </div>
     );
