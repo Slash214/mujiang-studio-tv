@@ -102,7 +102,8 @@ export async function hydrateNodeGenerationContext(
                 dataUrl: "",
                 storageKey: resourceStorageKey(representation.resourceId),
             } satisfies ReferenceImage));
-        referenceImages = [...referenceImages, ...characterImages];
+        // 角色主图排回角色卡在参考栏里的位置：发送顺序 = 参考栏编号 = 提示词 @图片N。
+        referenceImages = orderByReferenceInputs([...referenceImages, ...characterImages], context.referenceInputOrder);
     }
     const usedAudioResourceIds = new Set(context.referenceAudios.map((audio) => resourceIdFromStorageKey(audio.storageKey)).filter(Boolean));
     const voiceSamples: ResolvedCharacterVoice[] = [];
@@ -171,6 +172,18 @@ export function compileNodeGenerationReferences<T extends NodeGenerationContext>
     return omniVideoReferences && context.characterReferenceBindings?.length
         ? { ...compiled, prompt: `${renderCharacterReferenceBindings(context.characterReferenceBindings, compiled)}\n\n${compiled.prompt}` }
         : compiled;
+}
+
+function orderByReferenceInputs(images: ReferenceImage[], order: string[] | undefined) {
+    if (!order?.length) return images;
+    const rank = (image: ReferenceImage) => {
+        const own = order.indexOf(image.id);
+        const index = own >= 0 ? own : image.sourceNodeId ? order.indexOf(image.sourceNodeId) : -1;
+        return index < 0 ? order.length : index;
+    };
+    return images.map((image, index) => ({ image, index, rank: rank(image) }))
+        .sort((a, b) => a.rank - b.rank || a.index - b.index)
+        .map(({ image }) => image);
 }
 
 function preferredCharacterRepresentation(representations: Array<{ id: string; resourceId: string; role: string }>) {

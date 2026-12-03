@@ -317,12 +317,10 @@ export function buildVideoGenerationMetadata(
     const videoProfile = declaredOrOmniVideoCapability(config, effectiveModel);
     const { maxFrameImages, endFrameSupported, maxFrameAudios, middleFrameSupport, referenceOrderSupport, controlsSupport } = resolveVideoReferenceCapabilities(effectiveModel, fullVideoProfile, declared, isBeefTVRoute);
     const videoEditOperation = resolveVideoGenerationEditOperation(node, context, config);
-    const storedOperation = metadata?.videoEditOperation;
-    // 非中间帧能力声明模型的全模态参考生成不消费首尾帧/中间帧槽位；未知的自定义渠道仅在模式被自动提升时清理残留帧槽位。
+    // 全能参考不选首尾帧：参考图只按参考栏顺序发送。唯一例外是声明支持中间帧、且用户选了中间帧的模型（中间帧必须配首尾帧）。
     const ignoreFrameSelection =
         videoEditOperation === "draft_to_final" ||
-        (videoEditOperation === "reference_to_video" &&
-            (middleFrameSupport === "unsupported" || (middleFrameSupport === "opaque" && storedOperation !== "reference_to_video")));
+        (videoEditOperation === "reference_to_video" && (middleFrameSupport === "unsupported" || !metadata?.videoMiddleFrameNodeId));
     const clearMiddleFrame = ignoreFrameSelection || middleFrameSupport === "unsupported";
     const connectedImages = context?.referenceImages || [];
     const allowsMixedKeyframes = middleFrameSupport === "supported";
@@ -353,15 +351,17 @@ export function buildVideoGenerationMetadata(
         (context?.referenceVideos.length || 0) === 0 &&
         (context?.referenceAudios.length || 0) <= maxFrameAudios &&
         allDirectImageNodes;
+    // 分镜行关联的角色三视图、场景四宫格只作参考，不能被默认当成首尾帧。
+    const frameCandidates = connectedImages.filter((image) => !referenceOnly.includes(image.id) && !referenceOnly.includes(image.sourceNodeId ?? ""));
     const startFrame = ignoreFrameSelection
         ? undefined
         : defaultFrames
-          ? connectedImages[0]?.id
+          ? frameCandidates[0]?.id
           : requireConnectedVideoFrame(storedStartFrame, "首帧", referenceImageIds);
     const endFrame = ignoreFrameSelection
         ? undefined
-        : defaultFrames && endFrameSupported && connectedImages.length === 2
-          ? connectedImages[1]?.id
+        : defaultFrames && endFrameSupported && connectedImages.length === 2 && frameCandidates.length === 2
+          ? frameCandidates[1]?.id
           : requireConnectedVideoFrame(storedEndFrame, "尾帧", referenceImageIds);
     const middleFrame = clearMiddleFrame || !metadata?.videoMiddleFrameNodeId ? undefined : requireConnectedVideoFrame(metadata.videoMiddleFrameNodeId, "中间帧", referenceImageIds);
     return {
