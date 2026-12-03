@@ -115,7 +115,8 @@ describe("asset picker canonical read gate", () => {
         const source = readFileSync(resolve(import.meta.dir, "../src/components/canvas/canvas-project-asset-modal.tsx"), "utf8");
         expect(source).toContain("usesWorkspaceAssetLibraryApi()");
         expect(source).toContain("remoteLibrary={!detail && usesWorkspaceAssetLibraryApi()}");
-        expect(source).toContain("getWorkspaceAsset(item.project.id)");
+        // 只有服务端记录的项目资产由 resolveProjectAssetInsertPayload 从工作区读回内容（与分镜行关联共用）。
+        expect(source).toContain("resolveProjectAssetInsertPayload(item.project, item.media)");
         expect(source).not.toContain("isLocalWorkspaceMode");
         expect(source).not.toContain("preferLocalUnsynced");
     });

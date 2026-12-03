@@ -5,6 +5,8 @@ import { Check, Image as ImageIcon, Music2, Play, UserRound, X } from "lucide-re
 
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import { useCanvasNodeActions } from "@/components/canvas/canvas-node-action-context";
+import { useCanvasProjectLink } from "@/components/canvas/canvas-project-link-context";
+import { StoryboardProjectAssetList, storyboardProjectAssetCandidates } from "@/components/canvas/storyboard-project-asset-list";
 import { useResourceVideoPlayback } from "@/hooks/use-resource-video-playback";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { canvasNodeVideoPreviewUrl } from "@/lib/canvas/canvas-media-preview";
@@ -148,6 +150,8 @@ export function StoryboardAssetBindingPanel({
         [eligibleNodes],
     );
     const boundIds = useMemo(() => new Set(bindings.map((binding) => binding.nodeId)), [bindings]);
+    const { projectAssets, insertProjectAssets } = useCanvasProjectLink();
+    const projectCandidates = useMemo(() => (insertProjectAssets ? storyboardProjectAssetCandidates(projectAssets || [], nodes) : []), [insertProjectAssets, nodes, projectAssets]);
     const filteredCandidates = useMemo(() => {
         const trimmed = keyword.trim().toLowerCase();
         if (!trimmed) return eligibleNodes;
@@ -310,10 +314,19 @@ export function StoryboardAssetBindingPanel({
                     </div>
                 ) : (
                     <div className="py-3 text-center text-[var(--fs-caption)] text-[var(--user-ink-muted)]">
-                        {eligibleNodes.length === 0 ? "画布暂无可关联的角色、图片、视频或音频节点" : "未找到匹配的画布资产"}
+                        {eligibleNodes.length > 0 ? "未找到匹配的画布资产" : projectCandidates.length ? "画布上还没有素材，可从下方项目资产里选" : "画布暂无可关联的角色、图片、视频或音频节点"}
                     </div>
                 )}
             </div>
+            {insertProjectAssets ? (
+                <StoryboardProjectAssetList
+                    assets={projectCandidates}
+                    onPick={async (asset) => {
+                        const placed = await insertProjectAssets([asset]);
+                        if (placed.length) onChange(mergeStoryboardAssetBindings(bindings, placed, role || undefined));
+                    }}
+                />
+            ) : null}
         </div>
     );
 }
