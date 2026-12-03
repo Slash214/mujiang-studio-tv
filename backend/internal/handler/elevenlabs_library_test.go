@@ -72,7 +72,7 @@ func TestElevenLabsLibraryWorkflow(t *testing.T) {
 			}
 			var p map[string]string
 			json.NewDecoder(r.Body).Decode(&p)
-			if p["model_id"] != elevenlabs.DesignModel || !strings.Contains(p["text"], "早上好") || !strings.Contains(p["text"], desc) || utf8.RuneCountInString(p["text"]) < 100 {
+			if p["model_id"] != "eleven_ttv_v3" || !strings.Contains(p["text"], "早上好") || !strings.Contains(p["text"], desc) || utf8.RuneCountInString(p["text"]) < 100 {
 				t.Error("design payload lost model, line or description")
 			}
 			w.Header().Set("character-cost", "123")

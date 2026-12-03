@@ -1,8 +1,8 @@
 # ElevenLabs 角色配音
 
-源码工作台首次发现启用的插件时，会登记一个初始关闭的 ElevenLabs 渠道。用户在幕匠渠道设置中填写自己的密钥、启用渠道，再选择 **ElevenLabs 角色配音** 作为默认音频模型。重启会保留已有设置。
+源码工作台首次发现启用的插件时，会登记一个初始关闭的 ElevenLabs 渠道。用户在幕匠渠道设置中填写自己的密钥、启用渠道，再选择 **Eleven v4** 作为默认音频模型。重启会保留已有设置。
 
-插件使用 `eleven_multilingual_v2`。画布读取角色当前版本的音色，传入该角色的 Voice ID。合成请求只发到官方 HTTPS 端点，直接接收 MP3。账号音色核验只查询 ElevenLabs 的声音目录。实际合成会产生费用。[ElevenLabs 语音合成接口](https://elevenlabs.io/docs/api-reference/text-to-speech/convert)
+ElevenLabs 渠道首选 Eleven v4，音频节点也可选择 Eleven v4 Turbo、Eleven v3 或 Eleven Multilingual v2。音色参数留空会沿用账号保存的音色设置；例如 v4 提供稳定度和相似度，v2 还可调整风格和语速。v4 在角色语言明确时提交语言代码（中文使用 `zh`）。画布读取角色当前版本的音色，传入该角色的 Voice ID。合成请求只发到官方 HTTPS 端点，直接接收 MP3。账号音色核验只查询 ElevenLabs 的声音目录。实际合成会产生费用。[ElevenLabs 语音合成接口](https://elevenlabs.io/docs/api-reference/text-to-speech/convert)
 
 ## 通过本地后端核验与建档
 
@@ -18,7 +18,7 @@
 
 将每一次拟提交的文本列为台词 JSON 数组的一行，如 `[{"role":"旁白","text":"天亮了。"}]`。在仓库根目录运行 `node scripts/mujiang/elevenlabs-estimate.mjs 台词.json`。输出包含总字符数、各角色字符数、基础 credits 和超限行号。超限时脚本返回退出码 2。
 
-对当前模型 Multilingual v2，按 **每个文本字符 1 credit** 估算基础用量。声音库的自定义费率可能增加实际用量，预估不查询账号、套餐或声音费率。[ElevenLabs 定价](https://elevenlabs.io/pricing) · [声音费率说明](https://elevenlabs.io/docs/help-center/technical/how-do-i-find-the-model-id)
+预估脚本针对 Multilingual v2，按 **每个文本字符 1 credit** 估算基础用量。声音库的自定义费率可能增加实际用量，预估不查询账号、套餐或声音费率。[ElevenLabs 定价](https://elevenlabs.io/pricing) · [声音费率说明](https://elevenlabs.io/docs/help-center/technical/how-do-i-find-the-model-id)
 
 批量配音按以下顺序执行。
 

@@ -26,6 +26,7 @@ import type { Asset } from "@/stores/use-asset-store";
 import { resolveModelChannel, selectableModelsByCapability, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
 import { useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
 import type { CanvasConnection, CanvasGenerationMode, CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
+import { ElevenLabsNodeSettings } from "./elevenlabs-node-settings";
 import { CanvasAudioSettingsPopover, type CanvasAudioSettingKey } from "./canvas-audio-settings-popover";
 import { CanvasCameraControlPopover } from "./canvas-camera-control-popover";
 import { CanvasH3Controls, CanvasH3UnsupportedFrames } from "./canvas-h3-controls";
@@ -354,7 +355,9 @@ export function CanvasNodePromptFooterControls({
             config={config}
             buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
             onConfigChange={(key, value) => onConfigChange(node.id, audioConfigPatch(key, value))}
-        />
+        >
+            <ElevenLabsNodeSettings config={config} options={node.metadata?.providerOptions} onChange={providerOptions => onConfigChange(node.id, { providerOptions })} />
+        </CanvasAudioSettingsPopover>
     ) : null;
 
     const actions = (

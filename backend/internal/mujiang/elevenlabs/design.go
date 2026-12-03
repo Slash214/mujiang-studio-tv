@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-const DesignModel = "eleven_multilingual_ttv_v2"
+const DesignModel = "eleven_ttv_v3"
 
 type DesignRequest struct {
 	Description string `json:"description"`

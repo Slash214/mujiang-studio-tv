@@ -462,7 +462,7 @@ export function useCanvasGenerationExecutor({
                             mode,
                             prompt: fingerprintPrompt,
                             model: generationConfig.model,
-                            options: modelRequestOptions(generationConfig, mode),
+                            options: { ...modelRequestOptions(generationConfig, mode), ...(mode === "audio" && sourceNode?.metadata?.providerOptions ? { providerOptions: sourceNode.metadata.providerOptions } : {}) },
                             operation: videoGenerationMetadata?.videoEditOperation ?? sourceNode?.metadata?.videoEditOperation,
                             audioInstructions: generationConfig.audioInstructions,
                             promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation,

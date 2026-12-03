@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"infinite-canvas/backend/internal/workspace"
@@ -36,6 +37,10 @@ func TestElevenLabsStartupPreservesUserSetting(t *testing.T) {
 	channels := config["channels"].([]any)
 	if len(channels) != 1 || channels[0].(map[string]any)["interfaceType"] != elevenLabsID {
 		t.Fatal("expected one local audio channel")
+	}
+	models := channels[0].(map[string]any)["models"].([]any)
+	if !reflect.DeepEqual(models, []any{"eleven_v4", "eleven_v4_turbo", "eleven_v3", "eleven_multilingual_v2"}) {
+		t.Fatalf("unexpected TTS catalog order: %v", models)
 	}
 	if channels[0].(map[string]any)["enabled"] != false {
 		t.Fatal("new channel must wait for user setup")
@@ -93,6 +98,22 @@ func TestElevenLabsBoundedCAS(t *testing.T) {
 		if s.reads != 2 || s.writes != 2 || (conflicts == 1 && err != nil) || (conflicts == 2 && !errors.Is(err, workspace.ErrProviderConfigRevisionConflict)) {
 			t.Fatalf("conflicts=%d reads=%d writes=%d err=%v", conflicts, s.reads, s.writes, err)
 		}
+	}
+}
+
+func TestElevenLabsCatalogUpgradeDefaultOnlyOnce(t *testing.T) {
+	def, err := readAudioChannelDefinition("../../../plugins/mujiang-elevenlabs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2 := elevenLabsID + "::eleven_multilingual_v2"
+	config := map[string]any{"audioModel": v2, "channels": []any{map[string]any{"id": elevenLabsID, "models": []any{"eleven_multilingual_v2"}}}}
+	if _, err := addElevenLabsChannel(config, def, true); err != nil || config["audioModel"] != elevenLabsID+"::eleven_v4" {
+		t.Fatal("default did not upgrade", err)
+	}
+	config["audioModel"] = v2
+	if changed, err := addElevenLabsChannel(config, def, true); err != nil || changed || config["audioModel"] != v2 {
+		t.Fatal("explicit v2 selection lost", err)
 	}
 }
 

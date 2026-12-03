@@ -67,6 +67,7 @@ export type ModelChannel = {
         mediaCapabilities?: MediaCapabilities;
         mediaCapabilitiesVersion?: string;
         videoPricing?: VideoPriceQuote | null;
+        supportedVoiceSettings?: string[];
         defaultOptions?: Record<string, unknown>;
     }>;
 };

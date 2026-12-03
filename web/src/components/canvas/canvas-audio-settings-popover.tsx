@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Settings2 } from "lucide-react";
 import { Button } from "antd";
@@ -18,9 +18,10 @@ type CanvasAudioSettingsPopoverProps = {
     buttonClassName?: string;
     placement?: "topLeft" | "top" | "topRight" | "bottomLeft" | "bottom" | "bottomRight";
     summaryOverride?: string;
+    children?: ReactNode;
 };
 
-export function CanvasAudioSettingsPopover({ config, onConfigChange, buttonClassName, placement = "topLeft", summaryOverride }: CanvasAudioSettingsPopoverProps) {
+export function CanvasAudioSettingsPopover({ config, onConfigChange, buttonClassName, placement = "topLeft", summaryOverride, children }: CanvasAudioSettingsPopoverProps) {
     const theme = canvasThemes[useActiveTheme()];
     const popoverId = useId();
     const buttonRef = useRef<HTMLSpanElement>(null);
@@ -52,7 +53,7 @@ export function CanvasAudioSettingsPopover({ config, onConfigChange, buttonClass
         };
     }, [open, popoverId]);
 
-    const panel = open && buttonRect ? <AudioSettingsPortal buttonRect={buttonRect} panelRef={panelRef} placement={placement} theme={theme} config={config} onConfigChange={onConfigChange} /> : null;
+    const panel = open && buttonRect ? <AudioSettingsPortal buttonRect={buttonRect} panelRef={panelRef} placement={placement} theme={theme} config={config} onConfigChange={onConfigChange} children={children} /> : null;
 
     return (
         <>
@@ -77,7 +78,9 @@ function AudioSettingsPortal({
     theme,
     config,
     onConfigChange,
+    children,
 }: {
+    children?: ReactNode;
     buttonRect: DOMRect;
     panelRef: RefObject<HTMLDivElement | null>;
     placement: CanvasAudioSettingsPopoverProps["placement"];
@@ -118,6 +121,7 @@ function AudioSettingsPortal({
             onClick={(event) => event.stopPropagation()}
         >
             <AudioSettingsPanel config={config} onConfigChange={(key, value) => onConfigChange(key, value)} theme={theme} className="space-y-4" />
+            {children}
         </div>,
         document.body,
     );

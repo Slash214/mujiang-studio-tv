@@ -24,6 +24,29 @@ test("同步 MP3、绑定音色和固定模型", async t => {
   assert.equal(mock.mock.callCount(), 1);
 });
 
+test("四种模型沿用账号音色，显式设置按模型能力传入，保留零值", async t => {
+  const bodies = [];
+  t.mock.method(globalThis, "fetch", (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return new Response("ID3fixture", {headers: {"Content-Type":"audio/mpeg"}});
+  });
+  const ids = (await models()).map(m => m.id);
+  assert.deepEqual(ids, ["eleven_v4","eleven_v4_turbo","eleven_v3","eleven_multilingual_v2"]);
+  await submit({...request, model:undefined, extra:{...request.extra,audioSpeed:"1"}},{config});
+  assert.deepEqual(bodies.pop(), {model_id:"eleven_v4",text:request.prompt});
+  const options={stability:0,similarity_boost:0.8,style:0.2,speed:1.15,language_code:"zh"};
+  const expected=[
+    {stability:0,similarity_boost:0.8},{stability:0,similarity_boost:0.8},
+    {stability:0},{stability:0,similarity_boost:0.8,style:0.2,speed:1.15},
+  ];
+  for(const [i,model] of ids.entries()){
+    await submit({...request,model,providerOptions:{"mujiang-elevenlabs":options}},{config});
+    assert.deepEqual(bodies.pop(),{model_id:model,text:request.prompt,voice_settings:expected[i],...(i===0?{language_code:"zh"}:{})});
+  }
+  await submit({...request,providerOptions:{"mujiang-elevenlabs":{style:0}}},{config});
+  assert.deepEqual(bodies.pop().voice_settings,{style:0});
+});
+
 test("默认上限按 Unicode 码点计数，付费请求不能通过逐任务参数提高上限", async t => {
   const limit = readCharacterLimit();
   assert.equal(limit, 200);

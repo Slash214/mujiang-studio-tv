@@ -12,8 +12,10 @@ export async function submit(request, ctx) {
   if (ctx.config.baseUrl?.replace(/\/$/, "") !== origin || !ctx.config.apiKey) {
     return { status: "failed", message: "请在幕匠渠道设置中填写 ElevenLabs 官方地址和密钥" };
   }
+  const model = request.model || definition.mujiangModels[0].id;
+  const spec = definition.mujiangModels.find(entry => entry.id === model);
   const voice = request.extra?.audioVoice;
-  if (!/^[A-Za-z0-9]{20}$/.test(voice) || !definition.mujiangModels.some(entry => entry.id === request.model) || typeof request.prompt !== "string" || !request.prompt.trim()) {
+  if (!/^[A-Za-z0-9]{20}$/.test(voice) || !spec || typeof request.prompt !== "string" || !request.prompt.trim()) {
     return { status: "failed", message: "请选择已绑定的 ElevenLabs 音色并填写台词" };
   }
   try {
@@ -23,10 +25,25 @@ export async function submit(request, ctx) {
   } catch {
     return { status: "failed", message: "请检查配音插件 billing.json 的单次字符上限" };
   }
+  const options = request.providerOptions?.[provider.id] ?? {};
+  const body = { model_id: model, text: request.prompt };
+  const settings = {};
+  for (const key of spec.voiceSettings) {
+    const value = options[key];
+    if (value == null || value === "") continue;
+    const min = key === "speed" ? 0.7 : 0;
+    const max = key === "speed" ? 1.2 : 1;
+    if (!Number.isFinite(value) || value < min || value > max) {
+      return {status: "failed", message: `音色参数 ${key} 需在 ${min} 至 ${max} 之间`};
+    }
+    settings[key] = value;
+  }
+  if (Object.keys(settings).length) body.voice_settings = settings;
+  if (spec.enforceLanguage && options.language_code) body.language_code = options.language_code;
   const response = await fetch(`${origin}/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, {
     method: "POST", redirect: "error", signal: ctx.signal,
     headers: { [provider.auth.header]: ctx.config.apiKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
-    body: JSON.stringify({ model_id: request.model, text: request.prompt })
+    body: JSON.stringify(body)
   });
   if (!response.ok) {
     // A failed result without a task ID authorizes route fallback. After a paid

@@ -1,3 +1,4 @@
+import { elevenLabsSpeechOptions } from "../src/lib/elevenlabs-speech-options";
 import { expect, test } from "bun:test";
 
 import { ELEVENLABS_VOICE_SOURCE_LABEL, audioSettingsSummary, audioSpeechProfile, elevenLabsVoiceIssue, normalizeAudioVoiceValue, resolveAudioSpeechSettings } from "../src/lib/audio-generation";
@@ -7,6 +8,15 @@ import type { ProjectDetail } from "../src/services/api/projects";
 
 const ajin = { name: "阿烬", aliases: ["小烬"], assetId: "asset-ajin", definition: { voiceLanguage: "普通话，略带北方口音", voiceAge: "十七八岁少年", voiceTimbre: "干净、略沙哑、说话急", personality: "倔强" } };
 const elevenLabsModel = "mujiang-elevenlabs::eleven_multilingual_v2";
+
+test("绑定的角色语言与节点显式音色参数一起进入协议选项", () => {
+    const saved = {"mujiang-elevenlabs": {stability: 0}, other: {speed: 1}};
+    for (const language of ["zh-CN", "普通话，略带北方口音"]) {
+        expect(elevenLabsSpeechOptions("mujiang-elevenlabs::eleven_v4",saved,language)).toEqual({...saved,"mujiang-elevenlabs":{stability:0, language_code:"zh"}});
+    }
+    expect(elevenLabsSpeechOptions(elevenLabsModel, saved, "未指定")["mujiang-elevenlabs"].language_code).toBeUndefined();
+    expect(elevenLabsSpeechOptions("other::model", saved, "zh")).toBe(saved);
+});
 
 test("默认描述用角色定义里的年龄感、音色和语言拼成一段", () => {
     expect(defaultVoiceDescription(ajin)).toBe("阿烬的声音。年龄感：十七八岁少年；音色：干净、略沙哑、说话急；语言与口音：普通话，略带北方口音；性格：倔强。");
