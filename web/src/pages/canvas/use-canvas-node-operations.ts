@@ -10,7 +10,7 @@ import { FOLDER_COLLAPSED_HEIGHT, FOLDER_COLLAPSED_WIDTH, FRAME_HEADER_HEIGHT, g
 import { alignCanvasNodes, layoutCanvasFlow, layoutCanvasNodes, nextCanvasVersionLabel, spreadCanvasNodes, type CanvasAlignmentMode } from "@/lib/canvas/canvas-layout";
 import { applyCanvasConnectionPromptSync } from "@/lib/canvas/canvas-resource-references";
 import { createCanvasNode, isHiddenBatchChild, removeCanvasNodes } from "@/lib/canvas/canvas-project-domain";
-import { CANVAS_NODES_CLIPBOARD_PREFIX, CANVAS_NODES_JSON_CLIPBOARD_PREFIX } from "@/lib/canvas/canvas-clipboard";
+import { createCanvasNodesClipboardMarker, loadCanvasNodesClipboard, saveCanvasNodesClipboard, type CanvasNodesClipboard } from "@/lib/canvas/canvas-clipboard";
 import { isolateCopiedDirectorScenes, isolateCopiedNodeMetadata, nextCopiedNodeTitle } from "@/lib/canvas/canvas-node-copy";
 import { preferredMediaGeneratorMetadata } from "@/lib/canvas/canvas-generation-config";
 import { canOpenCanvasNodePromptPanel } from "@/lib/canvas/canvas-node-semantics";
@@ -29,13 +29,7 @@ import { cancelGenerationTask } from "@/services/api/task-center";
 import { canvasTaskConfirmation } from "./canvas-task-confirmation";
 import type { CanvasPageUiStoreHook } from "@/stores/canvas/use-canvas-page-ui-store";
 
-type CanvasClipboard = {
-    nodes: CanvasNodeData[];
-    connections: CanvasConnection[];
-    directorScenes?: DirectorScene[];
-};
-
-const CANVAS_NODES_CLIPBOARD_STORAGE_KEY = "open-ai-canvas:nodes-clipboard";
+type CanvasClipboard = CanvasNodesClipboard;
 
 type UseCanvasNodeOperationsOptions = {
     viewportWidth?: number;
@@ -593,14 +587,11 @@ export function useCanvasNodeOperations({
         const sceneIds = new Set(copiedNodes.map((node) => node.metadata?.directorSceneId));
         const directorScenes = structuredClone((useCanvasStore.getState().projects.find((item) => item.id === projectId)?.directorScenes || []).filter((scene) => sceneIds.has(scene.id)));
         clipboardRef.current = { nodes: copiedNodes, connections: copiedConnections, directorScenes };
-        try {
-            sessionStorage.setItem(CANVAS_NODES_CLIPBOARD_STORAGE_KEY, JSON.stringify(clipboardRef.current));
-        } catch {
-            // 大型媒体节点可能超过浏览器存储配额，当前页面内仍可正常粘贴。
-        }
+        const marker = createCanvasNodesClipboardMarker(copiedNodes.length);
+        // 存进本地库供其他画布/窗口按标记取回；写入失败时当前页面内仍可正常粘贴。
+        void saveCanvasNodesClipboard(marker, clipboardRef.current).catch(() => undefined);
         setHasCopiedNodes(true);
         // 写入完成前或写入失败时优先内部节点，避免快速粘贴读到系统残留图片。
-        const marker = `${CANVAS_NODES_CLIPBOARD_PREFIX}${Date.now()}:${copiedNodes.length}`;
         const sequence = markerWriteSequenceRef.current + 1;
         markerWriteSequenceRef.current = sequence;
         markerWritePendingRef.current = true;
@@ -711,23 +702,15 @@ export function useCanvasNodeOperations({
         return cloneNodesWithOffset(clipboard.nodes, clipboard.connections, dx, dy, clipboard.directorScenes).length > 0;
     }, [cloneNodesWithOffset, getCanvasCenter]);
 
-    const restoreCopiedNodesFromText = useCallback((value: string) => {
-        const isMarker = value.startsWith(CANVAS_NODES_CLIPBOARD_PREFIX);
-        const isLegacyJSON = value.startsWith(CANVAS_NODES_JSON_CLIPBOARD_PREFIX);
-        if (!isMarker && !isLegacyJSON) return false;
-        try {
-            const serialized = isLegacyJSON ? value.slice(CANVAS_NODES_JSON_CLIPBOARD_PREFIX.length) : sessionStorage.getItem(CANVAS_NODES_CLIPBOARD_STORAGE_KEY);
-            if (!serialized) return false;
-            const parsed = JSON.parse(serialized) as Partial<CanvasClipboard>;
-            if (!parsed.nodes?.length) return false;
-            clipboardRef.current = { nodes: parsed.nodes, connections: parsed.connections || [], directorScenes: parsed.directorScenes };
-            setHasCopiedNodes(true);
-            preferCopiedNodesRef.current = true;
-            markerWritePendingRef.current = false;
-            return true;
-        } catch {
-            return false;
-        }
+    /** 按系统剪贴板里的标记取回复制的节点（可能来自另一张画布或另一个窗口）。 */
+    const restoreCopiedNodesFromText = useCallback(async (value: string) => {
+        const restored = await loadCanvasNodesClipboard(value);
+        if (!restored) return false;
+        clipboardRef.current = restored;
+        setHasCopiedNodes(true);
+        preferCopiedNodesRef.current = true;
+        markerWritePendingRef.current = false;
+        return true;
     }, []);
 
     return {

@@ -311,10 +311,11 @@ export function useCanvasProjectActions({
                 shouldPreferCopiedNodes,
                 pasteCopiedNodes,
                 pasteSystemClipboard,
+                restoreCopiedNodes: async () => restoreCopiedNodesFromText((await navigator.clipboard?.readText?.()) || ""),
                 warn: (content) => message.warning(content),
             });
         },
-        [message, pasteCopiedNodes, pasteSystemClipboard, shouldPreferCopiedNodes],
+        [message, pasteCopiedNodes, pasteSystemClipboard, restoreCopiedNodesFromText, shouldPreferCopiedNodes],
     );
 
     const mediaShareActions = useCanvasNodeMediaShareActions({

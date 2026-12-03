@@ -16,6 +16,14 @@ export function canvasNodeForProjectAsset(nodes: CanvasNodeData[], asset: Pick<P
     return nodes.find((node) => node.metadata?.characterAssetId === asset.id || node.metadata?.assetId === asset.id);
 }
 
+/** 项目资产的封面：角色卡取三视图/主图/正面，图片素材取自身资源。 */
+export function projectAssetCoverStorageKey(asset: ProjectAsset) {
+    const representations = asset.character?.representations || [];
+    const cover = representations.find((item) => item.role === "turnaround_sheet") || representations.find((item) => item.role === "primary") || representations.find((item) => item.role === "front");
+    if (cover) return `resource:${cover.resourceId}`;
+    return asset.mediaType === "image" ? asset.storageKey : undefined;
+}
+
 export type ProjectCharacterIdentity = { asset: ProjectAsset; versionId: string; names: string[] };
 
 export function projectCharacterIdentities(detail?: ProjectDetail): ProjectCharacterIdentity[] {

@@ -47,6 +47,13 @@ import { CanvasNodeType, type CanvasNodeData, type CanvasNodeTypeId, type Canvas
 type CanvasAssetCategory = NonNullable<NonNullable<CanvasNodeData["metadata"]>["assetCategory"]>;
 
 const assetCategoryOptions: Array<{ value: CanvasAssetCategory; label: string }> = ASSET_CATEGORY_OPTIONS;
+const ASSET_CATEGORY_HINTS: Record<CanvasAssetCategory, string> = {
+    character: "角色参考图",
+    environment: "场景图、空镜",
+    prop: "道具、服装",
+    material: "关键帧、参考图",
+    other: "暂不归类",
+};
 
 type CanvasNodeContextMenuProps = {
     menu: ContextMenuState;
@@ -209,6 +216,12 @@ export function CanvasNodeContextMenu({
     const assetCategory = node ? canvasNodeAssetCategory(node) : "other";
     const hasMultiSelection = selectedCount >= 2;
     const canBindToStoryboard = Boolean(bindableAssetCount > 0 && storyboardTargets.length > 0 && onBindAssetsToStoryboardShots);
+    // 关联项目时，选用途就是把这张图/视频存进项目资产（其他画布能引用）；入口按用户要做的事命名。
+    const assetCategoryButton = onSetAssetCategory ? (
+        isProjectLinked
+            ? <MenuButton icon={<FolderPlus />} label="存为项目资产" detail="场景、道具、关键帧等，其他画布也能用" chevron onClick={() => setCategoryOpen(true)} />
+            : <MenuButton icon={<Tags />} label="资产分类" chevron onClick={() => setCategoryOpen(true)} />
+    ) : null;
     const storyboardMenuButton = canBindToStoryboard ? (
         <MenuButton
             icon={<Clapperboard className="size-4" />}
@@ -259,10 +272,10 @@ export function CanvasNodeContextMenu({
                         />
                     ) : menu.type === "node" && isMedia && categoryOpen && onSetAssetCategory ? (
                         <>
-                            <MenuHeader title="资产分类" description={node?.title || nodeTypeLabel(node)} onBack={() => setCategoryOpen(false)} />
-                            <MenuSection label="项目用途" />
+                            <MenuHeader title={isProjectLinked ? "存为项目资产" : "资产分类"} description={node?.title || nodeTypeLabel(node)} onBack={() => setCategoryOpen(false)} />
+                            <MenuSection label={isProjectLinked ? "选择用途" : "项目用途"} />
                             {assetCategoryOptions.map((option) => (
-                                <MenuButton key={option.value} icon={assetCategory === option.value ? <Check /> : <Tags />} label={option.label} active={assetCategory === option.value} onClick={() => runAction(() => onSetAssetCategory(option.value))} />
+                                <MenuButton key={option.value} icon={assetCategory === option.value ? <Check /> : <Tags />} label={option.label} detail={isProjectLinked ? ASSET_CATEGORY_HINTS[option.value] : undefined} active={assetCategory === option.value} onClick={() => runAction(() => onSetAssetCategory(option.value))} />
                             ))}
                         </>
                     ) : menu.type === "canvas" ? (
@@ -326,7 +339,7 @@ export function CanvasNodeContextMenu({
                                             {storyboardMenuButton}
                                             {isBoundCharacterImage(node) && onCharacterVoice ? <MenuButton icon={<AudioLines />} label="角色声音" onClick={() => runAction(onCharacterVoice)} /> : null}
                                             {onNodeInfo ? <MenuButton icon={<Tags />} label="节点信息与标签" onClick={() => runAction(onNodeInfo)} /> : null}
-                                            {onSetAssetCategory ? <MenuButton icon={<Tags />} label="资产分类" chevron onClick={() => setCategoryOpen(true)} /> : null}
+                                            {assetCategoryButton}
                                             <MenuButton icon={<Clipboard />} label="复制图片" disabled={!hasNodeContent && !node?.metadata?.storageKey} onClick={() => runAction(onCopyContent)} />
                                             <MenuButton icon={<Copy />} label="复制节点" shortcut="⌘C" onClick={() => runAction(onCopyNode)} />
                                         </>
@@ -351,7 +364,7 @@ export function CanvasNodeContextMenu({
                                                 />
                                             ) : null}
                                             {storyboardMenuButton}
-                                            {onSetAssetCategory ? <MenuButton icon={<Tags />} label="资产分类" chevron onClick={() => setCategoryOpen(true)} /> : null}
+                                            {assetCategoryButton}
                                             <MenuButton icon={<Clipboard />} label="复制视频" disabled={!hasVideoPayload} onClick={() => runAction(onCopyContent)} />
                                             <MenuButton icon={<Copy />} label="复制节点" shortcut="⌘C" onClick={() => runAction(onCopyNode)} />
                                         </>

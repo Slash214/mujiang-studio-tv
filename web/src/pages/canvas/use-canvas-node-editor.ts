@@ -1,3 +1,4 @@
+import { ASSET_CATEGORY_LABELS } from "@/lib/asset-category";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
@@ -276,7 +277,8 @@ export function useCanvasNodeEditor({
         void persistOwnedEditorNode(updatedNode, patch.assetCategory).then(({ guard, result }) => {
             if (!guard.alive()) return;
             if (result.applied) {
-                if (result.confirmed) message.success("资产分类已更新");
+                if (result.confirmed && result.linkedToProject) message.success(`已存为项目资产 · ${ASSET_CATEGORY_LABELS[patch.assetCategory!]}，其他画布可在「项目资产」里引用`);
+                else if (result.confirmed) message.success("资产分类已更新");
                 else message.warning("文件目前只在这台设备上");
                 return;
             }

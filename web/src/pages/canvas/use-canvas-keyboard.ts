@@ -2,7 +2,7 @@ import { useEffect, type Dispatch, type SetStateAction } from "react";
 
 import { isTextEditableTarget } from "@/lib/backspace-navigation-guard";
 import { hasCanvasKeyboardHost, hasDeleteOverlay } from "@/lib/canvas/canvas-keyboard-scope";
-import { ownsCanvasClipboard } from "@/lib/canvas/canvas-clipboard";
+import { isCanvasNodeClipboardMarker, ownsCanvasClipboard } from "@/lib/canvas/canvas-clipboard";
 import type { CanvasNodeData } from "@/types/canvas";
 import type { CanvasPageUiStoreHook } from "@/stores/canvas/use-canvas-page-ui-store";
 
@@ -27,7 +27,7 @@ type UseCanvasKeyboardOptions = {
     cancelSelectionBox: () => void;
     copySelectedNodes: () => void;
     pasteCopiedNodes: () => boolean;
-    restoreCopiedNodesFromText: (value: string) => boolean;
+    restoreCopiedNodesFromText: (value: string) => Promise<boolean>;
     shouldPreferCopiedNodes: () => boolean;
     pasteSystemClipboard: (position?: undefined, clipboardEvent?: ClipboardEvent | null) => Promise<boolean> | boolean;
     deleteNodes: (ids: Set<string>) => void;
@@ -221,8 +221,8 @@ export function useCanvasKeyboard({
                 if (shouldPreferCopiedNodes()) {
                     event.preventDefault();
                     if (pasteCopiedNodes()) return;
-                    void navigator.clipboard?.readText?.().then((text) => {
-                        if (restoreCopiedNodesFromText(text)) pasteCopiedNodes();
+                    void navigator.clipboard?.readText?.().then(async (text) => {
+                        if (await restoreCopiedNodesFromText(text)) pasteCopiedNodes();
                     }).catch(() => undefined);
                 }
                 return;
@@ -268,7 +268,11 @@ export function useCanvasKeyboard({
             // 节点标记写入失败或仍在写入时避开旧系统图片，其余情况保持系统内容优先。
             event.preventDefault();
             const text = event.clipboardData?.getData("text/plain") || "";
-            if (text && restoreCopiedNodesFromText(text) && pasteCopiedNodes()) return;
+            // 剪贴板里是画布节点标记：按标记取回（可能是另一张画布或另一个窗口复制的），取不回时退回本页复制的节点。
+            if (isCanvasNodeClipboardMarker(text)) {
+                void restoreCopiedNodesFromText(text).then(() => pasteCopiedNodes());
+                return;
+            }
             if (shouldPreferCopiedNodes() && pasteCopiedNodes()) return;
             void (async () => {
                 const handled = await pasteSystemClipboard(undefined, event);
