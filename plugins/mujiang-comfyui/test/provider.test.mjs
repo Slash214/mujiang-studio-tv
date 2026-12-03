@@ -79,6 +79,51 @@ test("FastH3 removes only unused empty Omni references and keeps the template in
   await assert.rejects(build({images:[{}]}),/其他节点/);
 });
 
+test("IV2 and FL2V submit the selected frames when a character sheet is first", async t => {
+  const image = (id, role) => ({id, role, dataUrl: "data:image/png," + id});
+  const sheet = image("sheet", "reference_image");
+  const shot = image("shot", "first_frame");
+  const tail = image("tail", "last_frame");
+  const uploaded = [];
+  let timeline;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    switch (new URL(url).pathname) {
+      case "/api/object_info": return Response.json({ImageScale:{}});
+      case "/api/upload/image": {
+        const id = await init.body.get("image").text();
+        uploaded.push(id);
+        return Response.json({name: id + ".png"});
+      }
+      case "/api/prompt":
+        timeline = JSON.parse(JSON.parse(init.body).prompt["12"].inputs.timeline_data);
+        return Response.json({prompt_id: "job"});
+      default: throw new Error("unexpected request " + url);
+    }
+  });
+  for (const [workflowId, mode] of [[iv2.workflowId, "i2v"], ["FL2V-首尾帧生视频", "fl2v"]]) {
+    const saved = structuredClone(iv2);
+    saved.workflowId = workflowId;
+    saved.workflowJson[12].inputs.task_type = mode;
+    const ctx = {config: {baseUrl, workflows: [saved]}};
+    const request = {model: workflowId, images: [sheet, tail, shot]};
+    uploaded.length = 0;
+    const result = await submit(request, ctx);
+    assert.equal(result.status, "pending", result.message);
+    assert.equal(timeline.global.genImage.imageFile, "shot.png");
+    assert.equal(timeline.segments[0].genImage.imageFile, "shot.png");
+    if (mode === "fl2v") {
+      assert.equal(timeline.segments[0].startImage.imageFile, "shot.png");
+      assert.equal(timeline.segments[0].endImage.imageFile, "tail.png");
+    }
+    assert.deepEqual(uploaded, mode === "i2v" ? ["shot"] : ["shot", "tail"]);
+    uploaded.length = 0;
+    const rejected = await submit({...request, images: [sheet]}, ctx);
+    assert.equal(rejected.status, "failed");
+    assert.match(rejected.message, /首帧/);
+    assert.deepEqual(uploaded, []);
+  }
+});
+
 test("Director media roles follow task type and never synthesize timeline segments", () => {
   const media = {image:["first.png","last.png"], video:["ref.mp4"], audio:["ref.wav"]};
   for (const mode of ["t2v","i2v","fl2v","r2v","v2v","rv2v"]) {

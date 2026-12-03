@@ -140,8 +140,8 @@ func repairComfyProfile(profile map[string]any, capability, slot string, provide
 		changed = true
 	}
 	if capability == "video" {
-		operation := map[string]string{"video_t2v": "text_to_video", "video_i2v": "image_to_video", "video_r2v": "reference_to_video"}[slot]
-		if operation != "" && repairComfyVideo(profile, operation, defaults) {
+		operation := map[string]string{"video_t2v": "text_to_video", "video_i2v": "image_to_video", "video_fl2v": "image_to_video", "video_r2v": "reference_to_video"}[slot]
+		if operation != "" && repairComfyVideo(profile, operation, slot, defaults) {
 			changed = true
 		}
 	}
@@ -154,7 +154,7 @@ func repairComfyProfile(profile map[string]any, capability, slot string, provide
 	return changed
 }
 
-func repairComfyVideo(profile map[string]any, operation string, defaults map[string]any) bool {
+func repairComfyVideo(profile map[string]any, operation, slot string, defaults map[string]any) bool {
 	config, _ := profile["capabilityConfig"].(map[string]any)
 	video, _ := config["video"].(map[string]any)
 	if len(video) == 0 {
@@ -166,6 +166,9 @@ func repairComfyVideo(profile map[string]any, operation string, defaults map[str
 		config["version"] = 1
 		video = maps.Clone(defaults)
 		video["references"] = map[string]any{}
+		if slot == "video_fl2v" {
+			video["references"] = map[string]any{"maxImages": 2}
+		}
 		video["operations"] = []any{operation}
 		video["defaultOperation"] = operation
 		config["video"] = video

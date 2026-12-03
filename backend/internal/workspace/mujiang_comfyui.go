@@ -65,7 +65,7 @@ func MujiangImageCapability(id string) map[string]any {
 
 func mujiangWorkflowCapability(id string) string {
 	switch id {
-	case "IV2-图生视频", "T2V-文生视频", "fasth3-omni-r2v-8step", "全能 H3 · T8":
+	case "IV2-图生视频", "FL2V-首尾帧生视频", "T2V-文生视频", "fasth3-omni-r2v-8step", "全能 H3 · T8":
 		return "video"
 	case "h3-image-t2i", "h3-image-edit", "moss-image-t2i-bbox":
 		return "image"
