@@ -3,6 +3,7 @@ package project
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"gorm.io/gorm"
 	"infinite-canvas/backend/internal/canvas"
 	"infinite-canvas/backend/internal/creativebible"
@@ -26,7 +27,19 @@ func CreateForCanvas(repo *repository.Repository, user, title, ratio string) (st
 	if strings.TrimSpace(title) == "" {
 		title = "未命名画布"
 	}
-	p, err := New(repo, Dependencies{}).CreateProject(user, CreateProjectRequest{Name: title, AspectRatio: ratio})
+	title = strings.TrimSpace(title)
+	name := title
+	for copyNumber := 2; ; copyNumber++ {
+		var exists bool
+		if err := repo.DB().Model(&model.Project{}).Select("count(*) > 0").Where("user_id = ? AND name = ?", user, name).Scan(&exists).Error; err != nil {
+			return "", err
+		}
+		if !exists {
+			break
+		}
+		name = fmt.Sprintf("%s (%d)", title, copyNumber)
+	}
+	p, err := New(repo, Dependencies{}).CreateProject(user, CreateProjectRequest{Name: name, AspectRatio: ratio})
 	return p.ID, err
 }
 

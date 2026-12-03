@@ -38,6 +38,11 @@ func TestCanvasProjectMembership(t *testing.T) {
 	if replay := call("canvas.create", "make", create); replay["projectId"] != pid {
 		t.Fatal(replay)
 	}
+	duplicate := call("canvas.create", "same-title", map[string]any{"title": "折页"})
+	var duplicateProject model.Project
+	if err := db.First(&duplicateProject, "id = ?", duplicate["projectId"]).Error; err != nil || duplicateProject.ID == pid || duplicateProject.Name != "折页 (2)" {
+		t.Fatalf("same-titled canvases require independent projects: %+v %v", duplicateProject, err)
+	}
 	res = call("canvas.create", "second", map[string]any{"title": "第二集", "projectId": pid})
 	if res["projectId"] != pid {
 		t.Fatal(res)
