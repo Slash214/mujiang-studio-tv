@@ -356,6 +356,10 @@ func ExecuteRouteAttemptLoop(ctx context.Context, deps RouteExecuteDeps, task *m
 		if task.Type == "canvas_image" && !task.IsUpscale() && attempt != nil && attempt.DispatchState == "submission_unknown" && !deps.IsRecoveryErr(execution.Err) && !deps.IsVODParamErr(execution.Err) {
 			execution.Err = generation.ImageRecoveryError{Cause: execution.Err}
 		}
+		var limit generation.ImageGatewayLimit
+		if errors.As(execution.Err, &limit) {
+			break
+		}
 		var upstream generation.HTTPError
 		if task.Type == "canvas_image" && attempt != nil && attempt.AttemptNumber < 3 && deps.IsImageThrottle(execution.Err) && errors.As(execution.Err, &upstream) {
 			delay := time.Duration(1<<attempt.AttemptNumber) * time.Second

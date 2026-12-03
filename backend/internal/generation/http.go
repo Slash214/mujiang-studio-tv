@@ -289,7 +289,7 @@ func DoBinary(req *http.Request) ([]byte, string, error) {
 		}
 	}
 	if req.Method == http.MethodPost && (strings.HasSuffix(req.URL.Path, "/images/edits") || strings.HasSuffix(req.URL.Path, "/images/generations")) {
-		return retryImageConcurrency(req)
+		return submitGatewayImage(req)
 	}
 	return DoBinaryWithConsumer(req, nil)
 }

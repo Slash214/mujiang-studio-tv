@@ -287,6 +287,10 @@ func ExecuteClaimedTask(deps WorkerExecuteDeps, session taskruntime.Session) tas
 		return taskruntime.Outcome{Kind: taskruntime.KindCancelled, Err: err, Applied: true}
 	}
 
+	if task.PollStage == model.ImageGatewayWait && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err := terminal.Refuse(task, "图片排队超时", "图片网关在任务执行时限内未能受理请求")
+		return taskruntime.Outcome{Kind: taskruntime.KindRejected, Err: err, Applied: err == nil}
+	}
 	if task.Type == model.TaskTypeTimelineTranscription {
 		return SpecialTaskOutcome(session, deps.RunTimeline)
 	}
@@ -347,6 +351,14 @@ func ExecuteClaimedTask(deps WorkerExecuteDeps, session taskruntime.Session) tas
 		if session.Lost() {
 			_ = deps.Log(task.UserID, task.ID, "warn", "任务租约失效，等待其他 worker 恢复", session.LostErr().Error())
 			return LeaseLostOutcome(session, providerAccepted)
+		}
+		deadline, _ := ctx.Deadline()
+		if next, rejected := generation.GatewayRetryTime(err, task.Attempts, time.Now(), deadline); rejected && !providerAccepted && ctx.Err() == nil && routeAttempt != nil && routeAttempt.DispatchState == "rejected_no_job" && task.Type == "canvas_image" {
+			queueErr := deps.Repo.QueueRejectedImage(task, routeAttempt.ID, next)
+			if queueErr == nil {
+				_ = deps.Log(task.UserID, task.ID, "info", "图片网关明确拒绝，已重新排队", next.Format(time.RFC3339))
+			}
+			return taskruntime.Outcome{Kind: taskruntime.KindSuspended, Err: queueErr, Applied: queueErr == nil}
 		}
 		decryptedInput, decryptErr := deps.DecryptTaskInput(task.InputJSON)
 		if deps.ShouldDeferImage(*task, err, providerSucceeded) {

@@ -353,7 +353,11 @@ func (r *Runtime) runClaimed(parent context.Context, task *model.Task, slot Slot
 	if parent == nil {
 		parent = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(parent, timeout)
+	deadline := time.Now().Add(timeout)
+	if task.PollStage == model.ImageGatewayWait && task.StartedAt != nil {
+		deadline = task.StartedAt.Add(timeout)
+	}
+	ctx, cancel := context.WithDeadline(parent, deadline)
 	defer cancel()
 	session := newSession(ctx, task)
 	if r.cancels != nil {
