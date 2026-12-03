@@ -46,7 +46,7 @@ const columnOptions: Array<{ label: string; value: StoryboardColumn }> = [
     { label: "视频提示词", value: "videoMotionPrompt" },
     { label: "关联资产", value: "assets" },
     { label: "连续性出口", value: "continuityOut" },
-    { label: "负面要求", value: "negativePrompt" },
+    { label: "负面要求（仅核对）", value: "negativePrompt" },
 ];
 
 export function resolveStoryboardGenerationRowIds(filteredRows: StoryboardRow[], selectedIds: string[]): string[] {
