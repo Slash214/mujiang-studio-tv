@@ -129,11 +129,14 @@ export function storyboardRowsOutputContract(requirement: string) {
         `- 顶层固定为 {"title": string, "rows": object[]}，rows 至少 1 项。${requirement}`,
         "- rows 每项对应一个镜头，按剧情顺序排列；字段缺失时填空字符串或空数组，不要省略字段：",
         "  shotNumber（整数，从 1 递增）、durationSeconds（整数，1-60）、plotDescription（本镜可见的剧情与关键动作）、",
-        "  dialogue（本镜实际念出的台词或简短旁白，超长必须拆镜）、characters（本镜出现的角色名数组）、",
+        "  dialogue（本镜实际念出的台词或简短旁白，超长必须拆镜）、characters（本镜画面里看得到的角色名数组）、",
         "  narrativeIntent、viewerPOV、performanceBlocking、shotSize（景别）、emotion、lightingAndAtmosphere、",
         "  audioEffects、camera、motion、timeBeats、imageGenerationPrompt（首帧画面提示词）、",
-        "  videoMotionPrompt（运镜与结尾状态）、continuityOut、negativePrompt、",
+        "  videoMotionPrompt（运镜与结尾状态）、continuityOut、negativePrompt（不希望出现的内容，只供人工核对）、",
         "  mustHave（数组，最多 3 项）、optionalDetails（数组）。",
+        "- characters 只列画面里露出脸或身体（只露出手也算）的角色；只出现影子、倒影、画外声音或只被提到的角色不要列入，改在 plotDescription 里写明，例如「审讯官的影子从画左爬上她的脸」。",
+        "- plotDescription、imageGenerationPrompt、videoMotionPrompt 会直接发给图片和视频模型，只写希望画面里出现的内容，一律用正向描述：写「头部保持朝向画左」而不是「不转头」，写「茶面保持平静」而不是「无涟漪、不溅出」，写「机位固定」而不是「不切机位」。视频模型不理解否定句，「不、没有、无、别、禁止、避免」反而会把被否定的东西带进画面。",
+        "- 不希望出现的内容只写进 negativePrompt，不要混进上面三个字段。",
         "- 镜头数量以完整覆盖剧情因果、人物关系和关键台词为准，不要为压缩数量删减关键情节。",
     ].join("\n");
 }
