@@ -220,10 +220,10 @@ export function useCanvasKeyboard({
                 // 有些浏览器/焦点状态不会继续派发 paste 事件；内部节点复制必须有 keydown 兜底。
                 if (shouldPreferCopiedNodes()) {
                     event.preventDefault();
-                    if (pasteCopiedNodes()) return;
-                    void navigator.clipboard?.readText?.().then(async (text) => {
-                        if (await restoreCopiedNodesFromText(text)) pasteCopiedNodes();
-                    }).catch(() => undefined);
+                    if (!globalThis.navigator?.clipboard?.readText) { pasteCopiedNodes(); return; }
+                    void navigator.clipboard.readText().then(async (text) => {
+                        if (!isCanvasNodeClipboardMarker(text) || await restoreCopiedNodesFromText(text)) pasteCopiedNodes();
+                    }, () => pasteCopiedNodes());
                 }
                 return;
             }
@@ -268,9 +268,9 @@ export function useCanvasKeyboard({
             // 节点标记写入失败或仍在写入时避开旧系统图片，其余情况保持系统内容优先。
             event.preventDefault();
             const text = event.clipboardData?.getData("text/plain") || "";
-            // 剪贴板里是画布节点标记：按标记取回（可能是另一张画布或另一个窗口复制的），取不回时退回本页复制的节点。
+            // 明确的标记只能粘贴它对应的那次复制。
             if (isCanvasNodeClipboardMarker(text)) {
-                void restoreCopiedNodesFromText(text).then(() => pasteCopiedNodes());
+                void restoreCopiedNodesFromText(text).then((found) => { if (found) pasteCopiedNodes(); });
                 return;
             }
             if (shouldPreferCopiedNodes() && pasteCopiedNodes()) return;

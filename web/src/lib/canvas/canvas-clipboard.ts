@@ -87,3 +87,16 @@ function validCanvasNodesClipboard(value: unknown): CanvasNodesClipboard | null 
     if (!clipboard || !Array.isArray(clipboard.nodes) || !clipboard.nodes.length) return null;
     return { nodes: clipboard.nodes, connections: Array.isArray(clipboard.connections) ? clipboard.connections : [], directorScenes: Array.isArray(clipboard.directorScenes) ? clipboard.directorScenes : undefined };
 }
+
+
+/** 存储读取结束时重新核对画布实例，避免异步恢复写进后来打开的画布。 */
+export async function restoreCanvasClipboardForOwner(
+    marker: string, alive: () => boolean, apply: (payload: CanvasNodesClipboard) => void,
+    load = loadCanvasNodesClipboard,
+) {
+    if (!alive()) return false;
+    const payload = await load(marker);
+    if (!payload || !alive()) return false;
+    apply(payload);
+    return true;
+}

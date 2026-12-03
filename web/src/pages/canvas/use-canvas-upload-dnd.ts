@@ -274,7 +274,7 @@ export function useCanvasUploadDnd({
         return Boolean(await createFileNode(file, currentNode.position, nodeId));
     }, [createFileNode, nodesRef, onCancelNodeGeneration, setNodes]);
 
-    const pasteSystemClipboard = useCallback(async (position?: Position, clipboardEvent?: ClipboardEvent | null) => {
+    const pasteSystemClipboard = useCallback(async (position?: Position, clipboardEvent?: ClipboardEvent | null, onMarker?: (marker: string) => Promise<void>) => {
         const selected = nodesRef.current.filter((node) => selectedNodeIdsRef.current.has(node.id));
         const replaceId = selected.length === 1 && selected[0].type === CanvasNodeType.Image ? selected[0].id : null;
         const pastePosition = position || getCanvasCenter();
@@ -296,11 +296,24 @@ export function useCanvasUploadDnd({
             return Boolean(inserted);
         };
 
+        let content: string | File;
         try {
-            const content = await readCanvasClipboard(clipboardEvent, navigator.clipboard);
-            if (!guard.alive()) return false;
+            if (!clipboardEvent && !navigator.clipboard?.read && !navigator.clipboard?.readText) throw new Error("无法读取剪贴板");
+            content = await readCanvasClipboard(clipboardEvent, navigator.clipboard);
+        } catch {
+            if (!guard.alive()) return true;
+            if (onMarker) throw new Error("无法读取剪贴板");
+            message.warning("粘贴未完成，请重试");
+            return false;
+        }
+        try {
+            if (!guard.alive()) return true;
             if (typeof content !== "string") return await pasteImageFile(content);
-            if (isCanvasNodeClipboardMarker(content)) return false;
+            if (isCanvasNodeClipboardMarker(content)) {
+                if (!onMarker) return false;
+                await onMarker(content);
+                return true;
+            }
             if (createTextNodeFromClipboard(content, pastePosition)) {
                 message.success("已从剪切板添加文本");
                 return true;

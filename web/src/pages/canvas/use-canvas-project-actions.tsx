@@ -310,8 +310,8 @@ export function useCanvasProjectActions({
             pasteCanvasAtPosition(position, {
                 shouldPreferCopiedNodes,
                 pasteCopiedNodes,
-                pasteSystemClipboard,
-                restoreCopiedNodes: async () => restoreCopiedNodesFromText((await navigator.clipboard?.readText?.()) || ""),
+                pasteSystemClipboard: (point, onMarker) => pasteSystemClipboard(point, undefined, onMarker),
+                restoreCopiedNodes: restoreCopiedNodesFromText,
                 warn: (content) => message.warning(content),
             });
         },

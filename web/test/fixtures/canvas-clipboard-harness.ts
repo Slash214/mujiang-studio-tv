@@ -1,7 +1,9 @@
+import { pasteCanvasAtPosition } from "../../src/pages/canvas/canvas-project-clipboard";
 import { createCanvasNodesClipboardMarker, loadCanvasNodesClipboard, saveCanvasNodesClipboard, type CanvasNodesClipboard } from "../../src/lib/canvas/canvas-clipboard";
 
 declare global {
     interface Window {
+        menuPaste: (marker: string) => Promise<string | null>;
         copyNodes: (imageBytes: number) => Promise<string>;
         pasteNodes: (marker: string) => Promise<{ count: number; contentLength: number } | null>;
     }
@@ -21,4 +23,22 @@ window.copyNodes = async (imageBytes: number) => {
 window.pasteNodes = async (marker: string) => {
     const restored = await loadCanvasNodesClipboard(marker);
     return restored ? { count: restored.nodes.length, contentLength: String(restored.nodes[0].metadata?.content || "").length } : null;
+};
+
+window.menuPaste = async (marker) => {
+    let cached = "previous-tab-copy";
+    let pasted: string | null = null;
+    await pasteCanvasAtPosition({ x: 10, y: 20 }, {
+        shouldPreferCopiedNodes: () => true,
+        pasteSystemClipboard: async (_position, onMarker) => { await onMarker(marker); return true; },
+        restoreCopiedNodes: async (value) => {
+            const result = await loadCanvasNodesClipboard(value);
+            if (!result) return false;
+            cached = result.nodes[0].title || "";
+            return true;
+        },
+        pasteCopiedNodes: () => { pasted = cached; return true; },
+        warn: () => {},
+    });
+    return pasted;
 };

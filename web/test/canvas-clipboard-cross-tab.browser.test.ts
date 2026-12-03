@@ -46,5 +46,9 @@ test("窗口 A 复制带大图的节点，窗口 B 按剪贴板标记粘贴出�
 
     const marker = await canvasA.evaluate((bytes) => window.copyNodes(bytes), imageBytes);
     expect(await canvasB.evaluate((value) => window.pasteNodes(value), marker)).toEqual({ count: 1, contentLength: imageBytes + "data:image/png;base64,".length });
+    expect(await canvasB.evaluate((value) => window.menuPaste(value), marker)).toBe("大图");
+    const replacement = await canvasA.evaluate(() => window.copyNodes(1));
+    expect(replacement).not.toBe(marker);
+    expect(await canvasB.evaluate((value) => window.menuPaste(value), marker)).toBeNull();
     await context.close();
 }, 60_000);

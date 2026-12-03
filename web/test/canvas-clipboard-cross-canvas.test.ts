@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { CANVAS_NODES_JSON_CLIPBOARD_PREFIX, createCanvasNodesClipboardMarker, loadCanvasNodesClipboard, saveCanvasNodesClipboard, type CanvasNodesClipboard } from "../src/lib/canvas/canvas-clipboard";
+import { CANVAS_NODES_JSON_CLIPBOARD_PREFIX, createCanvasNodesClipboardMarker, loadCanvasNodesClipboard, restoreCanvasClipboardForOwner, saveCanvasNodesClipboard, type CanvasNodesClipboard } from "../src/lib/canvas/canvas-clipboard";
 import { pasteCanvasAtPosition } from "../src/pages/canvas/canvas-project-clipboard";
 import { CanvasNodeType } from "../src/types/canvas";
 
@@ -42,7 +42,7 @@ describe("跨画布复制粘贴节点（走查 #19）", () => {
         let memory: CanvasNodesClipboard | null = null;
         const pasted: Array<{ x: number; y: number; count: number }> = [];
         const warnings: string[] = [];
-        pasteCanvasAtPosition({ x: 120, y: 80 }, {
+        await pasteCanvasAtPosition({ x: 120, y: 80 }, {
             shouldPreferCopiedNodes: () => false,
             pasteCopiedNodes: (position) => {
                 if (!memory) return false;
@@ -50,12 +50,46 @@ describe("跨画布复制粘贴节点（走查 #19）", () => {
                 return true;
             },
             // 系统剪贴板里是节点标记：按原逻辑不处理。
-            pasteSystemClipboard: async () => false,
+            pasteSystemClipboard: async (_point, onMarker) => { await onMarker("current"); return true; },
             restoreCopiedNodes: async () => { memory = clipboard; return true; },
             warn: (content) => warnings.push(content),
         });
-        await new Promise((resolve) => setTimeout(resolve, 0));
+
         expect(pasted).toEqual([{ x: 120, y: 80, count: 2 }]);
         expect(warnings).toEqual([]);
+    });
+    test("右键遇到失效标记不会粘本页缓存", async () => {
+        let pasted = false;
+        await pasteCanvasAtPosition({ x: 0, y: 0 }, {
+            shouldPreferCopiedNodes: () => true,
+            pasteCopiedNodes: () => { pasted = true; return true; },
+            pasteSystemClipboard: async (_position, onMarker) => { await onMarker("stale"); return true; },
+            restoreCopiedNodes: async () => false,
+            warn: () => {},
+        });
+        expect(pasted).toBe(false);
+    });
+
+    test("切换画布后完成的读取不会覆盖新画布剪贴板", async () => {
+        let alive = true;
+        let applied = false;
+        let finish!: (value: CanvasNodesClipboard) => void;
+        const pending = restoreCanvasClipboardForOwner("current", () => alive, () => { applied = true; },
+            () => new Promise((resolve) => { finish = resolve; }));
+        alive = false;
+        finish(clipboard);
+        expect(await pending).toBe(false);
+        expect(applied).toBe(false);
+    });
+    test("系统未授权读取时允许本页内存粘贴", async () => {
+        let pasted = 0;
+        await pasteCanvasAtPosition({ x: 0, y: 0 }, {
+            shouldPreferCopiedNodes: () => false,
+            pasteCopiedNodes: () => { pasted++; return true; },
+            pasteSystemClipboard: async () => { throw new Error("permission denied"); },
+            restoreCopiedNodes: async () => false,
+            warn: () => {},
+        });
+        expect(pasted).toBe(1);
     });
 });
