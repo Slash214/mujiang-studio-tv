@@ -37,7 +37,7 @@ func registerCreativeBibleOps(r *Registry) {
 			`"colorPalette":{"type":"string"},` +
 			`"cameraRules":{"type":"string"},` +
 			`"taboos":{"type":"string"},` +
-			`"characters":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"},"appearance":{"type":"string"},"wardrobe":{"type":"string"},"voice":{"type":"string"},"notes":{"type":"string"},"referenceAssetId":{"type":"string"}},"required":["name"]}},` +
+			`"characters":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"},"characterAssetId":{"type":"string"},"appearance":{"type":"string"},"wardrobe":{"type":"string"},"voice":{"type":"string"},"notes":{"type":"string"},"referenceAssetId":{"type":"string"}},"required":["name"]}},` +
 			`"locations":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"},"description":{"type":"string"},"lighting":{"type":"string"},"notes":{"type":"string"},"referenceAssetId":{"type":"string"}},"required":["name"]}}` +
 			`}}`),
 		Handler: opCreativeBibleUpdate,
@@ -115,6 +115,10 @@ func opCreativeBibleUpdate(ctx *Context, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	provider, ok := ctx.Domain.(ProjectMembership)
+	if !ok {
+		return nil, Unsupported("bible_unavailable", "角色档案服务不可用")
+	}
 	saved, err := creativebible.Save(ctx.DB(), ctx.UserID, scopeKind, scopeID, creativebible.UpdateInput{
 		ExpectedRevision: args.ExpectedRevision,
 		Title:            args.Title,
@@ -125,7 +129,7 @@ func opCreativeBibleUpdate(ctx *Context, raw json.RawMessage) (any, error) {
 		Taboos:           args.Taboos,
 		Characters:       args.Characters,
 		Locations:        args.Locations,
-	})
+	}, provider.BibleCharacterSync())
 	if err != nil {
 		return nil, mapDomainError(err)
 	}

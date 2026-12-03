@@ -38,6 +38,7 @@ func RegisterDefaultOps(r *Registry) {
 	registerSkillOps(r)
 	registerProjectSearchOps(r)
 	registerCreativeBibleOps(r)
+	registerCanvasAttach(r)
 	registerCanvasTimelineOps(r)
 	registerCanvasRenderOps(r)
 	registerCanvasTimelineDeliverOp(r)
@@ -52,7 +53,7 @@ func RegisterDefaultOps(r *Registry) {
 	registerExternalWriteOps(r)
 	registerCanvasProjectExportOps(r)
 	r.Register(Op{ReplaySafe: true, NoTurnCanvas: true, ID: "canvas.create", Summary: "创建新画布", Scope: ScopeCanvas,
-		Params:  json.RawMessage(`{"type":"object","properties":{"title":{"type":"string","description":"画布名称（默认：未命名画布）"},"canvasId":{"type":"string","description":"可选自定义画布 ID；省略时由服务端生成"},"projectId":{"type":"string","description":"可选关联项目 ID"},"folderId":{"type":"string","description":"可选画布文件夹 ID"}}}`),
+		Params:  json.RawMessage(`{"type":"object","properties":{"title":{"type":"string","description":"画布名称（默认：未命名画布）"},"canvasId":{"type":"string","description":"可选自定义画布 ID；省略时由服务端生成"},"projectId":{"type":"string","description":"可选关联项目 ID"},"aspectRatio":{"type":"string","enum":["16:9","9:16"]},"folderId":{"type":"string","description":"可选画布文件夹 ID"}}}`),
 		Handler: opCanvasCreate})
 	r.Register(Op{AssistantCanvas: true, ID: "canvas.get", Summary: "读取画布内容（节点与连线）", ReadOnly: true, Scope: ScopeCanvas,
 		Params:  json.RawMessage(`{"type":"object","properties":{"canvasId":{"type":"string"}},"required":["canvasId"]}`),
@@ -273,6 +274,7 @@ func opCanvasGenerationPropose(ctx *Context, params json.RawMessage) (any, error
 			ModelKey:         item.choice.ModelKey,
 			Prompt:           prompt,
 			Parameters:       paramsMap,
+			Metadata:         audioSelectionMetadata(item.kind, meta),
 			ReferenceNodeIDs: refs,
 		})
 	}
@@ -409,7 +411,29 @@ func nodeSelectedModel(node map[string]any) string {
 		return ""
 	}
 	model, _ := metadata["model"].(string)
-	return strings.TrimSpace(model)
+	if model = strings.TrimSpace(model); model != "" {
+		return model
+	}
+	if nodeGenerationKind(node) == "audio" && (dependencyString(metadata, "voiceProfileId") != "" || dependencyString(metadata, "voiceId") != "") {
+		return "mujiang-elevenlabs::eleven_v4"
+	}
+	return ""
+}
+
+func audioSelectionMetadata(kind string, meta map[string]any) map[string]any {
+	if kind != "audio" {
+		return nil
+	}
+	var out map[string]any
+	for _, key := range []string{"voiceProfileId", "voiceId", "voiceLanguage"} {
+		if value := dependencyString(meta, key); value != "" {
+			if out == nil {
+				out = map[string]any{}
+			}
+			out[key] = value
+		}
+	}
+	return out
 }
 
 func nodeGenerationKind(node map[string]any) string {
@@ -691,60 +715,6 @@ func opCanvasNodesCreate(ctx *Context, params json.RawMessage) (any, error) {
 		}
 		return map[string]any{"canvasId": args.CanvasID, "created": created}
 	})
-}
-
-func opCanvasCreate(ctx *Context, params json.RawMessage) (any, error) {
-	var args struct {
-		CanvasID  string `json:"canvasId"`
-		Title     string `json:"title"`
-		ProjectID string `json:"projectId"`
-		FolderID  string `json:"folderId"`
-	}
-	if err := decodeParams(params, &args); err != nil {
-		return nil, err
-	}
-	creator, ok := ctx.Domain.(CanvasProjectCreator)
-	if !ok {
-		return nil, Unsupported("canvas_create_unavailable", "当前工作区无法创建画布")
-	}
-	title := strings.TrimSpace(args.Title)
-	if title == "" {
-		title = "未命名画布"
-	}
-	doc := map[string]any{
-		"revision":    int64(0),
-		"title":       title,
-		"nodes":       []any{},
-		"connections": []any{},
-		"viewport":    map[string]any{"x": 0, "y": 0, "k": 1},
-	}
-	if id := strings.TrimSpace(args.CanvasID); id != "" {
-		if _, err := ctx.Domain.UserCanvasProject(ctx.UserID, id); err == nil {
-			return nil, Conflict("canvas_already_exists", "画布已存在", nil)
-		}
-		doc["id"] = id
-	}
-	if projectID := strings.TrimSpace(args.ProjectID); projectID != "" {
-		doc["projectId"] = projectID
-	}
-	if folderID := strings.TrimSpace(args.FolderID); folderID != "" {
-		doc["folderId"] = folderID
-	}
-	raw, err := json.Marshal(doc)
-	if err != nil {
-		return nil, AsError(err)
-	}
-	summary, err := creator.UpsertUserCanvasProject(ctx.UserID, raw)
-	if err != nil {
-		return nil, mapDomainError(err)
-	}
-	return map[string]any{
-		"canvasId":  summary.ID,
-		"title":     summary.Title,
-		"revision":  summary.Revision,
-		"createdAt": summary.CreatedAt,
-		"updatedAt": summary.UpdatedAt,
-	}, nil
 }
 
 func opCanvasDocumentCommit(ctx *Context, params json.RawMessage) (any, error) {

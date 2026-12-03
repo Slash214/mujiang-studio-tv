@@ -26,6 +26,7 @@ const (
 )
 
 type CharacterEntry struct {
+	CharacterAssetID string `json:"characterAssetId,omitempty"`
 	ID               string `json:"id"`
 	Name             string `json:"name"`
 	Appearance       string `json:"appearance,omitempty"`
@@ -174,16 +175,27 @@ func Get(db *gorm.DB, userID, scopeKind, scopeID string) (Bible, error) {
 	return out, nil
 }
 
-func Save(db *gorm.DB, userID, scopeKind, scopeID string, in UpdateInput) (Bible, error) {
+type SyncCharacters func(*gorm.DB, string, string, []CharacterEntry, []CharacterEntry) error
+
+func Save(db *gorm.DB, userID, scopeKind, scopeID string, in UpdateInput, sync ...SyncCharacters) (Bible, error) {
 	if db == nil {
 		return Bible{}, kernel.NewAppError(503, "数据库暂不可用")
 	}
 	if scopeKind != ScopeProject && scopeKind != ScopeCanvas {
 		return Bible{}, kernel.BadAuthRequest("设定集作用域无效")
 	}
-	key := settingKey(userID, scopeKind, scopeID)
 	var saved Bible
 	err := db.Transaction(func(tx *gorm.DB) error {
+		if scopeKind == ScopeCanvas && len(sync) > 0 {
+			kind, _, err := ResolveScopeForCanvas(tx, userID, scopeID)
+			if err != nil {
+				return err
+			}
+			if kind != ScopeCanvas {
+				return bibleConflict()
+			}
+		}
+		key := settingKey(userID, scopeKind, scopeID)
 		current, err := Get(tx, userID, scopeKind, scopeID)
 		if err != nil {
 			return err
@@ -225,6 +237,7 @@ func Save(db *gorm.DB, userID, scopeKind, scopeID string, in UpdateInput) (Bible
 					id = fmt.Sprintf("char-%d", idx+1)
 				}
 				chars = append(chars, CharacterEntry{
+					CharacterAssetID: strings.TrimSpace(c.CharacterAssetID),
 					ID:               trimMax(id, 64),
 					Name:             name,
 					Appearance:       trimMax(c.Appearance, 800),
@@ -233,6 +246,11 @@ func Save(db *gorm.DB, userID, scopeKind, scopeID string, in UpdateInput) (Bible
 					Notes:            trimMax(c.Notes, 800),
 					ReferenceAssetID: trimMax(c.ReferenceAssetID, 80),
 				})
+			}
+			if scopeKind == ScopeProject && len(sync) > 0 {
+				if err := sync[0](tx, userID, scopeID, current.Characters, chars); err != nil {
+					return err
+				}
 			}
 			next.Characters = chars
 		}

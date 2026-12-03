@@ -12,6 +12,7 @@ import (
 	"infinite-canvas/backend/internal/canvas/capability"
 	"infinite-canvas/backend/internal/kernel"
 	"infinite-canvas/backend/internal/model"
+	"infinite-canvas/backend/internal/project"
 	"infinite-canvas/backend/internal/repository"
 )
 
@@ -56,8 +57,14 @@ func (s *Service) CreateCanvas(userID, id string, cmd Command) (map[string]any, 
 			"backgroundMode": "dots", "showImageInfo": true,
 			"viewport": map[string]any{"x": 0, "y": 0, "k": 1}, "directorScenes": []any{},
 		}
+		pid, err := project.CreateForCanvas(repo, userID, "智能创作", "16:9")
+		if err != nil {
+			return err
+		}
+		doc["projectId"] = pid
+		doc["aspectRatio"] = "16:9"
 		raw, _ := json.Marshal(doc)
-		project := model.CanvasProject{ID: cid, UserID: userID, Title: "智能创作", PayloadJSON: string(raw), CreatedAt: now, UpdatedAt: now}
+		project := model.CanvasProject{ID: cid, UserID: userID, ProjectID: pid, Title: "智能创作", PayloadJSON: string(raw), CreatedAt: now, UpdatedAt: now}
 		if err := s.validateCanvasQuota(userID, repo, true, int64(len(raw))); err != nil {
 			return err
 		}

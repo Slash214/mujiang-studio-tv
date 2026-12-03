@@ -9,6 +9,7 @@ import (
 	"infinite-canvas/backend/internal/canvas"
 	"infinite-canvas/backend/internal/model"
 	"infinite-canvas/backend/internal/operations"
+	"infinite-canvas/backend/internal/project"
 	"infinite-canvas/backend/internal/repository"
 	localtask "infinite-canvas/backend/internal/task"
 	"infinite-canvas/backend/internal/taskbinding"
@@ -38,7 +39,7 @@ func newCanvasHostWithRepo(service *Service, repo *repository.Repository) canvas
 		return canvas.NewHost(canvas.HostConfig{})
 	}
 	return canvas.NewHost(canvas.HostConfig{
-		Repo: repo, EncryptSecret: service.encryptSettingSecret, DecryptSecret: service.decryptSettingSecret,
+		CreateProject: project.CreateForCanvas, Repo: repo, EncryptSecret: service.encryptSettingSecret, DecryptSecret: service.decryptSettingSecret,
 		OpenResourceRange: service.openResourceRange, PrepareResourceDelivery: service.prepareResourceDelivery,
 		LockStorage: func(fn func() error) error { service.storageMu.Lock(); defer service.storageMu.Unlock(); return fn() },
 		ResourcePolicy: func(r *repository.Repository) (RuntimeResourcePolicy, error) {
@@ -132,12 +133,14 @@ func assetFromJSON(userID string, raw json.RawMessage) (model.Asset, error) {
 
 func (s *Service) BindDomain(tx *gorm.DB) operations.Domain {
 	if tx == nil {
-		return &operationSession{canvas: s.canvasDomain(), service: s, repo: s.repo}
+		return &operationSession{ProjectMembership: s.projectDomain(), canvas: s.canvasDomain(), service: s, repo: s.repo}
 	}
-	return &operationSession{canvas: s.canvasDomainWithTx(tx), service: s, repo: s.repo.WithTx(tx), tx: tx}
+	repo := s.repo.WithTx(tx)
+	return &operationSession{ProjectMembership: project.New(repo, project.Dependencies{}), canvas: s.canvasDomainWithTx(tx), service: s, repo: repo, tx: tx}
 }
 
 type operationSession struct {
+	operations.ProjectMembership
 	canvas  *canvas.Service
 	service *Service
 	repo    *repository.Repository

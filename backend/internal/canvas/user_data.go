@@ -134,6 +134,7 @@ func (s *Service) RequestMaxBodyBytes() int64 {
 type AssetsSyncRequest = asset.AssetsSyncRequest
 
 type UserDataSummary struct {
+	ProjectID string           `json:"projectId,omitempty"`
 	ID        string           `json:"id"`
 	FolderID  string           `json:"folderId,omitempty"`
 	Kind      string           `json:"kind,omitempty"`
@@ -351,6 +352,17 @@ func (s *Service) upsertUserCanvasProject(userID string, raw json.RawMessage, ca
 		payload["viewport"] = json.RawMessage(`{"x":0,"y":0,"k":1}`)
 		var previous map[string]json.RawMessage
 		if existing != nil {
+			// Membership is changed by project.attach, which also migrates the bible
+			// and character assets. Older editors omit projectId on a full save.
+			if project.ProjectID != "" && project.ProjectID != existing.ProjectID {
+				conflict := kernel.NewAppError(409, "请使用关联到项目操作修改画布归属")
+				conflict.Reason = "canvas_project_conflict"
+				return conflict
+			}
+			project.ProjectID = existing.ProjectID
+			if project.ProjectID != "" {
+				payload["projectId"], _ = json.Marshal(project.ProjectID)
+			}
 			if json.Unmarshal([]byte(existing.PayloadJSON), &previous) == nil && previous["viewport"] != nil {
 				payload["viewport"] = previous["viewport"]
 			}
@@ -371,6 +383,36 @@ func (s *Service) upsertUserCanvasProject(userID string, raw json.RawMessage, ca
 			nodesBefore = rawJSONSliceCount(previous["nodes"])
 		}
 		if err := s.repo.Transaction(func(tx *repository.Repository) error {
+			if project.ProjectID != "" && (existing == nil || project.ProjectID != existing.ProjectID) {
+				linked, err := tx.ProjectForUser(userID, project.ProjectID)
+				if err != nil {
+					return err
+				}
+				if linked.Status == model.ProjectStatusArchived {
+					return kernel.BadAuthRequest("项目已归档")
+				}
+			}
+			if existing == nil && !allowRestoreDeleted && project.ProjectID == "" {
+				if host, ok := s.host.(configHost); ok && host.cfg.CreateProject != nil {
+					var ratio string
+					if rawRatio := payload["aspectRatio"]; rawRatio != nil {
+						if err := json.Unmarshal(rawRatio, &ratio); err != nil {
+							return kernel.BadAuthRequest("画布比例无效")
+						}
+					}
+					id, err := host.cfg.CreateProject(tx, userID, project.Title, ratio)
+					if err != nil {
+						return err
+					}
+					project.ProjectID = id
+					payload["projectId"], _ = json.Marshal(id)
+					cleaned, err = json.Marshal(payload)
+					if err != nil {
+						return err
+					}
+					project.PayloadJSON = string(cleaned)
+				}
+			}
 			if allowRestoreDeleted && project.Revision == 0 {
 				if err := tx.ClearDeletedCanvasProjectTombstone(userID, project.ID); err != nil {
 					return err
@@ -425,7 +467,7 @@ func (s *Service) upsertUserCanvasProject(userID string, raw json.RawMessage, ca
 	if createdAssets > 0 {
 		s.host.RecordActivity(userID, "asset", createdAssets)
 	}
-	return UserDataSummary{ID: project.ID, Title: project.Title, CreatedAt: project.CreatedAt, UpdatedAt: project.UpdatedAt, Revision: project.Revision, SaveAudit: &audit}, afterPayload, snapshotCaptured, nil
+	return UserDataSummary{ID: project.ID, ProjectID: project.ProjectID, Title: project.Title, CreatedAt: project.CreatedAt, UpdatedAt: project.UpdatedAt, Revision: project.Revision, SaveAudit: &audit}, afterPayload, snapshotCaptured, nil
 }
 
 func (s *Service) DeleteUserCanvasProject(userID string, id string) error {
