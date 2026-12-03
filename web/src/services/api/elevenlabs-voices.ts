@@ -3,7 +3,7 @@ import { compactApiParams, http } from "./request";
 
 /**
  * ElevenLabs 音色库接口。密钥只在本机后端使用；前端只拿音色元数据、试听资源与档案。
- * 接口形状按《ElevenLabs 音色库与声音设计接入》约定，后端 PR 合并后以其说明为准。
+ * 接口形状见 docs/content/docs/backend/http-api.mdx「ElevenLabs 角色音色」。
  */
 
 export type ElevenLabsAccountVoice = {
@@ -50,18 +50,18 @@ export function listElevenLabsAccountVoices(params: { search?: string; pageToken
 
 /** 付费：按描述出试听。只在用户确认后调用，失败不重试。 */
 export function designElevenLabsVoice(input: { description: string; previewText?: string }, signal?: AbortSignal) {
-    return http.post<{ previews: ElevenLabsDesignPreview[] }>(`${base}/design`, {
+    return http.post<ElevenLabsDesignPreview[]>(`${base}/design`, {
         description: input.description.trim(),
         ...(input.previewText?.trim() ? { previewText: input.previewText.trim() } : {}),
         confirmed: true,
     }, { signal });
 }
 
-/** 把选中的试听保存为正式音色、建档并（带角色时）绑定。 */
+/** 把选中的试听保存为正式音色、建档并绑定到角色；后端在同一事务里绑定并返回新角色版本。 */
 export async function saveElevenLabsDesignedVoiceForCharacter(input: ElevenLabsDesignSaveInput & ElevenLabsVoiceTarget): Promise<ProjectCharacterDetail> {
     const saved = await http.post<{ profile: VoiceProfile; character?: ProjectCharacterDetail }>(`${base}/design/save`, input);
-    // 后端带角色时直接绑定并返回新角色版本；未返回时由前端补一次绑定。
-    return saved.character ?? bindProjectCharacterVoice(input.projectId, input.characterAssetId, { voiceProfileId: saved.profile.id });
+    if (!saved.character) throw new Error("音色已保存，但后端没有返回角色绑定结果，请重新打开角色查看");
+    return saved.character;
 }
 
 /** 账号已有音色：先按 Voice ID 建档，再绑定到角色。 */

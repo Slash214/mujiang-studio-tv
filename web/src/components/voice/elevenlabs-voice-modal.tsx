@@ -88,8 +88,8 @@ export function ElevenLabsVoiceModal({ open, target, character, defaultLine, onC
     const design = useMutation({
         mutationFn: () => designElevenLabsVoice({ description, previewText }),
         onSuccess: (result) => {
-            setPreviews(result.previews);
-            setPreviewId(result.previews[0]?.generatedVoiceId ?? "");
+            setPreviews(result);
+            setPreviewId(result[0]?.generatedVoiceId ?? "");
         },
     });
     const bind = useMutation({

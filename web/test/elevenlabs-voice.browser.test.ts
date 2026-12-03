@@ -50,7 +50,7 @@ async function fakeBackend(route: Route) {
         const search = url.searchParams.get("search");
         return search ? ok({ voices: all.filter(item => item.name.includes(search)) }) : ok({ voices: all, nextPageToken: "page-2" });
     }
-    if (path === "/voice-profiles/elevenlabs/design") return ok({ previews: [1, 2, 3].map(n => ({ generatedVoiceId: `gen-${n}`, resourceId: `res-preview-${n}`, durationMs: 3200 + n * 100 })) });
+    if (path === "/voice-profiles/elevenlabs/design") return ok([1, 2, 3].map(n => ({ generatedVoiceId: `gen-${n}`, resourceId: `res-preview-${n}`, durationMs: 3200 + n * 100 })));
     if (path === "/voice-profiles/elevenlabs/design/save") return ok({ profile: { id: "profile-1" }, character: boundAsset(body.name, body.sampleResourceId) });
     if (path === "/voice-profiles/elevenlabs") return ok({ profile: { id: "profile-1", name: body.name } });
     if (path === "/projects/project-1/characters/asset-ajin/voice") return ok(boundAsset("Rachel", "res-rachel"));
@@ -170,6 +170,8 @@ test("按描述设计：确认后才调用付费接口，出 3 版逐个试听�
         description: expect.stringContaining("阿烬的声音"), sampleResourceId: "res-preview-2",
     });
     expect(requests.filter(r => r.path.endsWith("/design")).length).toBe(1);
+    // 后端保存时已在同一事务里绑定并返回角色，前端不再补发绑定请求。
+    expect(requests.some(r => r.method === "PUT")).toBe(false);
     await page.getByRole("button", { name: "试听：阿烬·少年" }).click();
     await page.getByRole("button", { name: "停止试听：阿烬·少年" }).waitFor({ timeout: 5000 });
     await shot("3-card-bound");
