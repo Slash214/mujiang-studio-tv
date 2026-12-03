@@ -102,6 +102,11 @@ test("v4 音频节点留空沿用音色，显式零值和清空可区分", async
     expect(await page.locator("output").textContent()).toBe('{"stability":0}');
     await field.fill("");
     expect(await page.locator("output").textContent()).toBe("{}");
+    const bitrate = page.getByLabel("MP3 码率");
+    await bitrate.selectOption("mp3_44100_128");
+    expect(await page.locator("output").textContent()).toBe('{"outputFormat":"mp3_44100_128"}');
+    await bitrate.selectOption("");
+    expect(await page.locator("output").textContent()).toBe("{}");
 });
 
 async function openElevenLabs() {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,7 +13,7 @@ const request = { model: "eleven_multilingual_v2", extra: { audioVoice: voice },
 
 test("同步 MP3、绑定音色和固定模型", async t => {
   const mock = t.mock.method(globalThis, "fetch", (url, init) => {
-    assert.equal(url, config.baseUrl + "/v1/text-to-speech/" + voice + "?output_format=mp3_44100_128");
+    assert.equal(url, config.baseUrl + "/v1/text-to-speech/" + voice + "?output_format=mp3_44100_192");
     assert.equal(init.headers["xi-api-key"], config.apiKey);
     assert.equal(init.redirect, "error");
     assert.deepEqual(JSON.parse(init.body), {model_id: request.model, text: request.prompt});
@@ -130,4 +130,71 @@ test("确定拒绝只提交一次，429 依类型处理，错误消息脱敏", a
 test("v4 的 SSML 停顿在提交前提示", async t => {
   t.mock.method(globalThis,"fetch",() => assert.fail("unexpected submit"));
   assert.match((await submit({...request,model:"eleven_v4",prompt:'来<break time="1s"/>了'},{config})).message,/标点/);
+});
+
+test("套餐明确拒绝 192 时，两种配音入口都保留台词和选项，仅改码率", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", (url, init) => {
+    calls.push({url: new URL(url), body:init.body});
+    if (url.endsWith("_192")) return Response.json({detail:{status:"output_format_not_allowed"}},{status:403});
+    if (url.includes("with-timestamps")) return Response.json({
+      audio_base64:"SUQz", alignment:{characters:["来"],character_start_times_seconds:[0],character_end_times_seconds:[1]}
+    });
+    return new Response("ID3ok",{headers:{"Content-Type":"audio/mpeg"}});
+  });
+  for (const timed of [false,true]) {
+    const options = {withTimestamps:timed};
+    const reply = await submit({...request,providerOptions:{"mujiang-elevenlabs":options}},{config});
+    const [a,b] = calls.splice(0);
+    assert.equal(a.url.pathname,b.url.pathname);
+    assert.equal(a.url.pathname.endsWith("/with-timestamps"),timed);
+    assert.equal(a.body,b.body);
+    assert.equal(a.url.searchParams.get("output_format"),"mp3_44100_192");
+    assert.equal(b.url.searchParams.get("output_format"),"mp3_44100_128");
+    assert.equal(reply.result.audios[0].metadata.outputFormat,"mp3_44100_128");
+    assert.match(reply.message,/套餐.*192.*128/);
+    assert.equal(reply.result.audios[0].metadata.formatWarning,reply.message);
+  }
+  const reply = await submit({...request,providerOptions:{"mujiang-elevenlabs":{outputFormat:"mp3_44100_128"}}},{config});
+  assert.equal(calls.length,1);
+  assert.equal(reply.result.audios[0].metadata.formatWarning,undefined);
+});
+
+test("模型默认值覆盖渠道，节点可显式覆盖模型", async t => {
+  const dir = mkdtempSync(join(tmpdir(),"elevenlabs-bitrate-"));
+  t.after(() => rmSync(dir,{recursive:true,force:true}));
+  for (const file of ["provider.mjs","billing.mjs","billing.json"]) {
+    cpSync(new URL("../" + file, import.meta.url), join(dir,file));
+  }
+  const catalog = JSON.parse(readFileSync(new URL("../package.json", import.meta.url),"utf8"));
+  catalog.beeftv.contributes.providers[0].defaultOutputFormat = "mp3_44100_128";
+  catalog.mujiangModels.find(entry => entry.id === request.model).defaultOutputFormat = "mp3_44100_192";
+  writeFileSync(join(dir,"package.json"),JSON.stringify(catalog));
+  const plugin = await import(pathToFileURL(join(dir,"provider.mjs")).href);
+  const formats = [];
+  t.mock.method(globalThis,"fetch",url => {
+    formats.push(new URL(url).searchParams.get("output_format"));
+    return new Response("ID3ok",{headers:{"Content-Type":"audio/mpeg"}});
+  });
+  await plugin.submit({...request,model:"eleven_v4"},{config});
+  await plugin.submit(request,{config});
+  await plugin.submit({...request,providerOptions:{"mujiang-elevenlabs":{outputFormat:"mp3_44100_128"}}},{config});
+  assert.deepEqual(formats,["mp3_44100_128","mp3_44100_192","mp3_44100_128"]);
+});
+
+test("已记费或普通权限错误不回退，128 失败时说明回退原因", async t => {
+  let mode = "charged";
+  const mock = t.mock.method(globalThis,"fetch",url => {
+    if (url.endsWith("_128")) return Response.json({detail:{status:"insufficient_credits"}},{status:402});
+    if (mode === "denied") return Response.json({detail:{status:"missing_permissions",message:"Missing voice permission"}},{status:403});
+    return Response.json({detail:{status:"invalid_output_format",message:"MP3 at 192 kbps requires Creator tier"}},{status:403,headers:mode === "charged" ? {"character-cost":"1"} : {}});
+  });
+  for (const scenario of ["charged","denied","fallback"]) {
+    mode=scenario;
+    const before=mock.mock.callCount();
+    const out=await submit(request,{config});
+    assert.equal(out.status,"failed");
+    assert.equal(mock.mock.callCount()-before,scenario === "fallback" ? 2 : 1);
+    if (scenario === "fallback") assert.match(out.message,/192.*128.*额度/);
+  }
 });

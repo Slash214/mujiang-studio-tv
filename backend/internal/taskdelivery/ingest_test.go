@@ -581,7 +581,7 @@ func TestAudioCharacterAlignmentAndActualCostSurviveIngest(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	alignment := map[string]any{"characters": []string{"来", "。"}, "character_start_times_seconds": []float64{0, 0.3}, "character_end_times_seconds": []float64{0.3, 0.5}}
-	source := &protocol.Result{Audios: []protocol.MediaReference{{DataURL: dataURL("audio/mpeg", []byte("ID3fixture-audio")), MIMEType: "audio/mpeg", Metadata: map[string]any{"alignment": alignment}}}, Usage: map[string]any{"characterCost": 0.5}}
+	source := &protocol.Result{Audios: []protocol.MediaReference{{DataURL: dataURL("audio/mpeg", []byte("ID3fixture-audio")), MIMEType: "audio/mpeg", Metadata: map[string]any{"alignment": alignment, "outputFormat": "mp3_44100_128", "formatWarning": "已回退到 128 kbps"}}}, Usage: map[string]any{"characterCost": 0.5}}
 	out, err := generation.FinishProtocolResult(context.Background(), generation.Config{}, "audio", "", source, generation.DefaultVideoPollPolicy())
 	if err != nil {
 		t.Fatal(err)
@@ -594,7 +594,7 @@ func TestAudioCharacterAlignmentAndActualCostSurviveIngest(t *testing.T) {
 	res, err := repo.ResourceForUser("user-1", audio["resourceId"].(string))
 	got, _ := json.Marshal(audio["alignment"])
 	want, _ := json.Marshal(alignment)
-	if err != nil || res.Kind != "audio" || string(got) != string(want) || stored["usage"].(map[string]any)["characterCost"] != 0.5 {
+	if err != nil || res.Kind != "audio" || audio["outputFormat"] != "mp3_44100_128" || audio["formatWarning"] != "已回退到 128 kbps" || string(got) != string(want) || stored["usage"].(map[string]any)["characterCost"] != 0.5 {
 		t.Fatalf("audio result: %v, %v", stored, err)
 	}
 }

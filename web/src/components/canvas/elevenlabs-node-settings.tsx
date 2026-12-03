@@ -27,6 +27,11 @@ export function ElevenLabsNodeSettings({config, options, onChange}: {
                     else next[key] = event.target.valueAsNumber;
                     onChange({ ...options, [channel.id]: next });
                 }} />
-        </label>)}<label className="col-span-2"><input type="checkbox" checked={saved.withTimestamps === true}
+        </label>)}<label className="col-span-2">MP3 码率 <select value={String(saved.outputFormat ?? "")} onChange={event => {
+            const next = { ...saved };
+            if (event.target.value) next.outputFormat = event.target.value;
+            else delete next.outputFormat;
+            onChange({ ...options, [channel.id]: next });
+        }}><option value="">沿用渠道或模型设置</option><option value="mp3_44100_192">192 kbps</option><option value="mp3_44100_128">128 kbps</option></select></label><label className="col-span-2"><input type="checkbox" checked={saved.withTimestamps === true}
             onChange={event => onChange({ ...options, [channel.id]: { ...saved, withTimestamps: event.target.checked } })} /> 保存字符时间戳</label></div>;
 }

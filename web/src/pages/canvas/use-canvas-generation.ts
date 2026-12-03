@@ -10,6 +10,7 @@ import { canvasNodeResourceId } from "@/lib/canvas/canvas-resource-id";
 import { bindBackendCanvasGenerationResult, CanvasGenerationDurableAckError, CanvasGenerationMaterializationError, CanvasGenerationOutputMissingError } from "@/services/canvas-generation-consumer";
 import { ensureCanvasNodeAsset, retryCanvasAssetSyncAfterRateLimit } from "@/services/project-asset-sync";
 import { findGenerationTaskByOperation, listGenerationTasks, recoverTask, subscribeGenerationTasks, type GenerationTask } from "@/services/api/task-center";
+import { parseBackendGenerationResult } from "@/services/api/generation-task";
 import { useTaskDetails } from "@/hooks/use-task-details";
 import { readNodeLiveTaskTelemetry } from "@/stores/use-generation-task-telemetry";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
@@ -342,6 +343,12 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                     } : undefined,
                 });
                 if (!isCurrentCanvas()) throw new DOMException("The canvas operation was abandoned", "AbortError");
+                if (task.type === "canvas_audio" && task.resultJson) {
+                    try {
+                        const notice = parseBackendGenerationResult(task).audio?.formatWarning;
+                        if (notice) message.warning({ key: `audio-format-${task.id}`, content: notice });
+                    } catch { /* A legacy receipt may only contain the bound resource. */ }
+                }
                 const boundNode = nodesRef.current.find((node) => node.id === nodeId);
                 if (boundNode && (boundNode.type === CanvasNodeType.Image || boundNode.type === CanvasNodeType.Video || boundNode.type === CanvasNodeType.Audio) && boundNode.metadata?.content) {
                     const outputIdx = boundNode.metadata?.taskOutputIndex;

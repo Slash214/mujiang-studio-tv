@@ -18,6 +18,7 @@
       "providers": [{
         "id": "mujiang-elevenlabs",
         "label": "ElevenLabs",
+        "defaultOutputFormat": "mp3_44100_192",
         "module": "./provider.mjs",
         "capabilities": ["audio"],
         "scopes": ["user.custom-channel", "canvas", "creation", "agent"],

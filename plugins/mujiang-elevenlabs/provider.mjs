@@ -45,9 +45,33 @@ export async function submit(request, ctx) {
     return { status: "failed", terminal: true, message: "当前模型不支持 SSML break，请用标点或表演标签表示停顿" };
   }
   const timed = options.withTimestamps === true;
-  const endpoint = origin + "/v1/text-to-speech/" + voice + (timed ? "/with-timestamps" : "") + "?output_format=mp3_44100_128";
+  const format = options.outputFormat ?? spec.defaultOutputFormat ?? provider.defaultOutputFormat;
+  if (!["mp3_44100_128", "mp3_44100_192"].includes(format)) {
+    return {status:"failed", terminal:true, message:"配音输出格式需选 44.1 kHz MP3，128 或 192 kbps"};
+  }
+  const endpoint = origin + "/v1/text-to-speech/" + voice + (timed ? "/with-timestamps" : "");
+  const send = selected => sendSpeech(endpoint, selected, body, timed, ctx);
+  const first = await send(format);
+  if (!first.formatDenied) return first;
+
+  const warning = "当前 ElevenLabs 套餐不支持 192 kbps，已回退到 128 kbps";
+  try {
+    const fallback = await send("mp3_44100_128");
+    if (fallback.status === "succeeded") {
+      fallback.message = warning;
+      fallback.result.audios[0].metadata.formatWarning = warning;
+    } else {
+      fallback.message = warning + "；" + fallback.message;
+    }
+    return fallback;
+  } catch {
+    throw new Error(warning + "；128 kbps 配音结果尚未确认，请核对账号生成记录");
+  }
+}
+
+async function sendSpeech(endpoint, format, body, timed, ctx) {
   for (let attempt = 0; ; attempt++) {
-    const response = await fetch(endpoint, {
+    const response = await fetch(endpoint + "?output_format=" + format, {
       method: "POST", redirect: "error", signal: ctx.signal,
       headers: { [provider.auth.header]: ctx.config.apiKey, "Content-Type": "application/json", Accept: timed ? "application/json" : "audio/mpeg" },
       body: JSON.stringify(body)
@@ -56,7 +80,7 @@ export async function submit(request, ctx) {
     const usage = cost !== null && /^\d+(?:\.\d+)?$/.test(cost) && Number.isFinite(Number(cost)) ? {characterCost:Number(cost)} : undefined;
     if (response.ok) {
       try {
-        return await readSpeech(response, timed, usage);
+        return await readSpeech(response, timed, usage, format);
       } catch (error) {
         if (!usage) throw error;
         return {status:"failed", terminal:true, result:{usage}, message:"ElevenLabs 已报告用量，返回的音频或时间戳无效，请核对生成记录"};
@@ -64,6 +88,10 @@ export async function submit(request, ctx) {
     }
     const detail = (await response.json().catch(() => ({})))?.detail;
     const code = detail?.code || detail?.status || detail?.type;
+    if (format === "mp3_44100_192" && (cost === null || usage?.characterCost === 0) &&
+        [400,401,402,403,422].includes(response.status) && deniedByFormatEntitlement(detail, code)) {
+      return {formatDenied:true};
+    }
     const pause = throttleDelay(response, code, attempt);
     if (!usage?.characterCost && pause !== null && attempt < 2 && pause <= 15000) {
       await wait(pause, undefined, { signal: ctx.signal });
@@ -83,6 +111,14 @@ export async function submit(request, ctx) {
   }
 }
 
+function deniedByFormatEntitlement(detail, code) {
+  if (code === "output_format_not_allowed") return true;
+  const message = typeof detail === "string" ? detail : detail?.message;
+  return typeof message === "string" && /mp3_44100_192|192\s*k(?:b|bit)|output format/i.test(message) &&
+    /subscription|subscribed|tier|pricing plan|creator plan|your plan/i.test(message) &&
+    /only available|not available|not allowed|not support|does not include|requires?|upgrade|access to/i.test(message);
+}
+
 function throttleDelay(response, code, attempt) {
   if (response.status !== 429) return null;
   const delays = {rate_limit_exceeded: 1000 * 2 ** attempt + Math.random() * 500, concurrent_limit_exceeded: 3000, system_busy: 5000};
@@ -93,7 +129,7 @@ function throttleDelay(response, code, attempt) {
   return Math.max(delays[code], Number.isFinite(retryAfter) ? retryAfter : 0);
 }
 
-async function readSpeech(response, timed, usage) {
+async function readSpeech(response, timed, usage, format) {
   let bytes, alignment;
   if (timed) {
     const data = await response.json();
@@ -113,7 +149,7 @@ async function readSpeech(response, timed, usage) {
   if (!(bytes.subarray(0, 3).toString() === "ID3" || (bytes[0] === 255 && (bytes[1] & 224) === 224))) throw new Error("ElevenLabs 返回的内容不是 MP3");
   return {status: "succeeded", result: {usage, audios: [{
     kind: "audio", mimeType: "audio/mpeg", dataUrl: "data:audio/mpeg;base64," + bytes.toString("base64"),
-    ...(timed ? {metadata: {alignment}} : {})
+    metadata: {outputFormat: format, ...(timed ? {alignment} : {})}
   }]}};
 
 }
