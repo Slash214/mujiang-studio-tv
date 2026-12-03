@@ -1,3 +1,4 @@
+import { pendingStoryboardImageRows } from "@/lib/canvas/canvas-generation-batch";
 import { findAvailableGenerationGroupPosition } from "@/lib/canvas/canvas-generation-layout";
 import { useQuery } from "@tanstack/react-query";
 import { getProjectCore } from "@/services/api/projects";
@@ -404,13 +405,8 @@ export function useCanvasStoryboard({
         const scriptNode = nodesRef.current.find((node) => node.id === nodeId && node.type === CanvasNodeType.Script);
         const rows = (scriptNode?.metadata?.storyboard?.rows || []).filter((row) => rowIds.includes(row.id));
         if (!scriptNode || !rows.length) return;
-        const missing = rows.filter((row) => !(row.imageGenerationPrompt || row.plotDescription).trim());
-        if (missing.length) return message.warning(`有 ${missing.length} 个镜头缺少画面描述或图片提示词`);
-        const activeNodeIds = activeGenerationBatchNodeIds(scriptNode, "storyboard_image");
-        const targetRows = rows.filter((row) => {
-            const imageNode = row.imageNodeId ? nodesRef.current.find((node) => node.id === row.imageNodeId && node.type === CanvasNodeType.Image) : undefined;
-            return !imageNode?.metadata?.content && (!imageNode || !activeNodeIds.has(imageNode.id));
-        });
+        const targetRows = pendingStoryboardImageRows(rows, nodesRef.current, scriptNode.metadata?.generationBatches || []);
+        if (targetRows.some(row => !(row.imageGenerationPrompt || row.plotDescription).trim())) return message.warning("待生成镜头缺少画面描述或图片提示词");
         if (!targetRows.length) return message.info("所选分镜图已生成或正在生成");
         if (domainProjectId && !projectDefaults.data) return message.warning("尚未读取项目画幅，请稍后重试");
         const planned = targetRows.map(row => {
@@ -421,8 +417,13 @@ export function useCanvasStoryboard({
         if (models.some(model => !isAiConfigReady(effectiveConfig, model))) return navigateToSettings({ continueCreation: true });
         if (!await confirmGenerationSubmission(planned.length, models, "图片生成",
             storyboardCostTargets(effectiveConfig, "image", scriptNode, planned, nodesRef.current, connectionsRef.current, "", projectDefaults.data?.project))) return;
-        const targets = ensureScriptImageNodes(nodeId, targetRows.map((row) => row.id));
-        if (enqueueGenerationBatch(nodeId, "storyboard_image", targets.map((target) => ({ rowId: target.row.id, nodeId: target.node.id })))) message.success("分镜图已加入生成队列");
+        const latest = nodesRef.current.find(node => node.id === nodeId);
+        if (!latest) return;
+        const confirmedIds = new Set(targetRows.map(row => row.id));
+        const pending = pendingStoryboardImageRows((latest.metadata?.storyboard?.rows || []).filter(row => confirmedIds.has(row.id)), nodesRef.current, latest.metadata?.generationBatches || []);
+        if (!pending.length) return message.info("所选分镜图已生成或正在生成");
+        const targets = ensureScriptImageNodes(nodeId, pending.map(row => row.id));
+        if (enqueueGenerationBatch(nodeId, "storyboard_image", targets.map((target) => ({ rowId: target.row.id, nodeId: target.node.id })), { concurrency: 1 })) message.success("分镜图已加入队列，将按镜头顺序逐张生成");
     }, [connectionsRef, effectiveConfig, enqueueGenerationBatch, ensureScriptImageNodes, confirmGenerationSubmission, isAiConfigReady, message, nodesRef, domainProjectId, projectDefaults.data]);
 
     // MUJIANG:BEGIN

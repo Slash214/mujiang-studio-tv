@@ -181,6 +181,7 @@ type HTTPError struct {
 	Body                string
 	RetryAfter          time.Duration
 	IdempotencyReplayed bool
+	ImageReceipt        bool
 }
 
 type ResponseDecodeError struct {

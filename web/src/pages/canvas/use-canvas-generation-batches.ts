@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } fr
 import { App } from "antd";
 import { nanoid } from "nanoid";
 
-import { generationBatchStatus } from "@/lib/canvas/canvas-generation-batch";
+import { generationBatchStatus, nextGenerationBatchItems } from "@/lib/canvas/canvas-generation-batch";
 import { canvasNodeFailureView } from "@/lib/canvas/canvas-node-failure-view";
 import { buildGenerationConfig, createGenerationRetryContext, generationTaskMetadata, resetGenerationTaskMetadata } from "@/lib/canvas/canvas-project-generation";
 import { nodeRequiresFreshSubmission, nodeRequiresRegenerateConfirmation } from "@/lib/task-outcome";
@@ -153,19 +153,9 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
             for (const sourceNode of currentNodes) {
                 for (const batch of sourceNode.metadata?.generationBatches || []) {
                     if (batch.projectId !== scheduledProjectId || batch.status === "completed" || batch.status === "cancelled") continue;
-                    let batchAvailableSlots = batch.concurrency
-                        ? Math.max(0, batch.concurrency - batch.items.filter((item) => ["submitting", "queued", "running"].includes(item.status)).length)
-                        : Number.POSITIVE_INFINITY;
-                    for (const item of batch.items) {
-                        if (item.status !== "waiting" || availableSlots <= 0 || batchAvailableSlots <= 0) continue;
-                        const node = nodeById.get(item.nodeId);
-                        if (!node) continue;
-                        // 已绑定任务或已有成品的节点交给恢复/对账链路处理，绝不重复提交。
-                        if (node.metadata?.taskId || (node.metadata?.status === "success" && node.metadata.content)) continue;
-                        candidates.push({ batch, item });
-                        availableSlots -= 1;
-                        batchAvailableSlots -= 1;
-                    }
+                    const next = nextGenerationBatchItems(batch, availableSlots, nodeById);
+                    for (const item of next) candidates.push({ batch, item });
+                    availableSlots -= next.length;
                 }
             }
 

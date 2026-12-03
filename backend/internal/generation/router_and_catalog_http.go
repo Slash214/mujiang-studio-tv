@@ -37,6 +37,10 @@ func isImageRecoveryError(err error) bool {
 }
 
 func definiteImageThrottle(err error) bool {
+	var limit ImageGatewayLimit
+	if errors.As(err, &limit) {
+		return limit.Rejected && !isImageRecoveryError(err)
+	}
 	var upstream HTTPError
 	return !isImageRecoveryError(err) && errors.As(err, &upstream) && upstream.StatusCode == 429 && ClassifyHTTP(upstream.StatusCode, "", upstream.Body).Category == CategoryThrottled
 }
