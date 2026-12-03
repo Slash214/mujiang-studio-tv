@@ -660,7 +660,7 @@ func GenerationTargets(domain Domain, doc map[string]any, ids []string) ([]Gener
 				return nil, err
 			}
 		}
-		var metadata map[string]any
+		metadata := audioSelectionMetadata(kind, meta)
 		for _, key := range []string{"videoEditOperation", "videoOperation", "videoMiddleFrameTime", "videoReferenceOrder", "videoH3Options", "providerOptions"} {
 			if value, ok := meta[key]; ok && value != nil {
 				if metadata == nil {

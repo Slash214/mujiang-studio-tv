@@ -26,6 +26,7 @@ func (s *Service) TaskService() *localtask.Service { return s.taskDomain() }
 
 func (s *Service) taskDependencies() localtask.Dependencies {
 	return localtask.Dependencies{
+		ResolveAudioVoice:      s.taskAudioVoice(s.projectDomain()),
 		BindTranscriptionModel: s.bindTranscriptionModel,
 		Catalog:                taskCatalogAdapter{s},
 		Secrets:                taskSecretsAdapter{s},
