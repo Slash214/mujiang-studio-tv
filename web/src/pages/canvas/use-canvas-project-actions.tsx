@@ -310,11 +310,12 @@ export function useCanvasProjectActions({
             pasteCanvasAtPosition(position, {
                 shouldPreferCopiedNodes,
                 pasteCopiedNodes,
-                pasteSystemClipboard,
+                pasteSystemClipboard: (point, onMarker) => pasteSystemClipboard(point, undefined, onMarker),
+                restoreCopiedNodes: restoreCopiedNodesFromText,
                 warn: (content) => message.warning(content),
             });
         },
-        [message, pasteCopiedNodes, pasteSystemClipboard, shouldPreferCopiedNodes],
+        [message, pasteCopiedNodes, pasteSystemClipboard, restoreCopiedNodesFromText, shouldPreferCopiedNodes],
     );
 
     const mediaShareActions = useCanvasNodeMediaShareActions({

@@ -1,4 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { App } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ChevronDown, CircleUserRound, Crosshair, ImageIcon, Images, Plus, Search, X } from "lucide-react";
 
@@ -6,6 +7,9 @@ import { FloatingDock, type FloatingDockEntry } from "@/components/ui/aceternity
 import { AssetMediaPreview } from "@/components/asset-media-preview";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import { useCanvasOverlayLayer } from "@/components/canvas/canvas-overlay-layer";
+import { useCanvasProjectLink } from "@/components/canvas/canvas-project-link-context";
+import { projectAssetCoverStorageKey } from "@/lib/canvas/canvas-project-reference-assets";
+import type { ProjectAsset } from "@/services/api/projects";
 import { aceternityMotion } from "@/lib/aceternity-motion";
 import { canvasDockStyle } from "@/lib/canvas/canvas-aceternity-style";
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -16,7 +20,8 @@ import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
 export const CANVAS_IMAGE_ASSET_DND_TYPE = "application/x-infinite-canvas-image-asset";
 
-type TrayTab = "library" | "canvas";
+type TrayTab = "library" | "project" | "canvas";
+const NO_PROJECT_ASSETS: ProjectAsset[] = [];
 
 const TRAY_DEFAULT_HEIGHT = 520;
 const TRAY_MIN_HEIGHT = 400;
@@ -55,7 +60,12 @@ type CanvasAssetTrayProps = {
 
 export function CanvasAssetTray({ libraryAssets, canvasImages, showLibrary = true, activeNodeId, onInsertAsset, onFocusCanvasImage, libtvReadonlyDense = false }: CanvasAssetTrayProps) {
     const theme = canvasThemes[useActiveTheme()];
+    const { message } = App.useApp();
     const reducedMotion = useReducedMotion();
+    // 关联项目的画布：项目里的角色和素材也在这里，点一下放上当前画布。
+    const { projectAssets, insertProjectAssets } = useCanvasProjectLink();
+    const showProject = Boolean(insertProjectAssets);
+    const projectItems = showProject ? projectAssets || NO_PROJECT_ASSETS : NO_PROJECT_ASSETS;
     const { bringToFront, zIndex } = useCanvasOverlayLayer("asset-tray", "var(--z-panel)");
     const rootRef = useRef<HTMLDivElement>(null);
     const [open, setOpen] = useState(false);
@@ -69,6 +79,11 @@ export function CanvasAssetTray({ libraryAssets, canvasImages, showLibrary = tru
     const resizeHandleRef = useRef<{ element: HTMLButtonElement; pointerId: number } | null>(null);
     const query = keyword.trim().toLowerCase();
     const filteredAssets = useMemo(() => libraryAssets.filter((asset) => !query || [asset.title, ...(asset.tags || [])].join(" ").toLowerCase().includes(query)), [libraryAssets, query]);
+    const filteredProjectAssets = useMemo(() => projectItems.filter((asset) => !query || asset.title.toLowerCase().includes(query)), [projectItems, query]);
+    const insertProjectAsset = (asset: ProjectAsset) => {
+        void insertProjectAssets?.([asset]).catch((error) => message.error(error instanceof Error ? error.message : "项目资产没能放上画布"));
+    };
+    const totalCount = (showLibrary ? libraryAssets.length : 0) + projectItems.length + canvasImages.length;
     const filteredNodes = useMemo(() => canvasImages.filter((node) => {
         if (!query) return true;
         // Generated nodes can expose their useful search text through workflowTitle
@@ -162,8 +177,8 @@ export function CanvasAssetTray({ libraryAssets, canvasImages, showLibrary = tru
     }, []);
 
     useEffect(() => {
-        if (!showLibrary && tab === "library") setTab("canvas");
-    }, [showLibrary, tab]);
+        if ((!showLibrary && tab === "library") || (!showProject && tab === "project")) setTab("canvas");
+    }, [showLibrary, showProject, tab]);
 
     useEffect(() => {
         if (!open) return;
@@ -179,9 +194,9 @@ export function CanvasAssetTray({ libraryAssets, canvasImages, showLibrary = tru
     const dockItems: FloatingDockEntry[] = [
         {
             id: "asset-tray-toggle",
-            label: open ? "收起素材空间" : `打开素材空间，共 ${(showLibrary ? libraryAssets.length : 0) + canvasImages.length} 项`,
+            label: open ? "收起素材空间" : `打开素材空间，共 ${totalCount} 项`,
             displayLabel: libtvReadonlyDense ? "" : "资产管理",
-            icon: libtvReadonlyDense ? <CircleUserRound /> : <span className="relative"><Images /><span className="absolute -right-1.5 -top-1.5 min-w-3 rounded-full px-0.5 text-center text-[var(--fs-nano)] font-bold leading-3" style={{ background: theme.accent.primary, color: theme.accent.onPrimary }}>{(showLibrary ? libraryAssets.length : 0) + canvasImages.length}</span></span>,
+            icon: libtvReadonlyDense ? <CircleUserRound /> : <span className="relative"><Images /><span className="absolute -right-1.5 -top-1.5 min-w-3 rounded-full px-0.5 text-center text-[var(--fs-nano)] font-bold leading-3" style={{ background: theme.accent.primary, color: theme.accent.onPrimary }}>{totalCount}</span></span>,
             active: open,
             onClick: () => {
                 bringToFront();
@@ -214,8 +229,9 @@ export function CanvasAssetTray({ libraryAssets, canvasImages, showLibrary = tru
                             </motion.button>
                         </div>
 
-                        <div className={cn("relative grid gap-1 rounded-[var(--r-lg)] p-0.5", showLibrary ? "grid-cols-2" : "grid-cols-1")} style={{ background: theme.spatial.surface }}>
+                        <div className={cn("relative grid gap-1 rounded-[var(--r-lg)] p-0.5", showLibrary && showProject ? "grid-cols-3" : showLibrary || showProject ? "grid-cols-2" : "grid-cols-1")} style={{ background: theme.spatial.surface }}>
                             {showLibrary ? <TrayTabButton active={tab === "library"} label={`个人资产库 ${libraryAssets.length}`} theme={theme} onClick={() => setTab("library")} /> : null}
+                            {showProject ? <TrayTabButton active={tab === "project"} label={`项目资产 ${projectItems.length}`} theme={theme} onClick={() => setTab("project")} /> : null}
                             <TrayTabButton active={tab === "canvas"} label={`当前画布 ${canvasImages.length}`} theme={theme} onClick={() => setTab("canvas")} />
                         </div>
 
@@ -235,6 +251,16 @@ export function CanvasAssetTray({ libraryAssets, canvasImages, showLibrary = tru
                                     </div>
                                 ) : (
                                     <TrayEmpty text="没有匹配的资产" theme={theme} />
+                                )
+                            ) : showProject && tab === "project" ? (
+                                filteredProjectAssets.length ? (
+                                    <div className="space-y-1.5">
+                                        {filteredProjectAssets.map((asset) => (
+                                            <AssetTrayRow key={asset.id} title={asset.title || "未命名资产"} imageUrl="" storageKey={projectAssetCoverStorageKey(asset)} insertable motionEnabled={motionEnabled} onClick={() => insertProjectAsset(asset)} icon={<Plus className="size-3.5" />} />
+                                        ))}
+                                    </div>
+                                ) : (
+                                    <TrayEmpty text={projectItems.length ? "没有匹配的项目资产" : "项目里还没有角色或素材"} theme={theme} />
                                 )
                             ) : filteredNodes.length ? (
                                 <div className="space-y-1.5">

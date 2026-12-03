@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Image as ImageIcon, LoaderCircle, Music2, Play, UserRound } from "lucide-react";
 
 import { CachedResourceImage } from "@/components/cached-resource-image";
-import { canvasNodeForProjectAsset } from "@/lib/canvas/canvas-project-reference-assets";
+import { canvasNodeForProjectAsset, projectAssetCoverStorageKey } from "@/lib/canvas/canvas-project-reference-assets";
 import { ASSET_CATEGORY_LABELS } from "@/lib/asset-category";
 import type { ProjectAsset } from "@/services/api/projects";
 import type { CanvasNodeData } from "@/types/canvas";
@@ -61,10 +61,7 @@ export function StoryboardProjectAssetList({ assets, onPick }: { assets: Project
 }
 
 function ProjectAssetThumbnail({ asset }: { asset: ProjectAsset }) {
-    const cover = asset.character?.representations.find((item) => item.role === "turnaround_sheet")
-        || asset.character?.representations.find((item) => item.role === "primary")
-        || asset.character?.representations.find((item) => item.role === "front");
-    const storageKey = cover ? `resource:${cover.resourceId}` : asset.mediaType === "image" ? asset.storageKey : undefined;
+    const storageKey = projectAssetCoverStorageKey(asset);
     const fallback = asset.character ? <UserRound className="size-4" /> : asset.mediaType === "video" ? <Play className="size-4" /> : asset.mediaType === "audio" ? <Music2 className="size-4" /> : <ImageIcon className="size-4" />;
     if (!storageKey) return fallback;
     return <CachedResourceImage storageKey={storageKey} previewSize={128} alt="" loading="lazy" decoding="async" draggable={false} className="size-full object-cover" fallback={fallback} />;
