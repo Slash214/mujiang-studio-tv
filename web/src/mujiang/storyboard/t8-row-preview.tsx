@@ -18,7 +18,7 @@ export function T8RowPreview({row, script, nodes, connections, project, sequence
     const continuous = mode === "continuous";
     const segmentIndex = Math.max(0, sequence.findIndex(shot => shot.id === row.id));
     const video = nodes.find(node=>node.id===row.videoNodeId);
-    const settings = storyboardVideoNodePatch(video,row);
+    const settings = storyboardVideoNodePatch(video,row,{script,nodes});
     const {input} = t8RowInput(row,script,nodes,connections,project,{
         useEndAnchor:continuous, continuing:continuous && segmentIndex>0,
         firstFrameId:continuous ? (segmentIndex===0 ? row.imageNodeId : undefined) : settings.videoStartFrameNodeId,

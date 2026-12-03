@@ -63,15 +63,36 @@ export function storyboardVideoSecondsPatch(previousRow: StoryboardRow | undefin
     return Number(seconds) === row.durationSeconds ? {} : { seconds: String(row.durationSeconds) };
 }
 
-export function storyboardVideoSettings(config: AiConfig, node: CanvasNodeData | undefined, row: StoryboardRow) {
-    const patch = storyboardVideoNodePatch(node, row);
+export function storyboardVideoSettings(config: AiConfig, node: CanvasNodeData | undefined, row: StoryboardRow, scope?: StoryboardFrameScope) {
+    const patch = storyboardVideoNodePatch(node, row, scope);
     return { ...patch, model: row.videoModel || resolveStoryboardVideoModel(config, node, patch.videoStartFrameNodeId) };
 }
 
-export function storyboardVideoNodePatch(node: CanvasNodeData | undefined, row: StoryboardRow) {
+/** 判断残留首帧用的画布上下文：脚本节点的公共参考，以及当前画布节点（用来识别角色卡、已删除的节点）。 */
+export type StoryboardFrameScope = { script?: CanvasNodeData; nodes?: CanvasNodeData[] };
+
+function isStoryboardReferenceAsset(id: string, row: StoryboardRow, scope?: StoryboardFrameScope) {
+    const referenceIds = [
+        ...(scope?.script?.metadata?.storyboard?.referenceNodeIds ?? []),
+        ...(row.assetBindings ?? []).filter(binding => binding.role !== "motion").map(binding => binding.nodeId),
+        ...(row.characters ?? []).flatMap(character => character.characterImageNodeId ? [character.characterImageNodeId] : []),
+    ];
+    if (referenceIds.includes(id)) return true;
+    const metadata = scope?.nodes?.find(node => node.id === id)?.metadata;
+    return Boolean(metadata?.workflowKind === "character" || metadata?.characterAssetId || metadata?.characterSheetSourceId);
+}
+
+/**
+ * 首帧只能是用户明确选的图或本行「镜头 N · 分镜图」。节点上残留的首帧若是分镜参考资产（三视图/四宫格）
+ * 或已从画布删除，就作废并改用本行分镜图；返回值会写回节点，旧值随之清掉。
+ */
+export function storyboardVideoNodePatch(node: CanvasNodeData | undefined, row: StoryboardRow, scope?: StoryboardFrameScope) {
     const allround = workflowIdFromPluginModel(row.videoModel || node?.metadata?.model) === H3_ALLROUND_WORKFLOW_ID;
+    const stored = node?.metadata?.videoStartFrameNodeId;
+    const storedUsable = stored && !isStoryboardReferenceAsset(stored, row, scope) && (!scope?.nodes || scope.nodes.some(item => item.id === stored));
+    const rowFrame = row.imageNodeId && !(allround && isStoryboardReferenceAsset(row.imageNodeId, row, scope)) ? row.imageNodeId : undefined;
+    const frame = storedUsable ? stored : rowFrame;
     const referenceIds = (row.assetBindings ?? []).filter(binding => binding.role !== "motion").map(binding => binding.nodeId);
-    const frame = [node?.metadata?.videoStartFrameNodeId, row.imageNodeId].find(id => id && (!allround || !referenceIds.includes(id)));
     return {
         ...(row.videoModel ? { model: row.videoModel } : {}),
         videoStartFrameNodeId: frame,
