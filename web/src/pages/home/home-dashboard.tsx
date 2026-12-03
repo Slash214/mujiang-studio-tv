@@ -41,7 +41,7 @@ export function HomeDashboard({ projects, loading }: { projects: CanvasLibrarySu
             </nav>
 
             <section className="beeftv-home-section beeftv-recents">
-                <header className="beeftv-section-heading"><h2>最近项目</h2><Link to="/project">查看全部 <ArrowRight /></Link></header>
+                <header className="beeftv-section-heading"><h2>最近画布</h2><Link to="/canvas">查看全部 <ArrowRight /></Link></header>
                 <div className="beeftv-recent-grid">
                     {loading ? Array.from({ length: 4 }, (_, index) => <div className="beeftv-recent-card is-loading" key={index} />) : projects.length ? projects.map((project) => {
                         return <Link to={`/canvas/${project.id}`} className="beeftv-recent-card" key={project.id}>
