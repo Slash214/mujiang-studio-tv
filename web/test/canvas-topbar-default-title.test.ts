@@ -1,11 +1,7 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
+import { canvasWorkspaceDisplayTitle } from "@/lib/canvas/canvas-workspace-project";
 
-describe("BeefTV canvas top bar", () => {
-    test("maps the local project placeholder to the workspace label", () => {
-        const source = readFileSync(resolve(import.meta.dir, "../src/pages/canvas/project.tsx"), "utf8");
-        expect(source).toContain('workspaceProject?.title === "未命名项目" || !workspaceProject?.title ? "未命名工作区" : workspaceProject.title');
-        expect(source).toContain("项目库仍保留");
-    });
+test("画布顶栏为未命名画布显示项目名，独立画布显示工作区占位名", () => {
+    expect(canvasWorkspaceDisplayTitle("未命名项目", "既往")).toBe("既往");
+    expect(canvasWorkspaceDisplayTitle("未命名项目", undefined)).toBe("未命名工作区");
 });
