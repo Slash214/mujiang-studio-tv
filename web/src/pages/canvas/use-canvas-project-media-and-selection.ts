@@ -29,6 +29,7 @@ import { useCanvasRenderModel } from "./use-canvas-render-model";
 import { useCanvasResourceHandoff } from "./use-canvas-resource-handoff";
 import { useCanvasSelectionController } from "./use-canvas-selection-controller";
 import { useCanvasTimelineAssetInsert } from "./use-canvas-timeline-asset-insert";
+import { useStoryboardProjectAssets } from "./use-storyboard-project-assets";
 import { useCanvasUpscaleBatch } from "./use-canvas-upscale-batch";
 import type { useCanvasDocumentState } from "./use-canvas-document-state";
 import type { useCanvasGenerationOrchestration } from "./use-canvas-generation-orchestration";
@@ -186,6 +187,7 @@ export function useCanvasProjectMediaAndSelection({
         handleProjectAssetsInsert,
         openAssetsAtPosition,
     });
+    const { insertProjectAssets } = useStoryboardProjectAssets({ canvasId: projectId, linkedProjectId, detail: linkedProjectQuery.data, projectLoaded, readOnly, nodes, nodesRef, setNodes, insertPayloads: handleProjectAssetsInsert });
 
     const mediaTools = useCanvasMediaTools({
         pageUi,
@@ -527,6 +529,7 @@ export function useCanvasProjectMediaAndSelection({
         linkedProjectQuery,
         canvasContext,
         timelineAssetInsert,
+        insertProjectAssets,
         mediaTools,
         startUpscaleBatch,
         createUpscaleProcessingNode,

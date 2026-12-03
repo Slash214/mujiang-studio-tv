@@ -6,6 +6,7 @@ import { Link } from "react-router";
 
 import { resolveProjectCanvasStyle } from "@/lib/canvas/canvas-style-catalog";
 import { getProject, getProjectUnit, type ProjectDetail, type ProjectUnit } from "@/services/api/projects";
+import { projectReferenceAssets } from "@/lib/canvas/canvas-project-reference-assets";
 
 export const CANVAS_PROJECT_CHAPTER_DND_TYPE = "application/x-infinite-canvas-project-chapter";
 export type CanvasProjectChapterPayload = Pick<ProjectUnit, "id" | "title" | "position"> & { projectId: string; sourceText?: string };
@@ -31,7 +32,8 @@ export function CanvasProjectSidebar({ projectId, detail, onAddChapter, onLocate
     const projectQuery = useQuery({ queryKey: ["project", projectId], queryFn: () => getProject(projectId), enabled: Boolean(projectId) && !detail });
     const projectDetail = detail || projectQuery.data;
     const style = resolveProjectCanvasStyle(projectDetail?.project.stylePresetId, projectDetail?.project.styleProfileJson);
-    const mediaAssetCount = projectDetail?.assets.filter((asset) => asset.mediaType === "image" || asset.mediaType === "video").length || 0;
+    // 和「项目资产」弹窗同一条规则：角色卡和素材都算，否则只有角色的项目会显示 0。
+    const referenceAssetCount = projectReferenceAssets(projectDetail).length;
     const orderedUnits = useMemo(() => projectDetail?.units.slice().sort((left, right) => left.position - right.position) || [], [projectDetail?.units]);
     const visibleUnits = useMemo(() => {
         if (!deferredQuery) return orderedUnits.map((unit, index) => ({ unit, index }));
@@ -269,7 +271,7 @@ export function CanvasProjectSidebar({ projectId, detail, onAddChapter, onLocate
                 <button type="button" onClick={onOpenAssets} className="canvas-project-sidebar-assets-button flex h-9 w-full items-center gap-2 rounded-md border border-border/45 px-2 text-xs text-foreground/65 hover:border-[var(--workspace-accent)] hover:bg-[var(--workspace-accent-soft)]">
                     <Images className="size-3.5 text-foreground/42" />
                     <span className="flex-1 text-left">引用项目资产</span>
-                    <span className="rounded bg-foreground/[.06] px-1.5 py-0.5 text-[var(--fs-micro)] tabular-nums text-foreground/45">{mediaAssetCount.toLocaleString("zh-CN")}</span>
+                    <span className="rounded bg-foreground/[.06] px-1.5 py-0.5 text-[var(--fs-micro)] tabular-nums text-foreground/45">{referenceAssetCount.toLocaleString("zh-CN")}</span>
                 </button>
             </section>
 
