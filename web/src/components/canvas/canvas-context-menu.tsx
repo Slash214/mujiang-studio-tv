@@ -1,3 +1,4 @@
+import { isBoundCharacterImage } from "@/lib/canvas/canvas-node-semantics";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import {
@@ -74,6 +75,7 @@ type CanvasNodeContextMenuProps = {
     onDelete: () => void;
     onSaveAsset: () => void;
     onViewMedia: () => void;
+    onCharacterVoice?: () => void;
     onNodeInfo?: () => void;
     onEditText: () => void;
     onOpenDrawing: () => void;
@@ -127,6 +129,7 @@ export function CanvasNodeContextMenu({
     onDelete,
     onSaveAsset,
     onViewMedia,
+    onCharacterVoice,
     onNodeInfo,
     onEditText,
     onOpenDrawing,
@@ -321,6 +324,7 @@ export function CanvasNodeContextMenu({
                                                 onClick={() => runAction(onViewMedia)}
                                             />
                                             {storyboardMenuButton}
+                                            {isBoundCharacterImage(node) && onCharacterVoice ? <MenuButton icon={<AudioLines />} label="角色声音" onClick={() => runAction(onCharacterVoice)} /> : null}
                                             {onNodeInfo ? <MenuButton icon={<Tags />} label="节点信息与标签" onClick={() => runAction(onNodeInfo)} /> : null}
                                             {onSetAssetCategory ? <MenuButton icon={<Tags />} label="资产分类" chevron onClick={() => setCategoryOpen(true)} /> : null}
                                             <MenuButton icon={<Clipboard />} label="复制图片" disabled={!hasNodeContent && !node?.metadata?.storageKey} onClick={() => runAction(onCopyContent)} />
