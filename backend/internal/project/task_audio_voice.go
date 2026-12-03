@@ -1,4 +1,4 @@
-package app
+package project
 
 import (
 	"context"
@@ -8,11 +8,10 @@ import (
 	"infinite-canvas/backend/internal/modelcatalog"
 	"infinite-canvas/backend/internal/mujiang/elevenlabs"
 	"infinite-canvas/backend/internal/operations"
-	localproject "infinite-canvas/backend/internal/project"
 	localtask "infinite-canvas/backend/internal/task"
 )
 
-func (s *Service) taskAudioVoice(projects *localproject.Service) func(string, localtask.CreateRequest, map[string]any) error {
+func (s *Service) AudioVoiceAdmission(readConfig func() ([]byte, error), route func(operations.GenerationTarget) (map[string]any, error)) func(string, localtask.CreateRequest, map[string]any) error {
 	return func(userID string, req localtask.CreateRequest, input map[string]any) error {
 		cfg, _ := input["config"].(map[string]any)
 		meta, _ := input["metadata"].(map[string]any)
@@ -42,13 +41,13 @@ func (s *Service) taskAudioVoice(projects *localproject.Service) func(string, lo
 				cfg["channelId"] = channel
 			}
 		}
-		if err := projects.ResolveAudioVoice(context.Background(), userID, req.ProjectID, input, func(ctx context.Context, ids []string) ([]string, error) {
-			return elevenlabs.VerifyAccountVoices(ctx, ids, s.ReadLocalModelConfig)
+		if err := s.ResolveAudioVoice(context.Background(), userID, req.ProjectID, input, func(ctx context.Context, ids []string) ([]string, error) {
+			return elevenlabs.VerifyAccountVoices(ctx, ids, readConfig)
 		}); err != nil {
 			return err
 		}
 		if cfg["channelId"] == elevenlabs.ChannelID {
-			routed, err := s.assistantGenerationConfig(operations.GenerationTarget{Kind: "audio", ModelKey: elevenlabs.ChannelID + "::" + kernel.StringValue(cfg["model"])})
+			routed, err := route(operations.GenerationTarget{Kind: "audio", ModelKey: elevenlabs.ChannelID + "::" + kernel.StringValue(cfg["model"])})
 			if err != nil {
 				return err
 			}
