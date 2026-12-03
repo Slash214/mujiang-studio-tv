@@ -64,7 +64,7 @@ function mountHook() {
             cancelSelectionBox: noop,
             copySelectedNodes: noop,
             pasteCopiedNodes: () => { state.pasteCopied += 1; return true; },
-            restoreCopiedNodesFromText: () => false,
+            restoreCopiedNodesFromText: async () => false,
             shouldPreferCopiedNodes: () => state.preferCopied,
             pasteSystemClipboard: async () => { state.pasteSystem += 1; return true; },
             deleteNodes: noop,
@@ -183,6 +183,15 @@ describe("canvas clipboard keeps paste while focus sits on canvas controls", () 
         const result = paste(modalButton, "操作说明");
         await flush();
         expect(result.defaultPrevented).toBe(false);
+        expect(state.pasteSystem).toBe(0);
+    });
+
+    test("an explicit unavailable foreign marker never pastes cached nodes", async () => {
+        const button = new FakeElement("BUTTON", ["[data-canvas-no-zoom]"]);
+        state.preferCopied = true;
+        paste(button, "open-ai-canvas-nodes:missing");
+        await flush();
+        expect(state.pasteCopied).toBe(0);
         expect(state.pasteSystem).toBe(0);
     });
 

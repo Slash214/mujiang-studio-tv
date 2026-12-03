@@ -2,7 +2,7 @@ import { useEffect, type Dispatch, type SetStateAction } from "react";
 
 import { isTextEditableTarget } from "@/lib/backspace-navigation-guard";
 import { hasCanvasKeyboardHost, hasDeleteOverlay } from "@/lib/canvas/canvas-keyboard-scope";
-import { ownsCanvasClipboard } from "@/lib/canvas/canvas-clipboard";
+import { isCanvasNodeClipboardMarker, ownsCanvasClipboard } from "@/lib/canvas/canvas-clipboard";
 import type { CanvasNodeData } from "@/types/canvas";
 import type { CanvasPageUiStoreHook } from "@/stores/canvas/use-canvas-page-ui-store";
 
@@ -27,7 +27,7 @@ type UseCanvasKeyboardOptions = {
     cancelSelectionBox: () => void;
     copySelectedNodes: () => void;
     pasteCopiedNodes: () => boolean;
-    restoreCopiedNodesFromText: (value: string) => boolean;
+    restoreCopiedNodesFromText: (value: string) => Promise<boolean>;
     shouldPreferCopiedNodes: () => boolean;
     pasteSystemClipboard: (position?: undefined, clipboardEvent?: ClipboardEvent | null) => Promise<boolean> | boolean;
     deleteNodes: (ids: Set<string>) => void;
@@ -220,10 +220,10 @@ export function useCanvasKeyboard({
                 // 有些浏览器/焦点状态不会继续派发 paste 事件；内部节点复制必须有 keydown 兜底。
                 if (shouldPreferCopiedNodes()) {
                     event.preventDefault();
-                    if (pasteCopiedNodes()) return;
-                    void navigator.clipboard?.readText?.().then((text) => {
-                        if (restoreCopiedNodesFromText(text)) pasteCopiedNodes();
-                    }).catch(() => undefined);
+                    if (!globalThis.navigator?.clipboard?.readText) { pasteCopiedNodes(); return; }
+                    void navigator.clipboard.readText().then(async (text) => {
+                        if (!isCanvasNodeClipboardMarker(text) || await restoreCopiedNodesFromText(text)) pasteCopiedNodes();
+                    }, () => pasteCopiedNodes());
                 }
                 return;
             }
@@ -268,7 +268,11 @@ export function useCanvasKeyboard({
             // 节点标记写入失败或仍在写入时避开旧系统图片，其余情况保持系统内容优先。
             event.preventDefault();
             const text = event.clipboardData?.getData("text/plain") || "";
-            if (text && restoreCopiedNodesFromText(text) && pasteCopiedNodes()) return;
+            // 明确的标记只能粘贴它对应的那次复制。
+            if (isCanvasNodeClipboardMarker(text)) {
+                void restoreCopiedNodesFromText(text).then((found) => { if (found) pasteCopiedNodes(); });
+                return;
+            }
             if (shouldPreferCopiedNodes() && pasteCopiedNodes()) return;
             void (async () => {
                 const handled = await pasteSystemClipboard(undefined, event);
