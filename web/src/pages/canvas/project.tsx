@@ -534,7 +534,7 @@ function InfiniteCanvasPage() {
     });
 
     const { linkedProjectQuery, timelineAssetInsert, mediaTools, nodeOperations, nodeEditor, handleProjectFolderInsert, renderModel, dialogNode } = mediaSelection;
-    const projectAttach = useCanvasProjectAttach({ canvasId: projectId, canvasTitle: canvasWorkspaceDisplayTitle(workspaceProject?.title, linkedProjectQuery.data?.project.name), linkedProjectId: currentProject?.projectId, enabled: shortDramaEnabled && projectLoaded && !readOnly && !versions.preview, readOnly, openProjectAssets: timelineAssetInsert.openProjectAssets });
+    const projectAttach = useCanvasProjectAttach({ canvasId: projectId, canvasTitle: canvasWorkspaceDisplayTitle(workspaceProject?.title, linkedProjectQuery.data?.project.name), linkedProjectId: currentProject?.projectId, enabled: shortDramaEnabled && projectLoaded && !readOnly && !versions.preview, readOnly, openProjectAssets: timelineAssetInsert.openProjectAssets, projectDetail: linkedProjectQuery.data, insertProjectAssets: mediaSelection.insertProjectAssets });
     const { handleFrameToggle, toggleBatchExpanded } = nodeEditor;
     const { deleteNodes, setPrimaryVersion } = nodeOperations;
     const { nodeById, toolbarNode } = renderModel;
