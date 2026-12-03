@@ -67,7 +67,8 @@ func TestElevenLabsLibraryWorkflow(t *testing.T) {
 		case "/v1/text-to-voice/design":
 			calls++
 			if failure {
-				http.Error(w, secret, 429)
+				w.WriteHeader(401)
+				json.NewEncoder(w).Encode(gin.H{"detail": gin.H{"status": "missing_permissions", "message": secret + " lacks voice_generation"}})
 				return
 			}
 			var p map[string]string
@@ -184,7 +185,7 @@ func TestElevenLabsLibraryWorkflow(t *testing.T) {
 	}
 	input := gin.H{"description": desc, "previewText": "早上好", "confirmed": true}
 	failure = true
-	call("/design", input, 429, nil)
+	call("/design", input, 403, nil)
 	failure = false
 	var previews []elevenlabs.Preview
 	call("/design", input, 200, &previews)
@@ -197,6 +198,9 @@ func TestElevenLabsLibraryWorkflow(t *testing.T) {
 	}
 	okUsage := false
 	for _, l := range logs {
+		if l.Status == model.ApiCallStatusFailed && (l.StatusCode != 401 || l.ErrorCode != "missing_permissions" || !strings.Contains(l.Error, "voice_generation") || strings.Contains(l.Error, secret)) {
+			t.Fatalf("missing safe rejection diagnostics")
+		}
 		if strings.Contains(l.ResponseBody, secret) {
 			t.Fatal("credential logged")
 		}
