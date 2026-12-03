@@ -280,7 +280,7 @@ export function CanvasConfigComposer({ config: configProp, value, inputs, skillR
                         middleFrameSupported={middleFrameSupported}
                         referenceLabel="参考生成"
                         frameOptions={videoFrameOptions}
-                        referenceMode={(!middleFrameSupported && resolveVideoOperation(
+                        referenceMode={(!(middleFrameSupported && metadata?.videoMiddleFrameNodeId) && resolveVideoOperation(
                             inputSummary,
                             metadata?.videoEditOperation,
                             declaredOrOmniVideoCapability(globalConfig, effectiveModel),

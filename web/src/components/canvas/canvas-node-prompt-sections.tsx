@@ -51,6 +51,8 @@ export function promptPlaceholder(mode: CanvasGenerationMode, hasImageContent: b
 type VideoPromptToolsSectionProps = {
     node: CanvasNodeData;
     middleFrameSupported: boolean;
+    /** 全能参考模式不选首尾帧，隐藏帧选择。 */
+    framesHidden?: boolean;
     endFrameSupported: boolean;
     referenceOrderSupported: boolean;
     videoFrameOptions: Array<{ nodeId: string; label: string; title: string; previewUrl?: string }>;
@@ -62,6 +64,7 @@ type VideoPromptToolsSectionProps = {
 export function CanvasNodePromptVideoToolsSection({
     node,
     middleFrameSupported,
+    framesHidden = false,
     endFrameSupported,
     referenceOrderSupported,
     videoFrameOptions,
@@ -71,7 +74,7 @@ export function CanvasNodePromptVideoToolsSection({
 }: VideoPromptToolsSectionProps) {
     return (
         <>
-            {middleFrameSupported && videoFrameOptions.length > 0 ? (
+            {middleFrameSupported && !framesHidden && videoFrameOptions.length > 0 ? (
                 <CanvasVideoPromptTools
                     metadata={node.metadata}
                     frameOptions={videoFrameOptions}

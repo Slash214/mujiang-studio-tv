@@ -32,10 +32,16 @@ export function storyboardRowReferenceNodeIds(
     if (!includeFirstFrame && row.imageNodeId) referenceIds.delete(row.imageNodeId);
     referenceIds.delete(scriptNode.id);
     if (targetNodeId) referenceIds.delete(targetNodeId);
-    return Array.from(referenceIds).filter((nodeId) => {
+    // 图生视频：首帧只用本行「镜头 N · 分镜图」，排在第一位；角色三视图、场景四宫格等参考图不进视频请求，
+    // 否则图生视频工作流会把第一张参考图当首帧。用户手动连到视频节点的素材和音频仍保留。
+    const frameOnly = includeFirstFrame && row.imageNodeId ? row.imageNodeId : undefined;
+    const manualIds = new Set(targetNodeId ? connections.filter((connection) => !connection.relation && connection.toNodeId === targetNodeId).map((connection) => connection.fromNodeId) : []);
+    const ordered = frameOnly ? [frameOnly, ...Array.from(referenceIds).filter((nodeId) => nodeId !== frameOnly)] : Array.from(referenceIds);
+    return ordered.filter((nodeId) => {
         const node = nodes.find((candidate) => candidate.id === nodeId);
         if (!node) return false;
         if (targetType === CanvasNodeType.Image && (node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio)) return false;
+        if (frameOnly && nodeId !== frameOnly && !manualIds.has(nodeId) && node.type !== CanvasNodeType.Audio) return false;
         return true;
     });
 }

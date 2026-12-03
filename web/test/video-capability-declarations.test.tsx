@@ -127,7 +127,23 @@ describe("Video capability declarations & BeefTV route boundaries", () => {
                 onClose={() => {}}
             />,
         );
-        expect(agnesMidHtml).toContain("中间帧");
+        // 全能参考不选首尾帧：没选中间帧时不显示帧选择；切到首尾帧或已选中间帧时才显示。
+        expect(agnesMidHtml).not.toContain("中间帧");
+        const agnesMidHtmlFor = (metadata: Record<string, string>) => renderToStaticMarkup(
+            <CanvasConfigComposer
+                config={{ ...nextConfig, videoModel: "beeftv::omni-video" }}
+                value="镜头推进"
+                generationMode="video"
+                model="beeftv::omni-video"
+                metadata={{ model: "beeftv::omni-video", ...metadata }}
+                inputs={twoComposerInputs}
+                onChange={() => {}}
+                onMetadataChange={() => {}}
+                onClose={() => {}}
+            />,
+        );
+        expect(agnesMidHtmlFor({ videoEditOperation: "image_to_video" })).toContain("中间帧");
+        expect(agnesMidHtmlFor({ videoEditOperation: "reference_to_video", videoMiddleFrameNodeId: "img-1" })).toContain("中间帧");
 
         const h3MaxOffComposerHtml = renderToStaticMarkup(
             <CanvasConfigComposer

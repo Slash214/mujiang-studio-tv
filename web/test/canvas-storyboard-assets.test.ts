@@ -68,14 +68,21 @@ describe("storyboard target materializer", () => {
     const connections: CanvasConnection[] = [{ id: "manual-row-input", fromNodeId: "manual", toNodeId: "script", toHandleId: "row:row-1" }];
 
     it("combines stable bindings and preserves identity mentions across node order", () => {
-        const references = storyboardRowReferenceNodeIds(script, row, nodes, connections, true);
-        expect(references).toEqual(["project-style", "prop", "character", "manual", "first-frame"]);
+        const references = storyboardRowReferenceNodeIds(script, row, nodes, connections, false);
+        expect(references).toEqual(["project-style", "prop", "character", "manual"]);
         const content = storyboardComposerContent("快速跟拍", references, nodes);
-        expect(content).toBe("参考资产：@[node:project-style] @[node:prop] @[node:character] @[node:manual] @[node:first-frame]\n快速跟拍");
+        expect(content).toBe("参考资产：@[node:project-style] @[node:prop] @[node:character] @[node:manual]\n快速跟拍");
         expect(storyboardComposerContent("快速跟拍", references, [...nodes].reverse())).toBe(content);
 
         const withDirectManualInput = storyboardRowReferenceNodeIds(script, row, nodes, [...connections, { id: "direct", fromNodeId: "direct-manual", toNodeId: "target" }], false, "target");
         expect(withDirectManualInput).toContain("direct-manual");
+    });
+
+    it("sends only the row storyboard image, first, for image-to-video", () => {
+        // 图生视频工作流取第一张图当首帧：三视图、四宫格等参考资产不能进入视频请求。
+        expect(storyboardRowReferenceNodeIds(script, row, nodes, connections, true)).toEqual(["first-frame"]);
+        const direct: CanvasConnection = { id: "direct", fromNodeId: "direct-manual", toNodeId: "target" };
+        expect(storyboardRowReferenceNodeIds(script, row, nodes, [...connections, direct], true, "target")).toEqual(["first-frame", "direct-manual"]);
     });
 
     it("reconciles managed edges without deleting manual connections", () => {

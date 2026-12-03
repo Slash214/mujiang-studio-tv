@@ -40,6 +40,8 @@ export type ResolvedCharacterVoice = {
 
 export type NodeGenerationContext = {
     storyboardReferenceOnlyIds?: string[];
+    /** 图片与角色卡在参考栏里的先后（图片取 image.id，角色取节点 id）；角色主图展开后按它排回原位。 */
+    referenceInputOrder?: string[];
     prompt: string;
     characterReferenceBindings?: CharacterReferenceBinding[];
     boundMediaMentions?: BoundMediaMention[];
@@ -278,6 +280,7 @@ function computeNodeGenerationContext(
             imageCount: referenceImages.length,
             videoCount: referenceVideos.length,
             audioCount: referenceAudios.length,
+            referenceInputOrder: referenceInputOrder(connectedInputs),
             ...(preserveMediaBindings ? { imageReferenceTableReferences: tableReferences } : {}),
         } satisfies NodeGenerationContext,
         mentionInputs,
@@ -465,6 +468,7 @@ function buildComposerGenerationContext(
         imageCount: referenceImages.length,
         videoCount: referenceVideos.length,
         audioCount: referenceAudios.length,
+        referenceInputOrder: referenceInputOrder(selectedInputs),
         ...(preserveMediaBindings ? {
             boundMediaMentions: [...boundMediaMentions.values()],
         } : {}),
@@ -701,6 +705,10 @@ function readSkillInput(node: CanvasNodeData) {
     ]
         .filter(Boolean)
         .join("\n\n");
+}
+
+function referenceInputOrder(inputs: NodeGenerationInput[]) {
+    return inputs.flatMap((input) => (input.image ? [input.image.id] : input.character ? [input.nodeId] : []));
 }
 
 function generationLabel(type: NodeGenerationInput["type"] | "drawing", index: number) {

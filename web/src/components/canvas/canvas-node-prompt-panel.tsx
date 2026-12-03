@@ -199,11 +199,13 @@ export function CanvasNodePromptPanel({ config: configProp, projectId, node, isR
     const videoReferenceInputs = useMemo(() => activeReferences.flatMap((reference) => reference.kind === "skill" ? [] : [{ nodeId: reference.nodeId, type: reference.kind, title: reference.title }]), [activeReferences]);
     const selectedVideoFrames = [node.metadata?.videoStartFrameNodeId, node.metadata?.videoEndFrameNodeId, node.metadata?.videoMiddleFrameNodeId];
     const hasReferenceOrder = referenceOrderSupported && videoReferenceInputs.some((input) => ["image", "character", "video", "audio"].includes(input.type) && !selectedVideoFrames.includes(input.nodeId));
-    const hasVideoPromptTools = mode === "video" && !simpleMode && ((middleFrameSupported && videoFrameOptions.length > 0) || hasReferenceOrder);
+    const videoFramesHidden = videoModeState?.mode === "all" && !node.metadata?.videoMiddleFrameNodeId;
+    const hasVideoPromptTools = mode === "video" && !simpleMode && ((middleFrameSupported && !videoFramesHidden && videoFrameOptions.length > 0) || hasReferenceOrder);
     const renderVideoPromptTools = () => (
         <CanvasNodePromptVideoToolsSection
             node={node}
             middleFrameSupported={middleFrameSupported}
+            framesHidden={videoFramesHidden}
             endFrameSupported={endFrameSupported}
             referenceOrderSupported={referenceOrderSupported}
             videoFrameOptions={videoFrameOptions}
