@@ -4,6 +4,24 @@ import { inputTargets, outputNodeIds, setInput } from "./workflow.mjs";
 const kinds = { referenceImage: "image", referenceVideo: "video", referenceAudio: "audio", mask: "mask" };
 const slot = field => field.imageOrder > 0 ? field.imageOrder - 1 : field.sourceIndex ?? 0;
 
+export function frameInputs(images, usageSlot) {
+  const frameCount = usageSlot === "video_i2v" ? 1 : usageSlot === "video_fl2v" ? 2 : 0;
+  if (!frameCount) return images;
+
+  const refs = images.filter(image => image.role !== "mask");
+  if (!refs.some(image => image.role)) {
+    // Old callers supplied just the frame slots in order.
+    if (refs.length > frameCount) throw new Error("请明确指定视频首尾帧，无法从多张参考图判断帧位置");
+    return images;
+  }
+  const starts = refs.filter(image => image.role === "first_frame");
+  if (starts.length !== 1) throw new Error("请绑定一张有效的分镜首帧图");
+  if (frameCount === 1) return starts;
+  const ends = refs.filter(image => image.role === "last_frame");
+  if (ends.length !== 1) throw new Error("请绑定一张有效的视频尾帧图");
+  return [...starts, ...ends];
+}
+
 function canvasField(field, values) {
   if (kinds[field.source] || !values) return field;
   const id = field.nodeId + ":" + field.fieldName;

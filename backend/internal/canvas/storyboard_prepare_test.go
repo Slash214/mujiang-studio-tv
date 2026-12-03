@@ -138,18 +138,29 @@ func TestPrepareStoryboardKeepsPerRowReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, prepared, err := svc.PrepareUserCanvasStoryboard("owner", id, "script", StoryboardPreparation{RowIDs: rows, Image: map[string]any{"model": "image"}}, summary.Revision)
+	_, prepared, err := svc.PrepareUserCanvasStoryboard("owner", id, "script", StoryboardPreparation{RowIDs: rows, Image: map[string]any{"model": "image"}, Video: map[string]any{"model": "video"}}, summary.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
 	after, _ := svc.loadCanvasDoc("owner", id)
 	for i, shot := range prepared.Shots {
 		refs := map[string]bool{}
+		var videoImages []string
+		video := findCanvasNode(after, shot.VideoNodeID)["metadata"].(map[string]any)
+		if video["videoStartFrameNodeId"] != shot.ImageNodeID {
+			t.Fatalf("row %d: wrong video first frame %v", i, video["videoStartFrameNodeId"])
+		}
 		for _, raw := range after["connections"].([]any) {
 			edge := raw.(map[string]any)
+			if edge["toNodeId"] == shot.VideoNodeID && edge["fromNodeId"] != "script" {
+				videoImages = append(videoImages, edge["fromNodeId"].(string))
+			}
 			if edge["toNodeId"] == shot.ImageNodeID && edge["relation"] == "storyboard-asset-reference" {
 				refs[edge["fromNodeId"].(string)] = true
 			}
+		}
+		if !reflect.DeepEqual(videoImages, []string{shot.ImageNodeID}) {
+			t.Fatalf("row %d: unexpected video inputs %v", i, videoImages)
 		}
 		want := map[string]bool{"style": true}
 		if i == 0 {

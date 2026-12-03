@@ -4,7 +4,7 @@ import { prepareAllround } from "./lib/allround.mjs";
 import {oldSavedSegment} from "./lib/saved-segment.mjs";
 import {derivedId,isSequenceTask,queueSequence,querySequence} from "./lib/sequence-provider.mjs";
 import { missingNodeTypes, needsObjectInfo, prepareWorkflow } from "./lib/workflow.mjs";
-import { prepareSavedPrompt } from "./lib/saved.mjs";
+import { frameInputs, prepareSavedPrompt } from "./lib/saved.mjs";
 import { presets, applyVideoPreset, resolutionPreset } from "./lib/presets.mjs";
 const OBJECT_INFO_TTL = 5 * 60 * 1000;
 // 任务既不在队列也不在历史里，连续查到这么多次就当丢了（通常是 ComfyUI 重启过）。
@@ -153,7 +153,9 @@ async function preparePrompt(request, ctx) {
     return prepareAllround(request, await objectInfo(ctx, true), (ref, name) => upload(ctx, ref, name), ctx.signal);
   }
   const size = resolutionPreset(request);
-  const normalized = {...request, resolution: size.resolution, aspectRatio: size.aspectRatio};
+  // The host resolves canvas frame node IDs to protocol media roles before upload.
+  const images = frameInputs(request.images ?? [], preset.usageSlot);
+  const normalized = {...request, images, resolution: size.resolution, aspectRatio: size.aspectRatio};
   const raw = typeof saved.workflowJson === "string" ? JSON.parse(saved.workflowJson) : saved.workflowJson;
   const prepared = await prepare(ctx, raw);
   const ready = await prepareSavedPrompt(prepared, saved.fields ?? [], normalized, (reference, name) => upload(ctx, reference, name));

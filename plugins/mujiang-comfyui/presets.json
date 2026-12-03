@@ -120,6 +120,10 @@
       "builtinGraph": "workflows/moss-image-t2i.api.json",
       "capability": "image",
       "usageSlot": "image_t2i"
+    },
+    {
+      "id": "FL2V-首尾帧生视频",
+      "usageSlot": "video_fl2v"
     }
   ]
 }

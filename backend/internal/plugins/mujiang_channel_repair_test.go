@@ -33,3 +33,13 @@ func TestComfyRepairPreservesValidProfileAndReplacesWrongCapability(t *testing.T
 		}
 	}
 }
+
+func TestSavedFirstLastFrameProfileAcceptsBothFrameInputs(t *testing.T) {
+	provider := &protocol.ManifestProvider{ID: "local-provider", Auth: protocol.ManifestAuth{Type: "none"}}
+	profile := map[string]any{"model": "workflow", "capability": "video"}
+	repairComfyProfile(profile, "video", "video_fl2v", provider, map[string]any{})
+	video := profile["capabilityConfig"].(map[string]any)["video"].(map[string]any)
+	if video["defaultOperation"] != "image_to_video" || video["references"].(map[string]any)["maxImages"] != 2 {
+		t.Fatalf("FL2V must admit both frame slots: %#v", video)
+	}
+}
