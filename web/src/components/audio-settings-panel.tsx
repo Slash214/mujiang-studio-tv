@@ -37,7 +37,7 @@ export function AudioSettingsPanel({ config, onConfigChange, theme, showTitle = 
                 {showTitle ? <div className="text-lg font-semibold">音频设置</div> : null}
                 {profile.kind === "elevenlabs" ? (
                     <SettingGroup title="音色" color={theme.node.muted}>
-                        <p className="m-0 text-xs leading-[18px]" role="note">{ELEVENLABS_VOICE_SOURCE_LABEL}：把已绑定 ElevenLabs 音色的角色卡连到这个音频节点。没有绑定时，在角色卡的「声音」里选择或设计。</p>
+                        <p className="m-0 text-xs leading-[18px]" role="note">{ELEVENLABS_VOICE_SOURCE_LABEL}：把已绑定 ElevenLabs 音色的角色卡连到这个音频节点，或在节点上「直接选音色」。</p>
                     </SettingGroup>
                 ) : null}
                 {profile.showVoice ? (

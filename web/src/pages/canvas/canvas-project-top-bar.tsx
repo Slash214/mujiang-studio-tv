@@ -46,6 +46,8 @@ type CanvasTopBarProps = {
     onDuplicateCanvas?: (id: string) => void | Promise<void>;
     onDeleteCanvas?: (id: string) => void | Promise<void>;
     onDeleteProject: () => void;
+    /** 未关联项目的独立画布才提供。 */
+    onAttachProject?: () => void;
     onSave: () => void | Promise<void>;
     onForceSave: () => void;
     onImportImage: () => void;
@@ -94,6 +96,7 @@ export function CanvasTopBar({
     onDuplicateCanvas,
     onDeleteCanvas,
     onDeleteProject,
+    onAttachProject,
     onSave,
     onForceSave,
     onImportImage,
@@ -235,6 +238,7 @@ export function CanvasTopBar({
                                         { key: "export-project", label: "导出全部画布", onClick: () => void runExport(currentCanvasId, false) },
                                         { key: "export-canvas", label: "导出当前画布", onClick: () => void runExport(currentCanvasId, true) },
                                     ] : []),
+                                    ...(onAttachProject ? [{ key: "attach-project", label: "关联到项目", onClick: onAttachProject }] : []),
                                     { key: "delete", danger: true, label: "删除当前画布", onClick: onDeleteProject },
                                 ],
                             }}

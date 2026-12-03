@@ -1,4 +1,5 @@
 import { Modal } from "antd";
+import { CanvasAudioDirectVoice } from "./canvas-audio-direct-voice";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { ChevronDown, Link2, Maximize2, SlidersHorizontal } from "lucide-react";
@@ -448,13 +449,16 @@ export function CanvasNodePromptPanel({ config: configProp, projectId, node, isR
 
     const renderVideoToolStrip = () => (
         mode === "audio" ? (
-            <CanvasNodePromptAudioStrip
-                canAutoMention={canAutoMention}
-                autoLinkEnabled={autoLinkEnabled}
-                onAutoMention={() => updatePrompt(autoMentionedPrompt)}
-                onAutoLinkEnabledChange={setAutoLinkEnabled}
-                accent={monochromeAccent}
-            />
+            <>
+                <CanvasNodePromptAudioStrip
+                    canAutoMention={canAutoMention}
+                    autoLinkEnabled={autoLinkEnabled}
+                    onAutoMention={() => updatePrompt(autoMentionedPrompt)}
+                    onAutoLinkEnabledChange={setAutoLinkEnabled}
+                    accent={monochromeAccent}
+                />
+                <CanvasAudioDirectVoice metadata={node.metadata} config={config} characterCount={requirements.input?.characterCount ?? 0} onChange={(patch) => onConfigChange(node.id, patch)} />
+            </>
         ) : null
     );
 

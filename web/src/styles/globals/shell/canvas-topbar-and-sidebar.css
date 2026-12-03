@@ -579,6 +579,42 @@
         color: var(--foreground);
     }
 
+    .canvas-project-attach-banner {
+        position: absolute;
+        top: calc(var(--canvas-topbar-h) + 4px);
+        left: 50%;
+        z-index: var(--z-toolbar);
+        max-width: calc(100% - 32px);
+        transform: translateX(-50%);
+    }
+
+    .canvas-project-attach-banner-button {
+        display: inline-flex;
+        max-width: 100%;
+        align-items: center;
+        gap: 6px;
+        border: 1px solid color-mix(in srgb, var(--status-warning) 40%, var(--border));
+        border-radius: 999px;
+        background: var(--background);
+        padding: 6px 12px;
+        color: var(--user-ink);
+        font-size: 13px;
+        line-height: 20px;
+        text-align: left;
+        box-shadow: var(--shadow-sm);
+        cursor: pointer;
+        transition: border-color 0.15s ease, opacity 0.15s ease;
+    }
+
+    .canvas-project-attach-banner-button:hover {
+        border-color: var(--status-warning);
+    }
+
+    .canvas-project-attach-banner-button:focus-visible {
+        outline: 2px solid var(--workspace-accent);
+        outline-offset: 2px;
+    }
+
     @media (prefers-reduced-motion: reduce) {
         .canvas-project-sidebar-header a,
         .canvas-project-sidebar-header button,
@@ -586,7 +622,8 @@
         .canvas-project-sidebar-style-button,
         .canvas-project-sidebar-search,
         .canvas-project-sidebar-chapter-row,
-        .canvas-project-sidebar-assets-button {
+        .canvas-project-sidebar-assets-button,
+        .canvas-project-attach-banner-button {
             transition: none;
         }
     }

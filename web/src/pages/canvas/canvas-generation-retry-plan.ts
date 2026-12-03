@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { App } from "antd";
+import { resolveDirectVoice } from "@/lib/elevenlabs-direct-voice";
 
 import type { CanvasNodeGenerationMode } from "@/components/canvas/canvas-node-prompt-panel";
 import type { hydrateNodeGenerationContext } from "@/components/canvas/canvas-node-generation";
@@ -326,6 +327,8 @@ export function prepareAudioRetryConfig(params: {
             };
         }
     }
+    const directVoice = resolveDirectVoice(nextConfig.model, generationSourceNode.metadata, context.characterReferences.length);
+    if (directVoice && "voiceId" in directVoice) nextConfig = { ...nextConfig, audioVoice: directVoice.voiceId };
     return { config: nextConfig };
 }
 

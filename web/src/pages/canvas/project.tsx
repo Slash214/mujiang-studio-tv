@@ -11,7 +11,8 @@ import { CanvasOverlayLayerProvider } from "@/components/canvas/canvas-overlay-l
 import { usePersonalAssetLibrary } from "@/hooks/use-personal-asset-library";
 import { DEFAULT_DRAWING_ENGINE } from "@/lib/canvas/canvas-drawing-engine";
 import { getContextResourceNodes, buildCanvasAgentMentionReferences } from "@/lib/canvas/canvas-resource-references";
-import { listCanvasWorkspaceProjectCanvases } from "@/lib/canvas/canvas-workspace-project";
+import { canvasWorkspaceDisplayTitle, listCanvasWorkspaceProjectCanvases } from "@/lib/canvas/canvas-workspace-project";
+import { CanvasProjectLinkContext, useCanvasProjectAttach } from "./canvas-project-attach-entry";
 import { isEmbeddedRuntime } from "@/lib/embedded-runtime";
 import { persistCanvasTimeline, refreshLocalCanvasProjectIfChanged } from "@/services/local-workspace-repository";
 import { isLocalWorkspaceMode } from "@/services/workspace-mode";
@@ -533,6 +534,7 @@ function InfiniteCanvasPage() {
     });
 
     const { linkedProjectQuery, timelineAssetInsert, mediaTools, nodeOperations, nodeEditor, handleProjectFolderInsert, renderModel, dialogNode } = mediaSelection;
+    const projectAttach = useCanvasProjectAttach({ canvasId: projectId, canvasTitle: canvasWorkspaceDisplayTitle(workspaceProject?.title, linkedProjectQuery.data?.project.name), linkedProjectId: currentProject?.projectId, enabled: shortDramaEnabled && projectLoaded && !readOnly && !versions.preview, readOnly, openProjectAssets: timelineAssetInsert.openProjectAssets });
     const { handleFrameToggle, toggleBatchExpanded } = nodeEditor;
     const { deleteNodes, setPrimaryVersion } = nodeOperations;
     const { nodeById, toolbarNode } = renderModel;
@@ -569,6 +571,7 @@ function InfiniteCanvasPage() {
             >
                 跳转到画布主内容
             </a>
+            <CanvasProjectLinkContext.Provider value={projectAttach.linkContext}>
             <main ref={canvasMainRef} id="canvas-main" data-canvas-readonly={readOnly ? "true" : "false"} data-libtv-readonly-dense={searchParams.get("fixture") === "libtv-readonly-dense" ? "true" : "false"} tabIndex={-1} className="flex h-full min-h-0 overflow-hidden outline-none" style={{ background: resolvedCanvasAppearance.background, color: theme.node.text }}>
                 {!focusMode && !versions.preview && shortDramaEnabled && currentProject?.projectId ? (
                     <CanvasProjectSidebar projectId={currentProject.projectId} detail={linkedProjectQuery.data} onAddChapter={uploads.handleProjectChapterInsert} onLocateStyle={locateProjectStyleNode} onOpenAssets={() => timelineAssetInsert.openProjectAssets()} />
@@ -605,9 +608,7 @@ function InfiniteCanvasPage() {
                                     workflowsOpen={workflowLibraryOpen}
                                     assistantOpen={rightPanel === "assistant"}
                                     onToggleAssistant={internalAssistantEnabled ? toggleAssistant : undefined}
-                                    // LibTV 的画布工作区使用“未命名工作区”作为首屏默认标题；
-                                    // 项目库仍保留“未命名项目”，因此只在画布顶栏做显示层映射。
-                                    title={workspaceProject?.title === "未命名项目" || !workspaceProject?.title ? "未命名工作区" : workspaceProject.title}
+                                    title={canvasWorkspaceDisplayTitle(workspaceProject?.title, linkedProjectQuery.data?.project.name)}
                                     titleDraft={projectMenu.titleDraft}
                                     isTitleEditing={projectMenu.titleEditing}
                                     onTitleDraftChange={projectMenu.setTitleDraft}
@@ -625,6 +626,7 @@ function InfiniteCanvasPage() {
                                     onDuplicateCanvas={projectMenu.duplicateCanvas}
                                     onDeleteCanvas={projectMenu.requestDeleteCanvas}
                                     onDeleteProject={() => projectMenu.requestDeleteCanvas(projectId)}
+                                    onAttachProject={projectAttach.available ? projectAttach.openAttach : undefined}
                                     onSave={() => void saveCanvasProject()}
                                     onForceSave={confirmForceSaveCanvas}
                                     localOnly={localOnly}
@@ -650,6 +652,7 @@ function InfiniteCanvasPage() {
                                 />
                             ) : null}
 
+                            {!focusMode ? projectAttach.banner : null}{projectAttach.dialog}
                             {!focusMode && shortDramaGuide ? (
                                 <CanvasShortDramaGuide progress={shortDramaGuide.progress} collapsed={shortDramaGuide.collapsed} onToggle={shortDramaGuide.onToggle} onSkip={skipShortDramaGuide} onStepClick={activateShortDramaStep} />
                             ) : null}
@@ -767,7 +770,7 @@ function InfiniteCanvasPage() {
                         assistant={assistant}
                         continuation={assistantContinuation}
                         nodes={nodes}
-                        canvasTitle={workspaceProject?.title === "未命名项目" || !workspaceProject?.title ? "未命名工作区" : workspaceProject.title}
+                        canvasTitle={canvasWorkspaceDisplayTitle(workspaceProject?.title, linkedProjectQuery.data?.project.name)}
                         dockable={assistantDockable}
                         readOnly={readOnly}
                         selectedNodeIds={assistantSelectedNodeIds}
@@ -791,6 +794,7 @@ function InfiniteCanvasPage() {
                     onInstantiate={workflowInstances.add}
                 />
             </main>
+            </CanvasProjectLinkContext.Provider>
         </>
     );
 }

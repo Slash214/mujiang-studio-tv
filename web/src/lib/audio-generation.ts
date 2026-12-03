@@ -82,15 +82,21 @@ export type AudioSpeechProfile = {
 const OPENAI_SPEECH_VOICES = new Set(audioVoiceOptions.map((item) => item.value));
 const MINIMAX_SPEECH_VOICES = new Set(minimaxSpeechVoiceOptions.map((item) => item.value));
 
-export const ELEVENLABS_VOICE_SOURCE_LABEL = "音色来自连接的角色";
+export const ELEVENLABS_VOICE_SOURCE_LABEL = "音色来自连接的角色，或直接选择的音色";
+
+/** 缺音色时提示旁边给出「添加角色卡」「直接选音色」两个动作，按这个前缀识别。 */
+export const ELEVENLABS_MISSING_VOICE_ISSUE = "ElevenLabs 配音还没有音色";
 
 /** ElevenLabs Voice ID 的格式，与配音插件的校验一致。 */
 const ELEVENLABS_VOICE_ID = /^[A-Za-z0-9]{20}$/;
 
-/** ElevenLabs 配音提交前检查：必须连接一个已绑定 ElevenLabs 音色的角色卡。返回提示文案，可提交时返回空串。 */
-export function elevenLabsVoiceIssue(model: string, characterCount: number, voiceKey?: string) {
+/**
+ * ElevenLabs 配音提交前检查：连已绑音色的角色卡（优先），或未连角色卡时直接选一个音色。
+ * 返回提示文案，可提交时返回空串。
+ */
+export function elevenLabsVoiceIssue(model: string, characterCount: number, voiceKey?: string, hasDirectVoice = false) {
     if (audioSpeechKind(model) !== "elevenlabs") return "";
-    if (!characterCount) return "ElevenLabs 角色配音需要先把角色卡连到这个音频节点，音色来自角色绑定的 ElevenLabs 声音";
+    if (!characterCount) return hasDirectVoice ? "" : `${ELEVENLABS_MISSING_VOICE_ISSUE}：连接已绑定音色的角色卡，或直接选择一个音色`;
     if (!ELEVENLABS_VOICE_ID.test(voiceKey ?? "")) return "连接的角色还没有绑定 ElevenLabs 音色，请在角色卡的「声音」里选择或设计一个";
     return "";
 }

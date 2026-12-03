@@ -98,3 +98,10 @@ function compareCanvasCreationOrder(left: CanvasWorkspaceProjectRecord, right: C
     const created = left.createdAt.localeCompare(right.createdAt);
     return created || left.id.localeCompare(right.id);
 }
+
+/** 画布顶栏标题：优先画布名称，其次所属项目名称，都没有时才显示占位。 */
+export function canvasWorkspaceDisplayTitle(workspaceTitle?: string, linkedProjectName?: string) {
+    const own = workspaceTitle?.trim();
+    if (own && own !== "未命名项目") return own;
+    return linkedProjectName?.trim() || "未命名工作区";
+}
