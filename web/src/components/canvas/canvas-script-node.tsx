@@ -7,6 +7,7 @@ import { Clapperboard, Expand, Film, Grid3X3, Image as ImageIcon, ListTree, Merg
 
 import { CanvasResourceMentionTextarea } from "@/components/canvas/canvas-resource-mention-textarea";
 import { StoryboardAssetsCell } from "@/components/canvas/storyboard-assets-cell";
+import { StoryboardSplitProgress } from "@/components/canvas/storyboard-split-progress";
 import { ModelPicker } from "@/components/model-picker";
 import { hasConnectedStoryboardSourceText } from "@/lib/canvas/canvas-project-domain";
 import { buildGenerationConfig } from "@/lib/canvas/canvas-project-generation";
@@ -306,6 +307,9 @@ export function CanvasScriptNodeContent({
                 </Modal>
             ) : null}
             <StoryboardMiniPipeline pipeline={pipeline} theme={theme} rows={rows} />
+            {node.metadata?.status === "loading" && !batchSummary ? (
+                <StoryboardSplitProgress stage={taskFeedback || "正在创建任务"} startedAt={node.metadata.taskCreatedAt} color={theme.accent.primary} muted={theme.node.muted} background={theme.node.fill} style={{ top: STORYBOARD_HEADER_HEIGHT, height: tableHeight }} />
+            ) : null}
             <div className="storyboard-header-gutter grid h-9 shrink-0 items-center border-b text-xs font-semibold" style={{ borderColor: theme.node.stroke, color: theme.node.muted, gridTemplateColumns: SCRIPT_GRID_TEMPLATE }}>
                 <HeaderCell borderColor={theme.node.stroke} align="center">
                     序号

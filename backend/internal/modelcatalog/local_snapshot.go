@@ -21,6 +21,7 @@ type LocalChannelModel struct {
 	Capability               string
 	Protocol                 string
 	CapabilitySource         string
+	DefaultOptions           map[string]any
 	CapabilityConfig         any
 	ImageCapabilitiesVersion *string
 	VideoCapabilitiesVersion *string
@@ -76,6 +77,7 @@ func ParseLocalChannelModels(body []byte) []LocalChannelModel {
 				Capability               string          `json:"capability"`
 				Protocol                 string          `json:"protocol"`
 				CapabilitySource         string          `json:"capabilitySource"`
+				DefaultOptions           map[string]any  `json:"defaultOptions"`
 				CapabilityConfig         json.RawMessage `json:"capabilityConfig"`
 				ImageCapabilitiesVersion *string         `json:"imageCapabilitiesVersion"`
 				VideoCapabilitiesVersion *string         `json:"videoCapabilitiesVersion"`
@@ -101,6 +103,7 @@ func ParseLocalChannelModels(body []byte) []LocalChannelModel {
 				ChannelID: channel.ID, ChannelScope: scope, BaseURL: channel.BaseURL, Enabled: enabled,
 				Model: profile.Model, DisplayName: strings.TrimSpace(profile.DisplayName),
 				Capability: profile.Capability, Protocol: profile.Protocol,
+				DefaultOptions:           profile.DefaultOptions,
 				CapabilitySource:         strings.TrimSpace(profile.CapabilitySource),
 				VideoPricing:             profile.VideoPricing,
 				Pricing:                  profile.Pricing,

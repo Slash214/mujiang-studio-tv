@@ -4,8 +4,8 @@ import {
     buildCanvasStoryboardExecutionPrompt,
     composeStoryboardSourcePrompt,
     hasConnectedStoryboardSourceText,
-    storyboardRowsFromTask,
 } from "@/lib/canvas/canvas-project-domain";
+import { storyboardRowsFromTask } from "@/lib/canvas/canvas-storyboard-result";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { inspectStoryboardReadiness, resolveStoryboardGenerationContext } from "@/lib/canvas/canvas-storyboard-context";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
@@ -135,6 +135,7 @@ describe("storyboard generation context", () => {
         expect(prompt).toContain('"rows"');
 
         const parsed = storyboardRowsFromTask({
+            id: "task-1",
             resultJson: JSON.stringify({
                 mode: "text",
                 text: JSON.stringify({

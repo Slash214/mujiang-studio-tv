@@ -27,6 +27,21 @@ type GenerationTarget struct {
 // NormalizeGenerationTarget canonicalizes nil vs empty collections so legacy
 // persisted plans (`"referenceNodeIds": null` / `"parameters": null`) compare
 // equal to freshly built targets.
+// ApplyGenerationParameters translates persisted node settings to provider configuration.
+func (target GenerationTarget) ApplyGenerationParameters(config map[string]any) {
+	names := map[string]string{"seconds": "videoSeconds", "generateAudio": "videoGenerateAudio", "watermark": "videoWatermark", "draft": "videoDraft", "returnLastFrame": "videoReturnLastFrame", "arkPrivateAssetUpload": "videoArkPrivateAssetUpload"}
+	for key, value := range target.Parameters {
+		switch key {
+		case "videoStartFrameNodeId", "videoEndFrameNodeId", "videoMiddleFrameNodeId":
+			continue
+		}
+		if name := names[key]; name != "" {
+			key = name
+		}
+		config[key] = value
+	}
+}
+
 func NormalizeGenerationTarget(target GenerationTarget) GenerationTarget {
 	if target.Parameters == nil {
 		target.Parameters = map[string]string{}
@@ -634,7 +649,7 @@ func GenerationTargets(domain Domain, doc map[string]any, ids []string) ([]Gener
 			return nil, InvalidArg("missing_prompt", "制作素材缺少提示词或旁白文本")
 		}
 		parameters := map[string]string{}
-		for _, key := range []string{"size", "quality", "count", "transparentBackground", "seconds", "vquality", "generateAudio", "watermark", "audioVoice", "audioFormat", "audioSpeed", "audioPitch", "audioVolume", "audioInstructions", "videoStartFrameNodeId", "videoEndFrameNodeId", "videoMiddleFrameNodeId"} {
+		for _, key := range []string{"size", "quality", "count", "transparentBackground", "seconds", "vquality", "generateAudio", "watermark", "draft", "returnLastFrame", "arkPrivateAssetUpload", "audioVoice", "audioFormat", "audioSpeed", "audioPitch", "audioVolume", "audioInstructions", "videoStartFrameNodeId", "videoEndFrameNodeId", "videoMiddleFrameNodeId"} {
 			if v, ok := meta[key]; ok && v != nil {
 				parameters[key] = fmt.Sprint(v)
 			}
@@ -661,7 +676,7 @@ func GenerationTargets(domain Domain, doc map[string]any, ids []string) ([]Gener
 			}
 		}
 		metadata := audioSelectionMetadata(kind, meta)
-		for _, key := range []string{"videoEditOperation", "videoOperation", "videoMiddleFrameTime", "videoReferenceOrder", "videoH3Options", "providerOptions"} {
+		for _, key := range []string{"videoEditOperation", "videoOperation", "videoMiddleFrameTime", "videoReferenceOrder", "videoH3Options", "videoDraftTaskId", "videoCameraMoveId", "videoCameraMovePrompt", "returnLastFrame", "providerOptions"} {
 			if value, ok := meta[key]; ok && value != nil {
 				if metadata == nil {
 					metadata = map[string]any{}

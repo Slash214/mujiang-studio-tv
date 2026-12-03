@@ -8,6 +8,7 @@ import { setPluginHostNavigator } from "@/lib/plugins/plugin-host-runtime";
 import { usePluginSlot } from "@/lib/plugins/slot-registry";
 import { FullScreenLoader, WorkspaceRouteLoader } from "@/components/ui/aceternity/full-screen-loader";
 import { loadAgentsPage, loadAssetsPage, loadCanvasPage, loadCanvasProjectPage, loadHomePage, loadProjectDetailPage } from "@/lib/workspace-route-modules";
+import { projectRouteCanvasRedirect } from "@/lib/project-route";
 import { CanvasRefreshShell } from "@/pages/canvas/canvas-refresh-shell";
 import RouteErrorPage from "@/pages/route-error";
 
@@ -49,8 +50,8 @@ function WorkspaceLayout() {
 }
 
 function LocalAwareProjectRoute() {
-    const { projectId } = useParams();
-    if (projectId) return <Navigate to={`/canvas/${projectId}`} replace />;
+    const canvasRedirect = projectRouteCanvasRedirect(useParams());
+    if (canvasRedirect) return <Navigate to={canvasRedirect} replace />;
     return deferred(<ProjectDetailPage />);
 }
 

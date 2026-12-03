@@ -45,7 +45,8 @@ function ProjectSettingsSession({ detail, refreshProject }: ProjectDetailViewPro
     const [defaultImageModel, setDefaultImageModel] = useState(project.defaultImageModel || "");
     const [defaultVideoModel, setDefaultVideoModel] = useState(project.defaultVideoModel || "");
     const [styleDetail, setStyleDetail] = useState<CanvasStylePreset | null>(null);
-    const [stylePickerOpen, setStylePickerOpen] = useState(false);
+    // 画布侧栏「尚未设置画风」带 ?pick=style 进来时直接打开画风选择。
+    const [stylePickerOpen, setStylePickerOpen] = useState(() => new URLSearchParams(window.location.search).get("pick") === "style");
     const [styleEditorRequested, setStyleEditorRequested] = useState(false);
     const [archiveOpen, setArchiveOpen] = useState(false);
     const [coverPickerOpen, setCoverPickerOpen] = useState(false);

@@ -1,4 +1,5 @@
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
+import { applyStoryboardResultToNode, storyboardRowsFromTask } from "@/lib/canvas/canvas-storyboard-result";
 import { buildImageHistoryItemFromMetadata, snapshotNodeImageHistoryBeforeRegenerate, upsertCanvasImageHistory } from "@/lib/canvas/canvas-image-history";
 import { seedanceOutputWarning } from "@/lib/seedance-output-warning";
 import { fitNodeSize, nodeSizeFromRatio, VIDEO_NODE_MAX_SIZE } from "@/lib/canvas/canvas-node-size";
@@ -258,6 +259,10 @@ export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: 
         return { ...node, type: CanvasNodeType.Audio, metadata: applyGeneratedMediaResultMetadata(node, audioMetadata(audio), { prompt, ...completedTaskMetadata(task) }) };
     }
 
+    if (node.type === CanvasNodeType.Script) {
+        const storyboard = applyStoryboardResultToNode(node, storyboardRowsFromTask(task));
+        return { ...storyboard, metadata: { ...storyboard.metadata, prompt, ...completedTaskMetadata(task), status: "success" } };
+    }
     if (!result.text) throw new Error("后端任务没有返回文本");
     const nextTextMetadata: CanvasNodeMetadata = {
         ...node.metadata,

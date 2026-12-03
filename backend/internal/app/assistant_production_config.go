@@ -27,6 +27,9 @@ func (s *Service) assistantGenerationConfig(target operations.GenerationTarget) 
 			if profile.Protocol != "" {
 				config["interfaceType"] = profile.Protocol
 			}
+			if target.Kind == "video" && len(profile.DefaultOptions) > 0 {
+				config["videoProviderDefaults"] = profile.DefaultOptions
+			}
 			if profile.CapabilityConfig != nil {
 				config["capabilityConfig"] = profile.CapabilityConfig
 			}
@@ -55,19 +58,7 @@ func (s *Service) assistantGenerationConfig(target operations.GenerationTarget) 
 			}
 		}
 	}
-	for key, value := range target.Parameters {
-		switch key {
-		case "seconds":
-			key = "videoSeconds"
-		case "generateAudio":
-			key = "videoGenerateAudio"
-		case "watermark":
-			key = "videoWatermark"
-		case "videoStartFrameNodeId", "videoEndFrameNodeId", "videoMiddleFrameNodeId":
-			continue
-		}
-		config[key] = value
-	}
+	target.ApplyGenerationParameters(config)
 	if strings.TrimSpace(stringValue(config["count"])) == "" {
 		config["count"] = "1"
 	}

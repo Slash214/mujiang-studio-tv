@@ -135,26 +135,36 @@ export function CanvasProjectSidebar({ projectId, detail, onAddChapter, onLocate
                         <Settings2 className="size-3.5" />
                     </Link>
                 </div>
-                <button
-                    type="button"
-                    disabled={!style}
-                    onClick={onLocateStyle}
-                    className="canvas-project-sidebar-style-button group flex h-11 w-full items-center gap-2 rounded-md px-1.5 text-left hover:bg-surface-hover disabled:cursor-default disabled:hover:bg-transparent"
-                    title={style ? "定位画布中的项目画风节点" : "项目尚未设置画风"}
-                >
-                    {style ? (
+                {style ? (
+                    <button
+                        type="button"
+                        onClick={onLocateStyle}
+                        className="canvas-project-sidebar-style-button group flex h-11 w-full items-center gap-2 rounded-md px-1.5 text-left hover:bg-surface-hover"
+                        title="定位画布中的项目画风节点"
+                    >
                         <img src={style.imageUrl} alt="" width={48} height={32} className="h-8 w-12 shrink-0 rounded object-cover" />
-                    ) : (
+                        <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-medium">{style.title}</span>
+                            <span className="mt-0.5 block truncate text-[var(--fs-micro)] text-foreground/38">随项目设置自动同步</span>
+                        </span>
+                        <LocateFixed className="size-3.5 shrink-0 text-foreground/25 group-hover:text-[var(--workspace-accent)]" />
+                    </button>
+                ) : (
+                    <Link
+                        to={`/projects/${projectId}/settings?pick=style`}
+                        className="canvas-project-sidebar-style-button group flex h-11 w-full items-center gap-2 rounded-md px-1.5 text-left hover:bg-surface-hover"
+                        title="选择项目画风"
+                    >
                         <span className="grid h-8 w-12 shrink-0 place-items-center rounded border border-dashed border-border text-foreground/30">
                             <Palette className="size-3.5" />
                         </span>
-                    )}
-                    <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium">{style?.title || "尚未设置画风"}</span>
-                        <span className="mt-0.5 block truncate text-[var(--fs-micro)] text-foreground/38">{style ? "随项目设置自动同步" : "前往项目设置选择"}</span>
-                    </span>
-                    {style ? <LocateFixed className="size-3.5 shrink-0 text-foreground/25 group-hover:text-[var(--workspace-accent)]" /> : null}
-                </button>
+                        <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-medium">尚未设置画风</span>
+                            <span className="mt-0.5 block truncate text-[var(--fs-micro)] text-foreground/38">点击选择画风</span>
+                        </span>
+                        <ArrowUpRight className="size-3.5 shrink-0 text-foreground/25 group-hover:text-[var(--workspace-accent)]" />
+                    </Link>
+                )}
             </section>
 
             <section className="canvas-project-sidebar-chapters flex min-h-0 flex-1 flex-col">
@@ -163,11 +173,16 @@ export function CanvasProjectSidebar({ projectId, detail, onAddChapter, onLocate
                         <BookOpenText className="size-3.5" />
                         剧情章节 <span className="tabular-nums text-foreground/32">{orderedUnits.length.toLocaleString("zh-CN")}</span>
                     </span>
+                    <span className="flex items-center gap-0.5">
+                    <Link to={`/projects/${projectId}/chapters`} className="grid size-6 place-items-center rounded text-foreground/35 hover:bg-surface-hover hover:text-foreground" title="导入剧本 / 新建章节" aria-label="导入剧本 / 新建章节">
+                        <Plus className="size-3.5" />
+                    </Link>
                     {selectedId ? (
                         <button type="button" onClick={revealSelectedChapter} className="grid size-6 place-items-center rounded text-foreground/35 hover:bg-surface-hover hover:text-foreground" title="回到当前章节" aria-label="回到当前章节">
                             <Crosshair className="size-3.5" />
                         </button>
                     ) : null}
+                    </span>
                 </div>
                 <div className="shrink-0 px-2 pb-2">
                     <label className="canvas-project-sidebar-search flex h-8 items-center gap-1.5 rounded-md border border-border/75 bg-foreground/[.025] px-2 focus-within:border-[var(--workspace-accent)] focus-within:ring-2 focus-within:ring-[var(--workspace-accent-soft)]">
@@ -236,7 +251,16 @@ export function CanvasProjectSidebar({ projectId, detail, onAddChapter, onLocate
                             })}
                         </div>
                     ) : (
-                        <div className="px-2 py-8 text-center text-xs text-foreground/40">{orderedUnits.length ? "没有匹配的章节" : "暂无章节"}</div>
+                        orderedUnits.length ? (
+                            <div className="px-2 py-8 text-center text-xs text-foreground/40">没有匹配的章节</div>
+                        ) : (
+                            <div className="grid justify-items-center gap-2 px-2 py-8 text-center text-xs text-foreground/58">
+                                <span>还没有章节</span>
+                                <Link to={`/projects/${projectId}/chapters`} className="inline-flex h-7 items-center gap-1 rounded-md border border-border px-2.5 font-medium text-foreground hover:bg-surface-hover">
+                                    <Plus className="size-3.5" />导入剧本 / 新建章节
+                                </Link>
+                            </div>
+                        )
                     )}
                 </div>
             </section>

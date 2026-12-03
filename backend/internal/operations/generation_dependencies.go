@@ -36,7 +36,18 @@ func validateGenerationDependencies(doc map[string]any, nodes map[string]map[str
 		if targetKind == "" {
 			targetKind = nodeGenerationKind(nodes[target])
 		}
-		for _, id := range graph.references(target, targetKind) {
+		dependencies := graph.references(target, targetKind)
+		// A chosen frame still has to be ready even when a connected shelf
+		// supplies the media. All-reference mode deliberately ignores stale frames.
+		meta := dependencyMetadata(nodes[target])
+		if targetKind == "video" && dependencyString(meta, "videoEditOperation") != "reference_to_video" {
+			for _, field := range []string{"videoStartFrameNodeId", "videoEndFrameNodeId", "videoMiddleFrameNodeId"} {
+				if id := dependencyString(meta, field); id != "" {
+					dependencies = append(dependencies, id)
+				}
+			}
+		}
+		for _, id := range dependencies {
 			if !graph.ready(id, map[string]bool{}) || (id != target && batch[id]) {
 				failed = true
 				if !seen[id] {
@@ -122,12 +133,12 @@ func (g generationDependencyGraph) references(target, kind string) []string {
 	// Ordinary video inputs include all connected media. Image
 	// prompts with explicit references select only those references.
 	composerOnly := dependencyString(g.nodes[target], "type") == "config" && strings.TrimSpace(dependencyString(meta, "composerContent")) != ""
-	if kind == "video" && dependencyString(meta, "videoEditOperation") == "reference_to_video" {
+	if kind == "video" {
 		selected = append(append([]string{}, inputs...), selected...)
-	} else if (!explicit && !composerOnly) || kind == "video" {
+	} else if !explicit && !composerOnly {
 		selected = append(selected, inputs...)
 	}
-	if kind == "video" {
+	if kind == "video" && len(inputs) == 0 {
 		for _, field := range []string{"videoStartFrameNodeId", "videoEndFrameNodeId", "videoMiddleFrameNodeId"} {
 			if id := dependencyString(meta, field); id != "" {
 				selected = append(selected, id)
@@ -212,8 +223,6 @@ func (g generationDependencyGraph) materialized(id string) bool {
 		return dependencyString(state, "status") == "completed" && dependencyString(state, "resultStorageKey") != ""
 	case "colorgrade":
 		return g.colorGradeSource(id) != ""
-	case "audio":
-		return dependencyString(meta, "content") != ""
 	default:
 		return dependencyString(meta, "content") != "" || dependencyString(meta, "storageKey") != "" || g.label(id) == "文本"
 	}
