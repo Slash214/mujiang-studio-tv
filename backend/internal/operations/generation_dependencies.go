@@ -36,7 +36,18 @@ func validateGenerationDependencies(doc map[string]any, nodes map[string]map[str
 		if targetKind == "" {
 			targetKind = nodeGenerationKind(nodes[target])
 		}
-		for _, id := range graph.references(target, targetKind) {
+		dependencies := graph.references(target, targetKind)
+		// A chosen frame still has to be ready even when a connected shelf
+		// supplies the media. All-reference mode deliberately ignores stale frames.
+		meta := dependencyMetadata(nodes[target])
+		if targetKind == "video" && dependencyString(meta, "videoEditOperation") != "reference_to_video" {
+			for _, field := range []string{"videoStartFrameNodeId", "videoEndFrameNodeId", "videoMiddleFrameNodeId"} {
+				if id := dependencyString(meta, field); id != "" {
+					dependencies = append(dependencies, id)
+				}
+			}
+		}
+		for _, id := range dependencies {
 			if !graph.ready(id, map[string]bool{}) || (id != target && batch[id]) {
 				failed = true
 				if !seen[id] {
