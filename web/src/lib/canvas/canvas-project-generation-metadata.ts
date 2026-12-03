@@ -300,6 +300,7 @@ export function buildVideoGenerationMetadata(
     context?: {
         referenceImages: ReferenceImage[];
         storyboardReferenceOnlyIds?: string[];
+        storyboardFrameNodeId?: string;
         referenceVideos: ReferenceVideo[];
         referenceAudios: ReferenceAudio[];
         characterReferences?: Array<unknown>;
@@ -337,9 +338,13 @@ export function buildVideoGenerationMetadata(
         ? connectedImages.find(image => (image.id === requestedFrame || image.sourceNodeId === requestedFrame)
             && !referenceOnly.includes(image.id) && !referenceOnly.includes(image.sourceNodeId ?? ""))?.id
         : undefined;
-    const storedStartFrame = nonFrameMediaAttached || (metadata?.videoStartFrameNodeId && !referenceImageIds.has(metadata.videoStartFrameNodeId))
+    // 残留首帧是分镜参考资产（三视图/四宫格）或已不在当前参考里时作废，分镜行改用本行「镜头 N · 分镜图」。
+    const isReferenceOnly = (id: string) => referenceOnly.includes(id) || connectedImages.some(image => image.id === id && referenceOnly.includes(image.sourceNodeId ?? ""));
+    const usableFrame = (id: string | undefined) => (id && referenceImageIds.has(id) && !isReferenceOnly(id) ? id : undefined);
+    const storyboardFrame = usableFrame(context?.storyboardFrameNodeId);
+    const storedStartFrame = nonFrameMediaAttached
         ? undefined
-        : metadata?.videoStartFrameNodeId;
+        : usableFrame(metadata?.videoStartFrameNodeId) ?? storyboardFrame;
     const storedEndFrame = !endFrameSupported || nonFrameMediaAttached || (metadata?.videoEndFrameNodeId && !referenceImageIds.has(metadata.videoEndFrameNodeId))
         ? undefined
         : metadata?.videoEndFrameNodeId;
@@ -448,4 +453,12 @@ export { buildGenerationConfig, resolveCanvasGenerationModel } from "./canvas-ge
 export function supportsVideoReferenceAudio(config: AiConfig) {
     const interfaceType = resolveModelRequestConfig(config, config.model).interfaceType;
     return interfaceType === "newapi-channel-1" || interfaceType === "newapi-channel-2" || isSeedanceVideoConfig(config);
+}
+
+/** 生成时作废的残留首尾帧（分镜参考资产、已断开的图、全能参考模式下的旧值）要从节点上清掉，避免下次再被选中。 */
+export function staleVideoFramePatch(stored: CanvasNodeMetadata | undefined, resolved: CanvasNodeMetadata): Partial<CanvasNodeMetadata> | undefined {
+    const patch: Partial<CanvasNodeMetadata> = {};
+    if (stored?.videoStartFrameNodeId && stored.videoStartFrameNodeId !== resolved.videoStartFrameNodeId) patch.videoStartFrameNodeId = resolved.videoStartFrameNodeId;
+    if (stored?.videoEndFrameNodeId && stored.videoEndFrameNodeId !== resolved.videoEndFrameNodeId) patch.videoEndFrameNodeId = resolved.videoEndFrameNodeId;
+    return Object.keys(patch).length ? patch : undefined;
 }

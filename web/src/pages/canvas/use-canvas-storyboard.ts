@@ -432,7 +432,7 @@ export function useCanvasStoryboard({
         try {
             await Promise.all((source.metadata?.storyboard?.rows || []).filter(row => !rowIds?.length || rowIds.includes(row.id)).map(async row => {
                 const video = nodesRef.current.find(n => n.id === row.videoNodeId);
-                const settings = storyboardVideoSettings(effectiveConfig,video,row);
+                const settings = storyboardVideoSettings(effectiveConfig,video,row,{script:source,nodes:nodesRef.current});
                 if (workflowIdFromPluginModel(settings.model) !== H3_ALLROUND_WORKFLOW_ID) return;
                 if (domainProjectId && !projectDefaults.data) throw new Error("尚未读取项目画风，请稍后重试");
                 const inputs = t8RowInput(row,source,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,
@@ -444,7 +444,7 @@ export function useCanvasStoryboard({
                 const row = latest?.metadata?.storyboard?.rows.find(item=>item.id===id);
                 if (!latest || !row) throw new Error("分镜已删除，请检查后重新提交");
                 const video = nodesRef.current.find(n=>n.id===row.videoNodeId);
-                const settings = storyboardVideoSettings(effectiveConfig,video,row);
+                const settings = storyboardVideoSettings(effectiveConfig,video,row,{script:latest,nodes:nodesRef.current});
                 const current = t8RowInput(row,latest,nodesRef.current,connectionsRef.current,projectDefaults.data?.project,
                     {firstFrameId:settings.videoStartFrameNodeId,aspectRatio:video?.metadata?.size,seconds:Number(settings.seconds)});
                 if (workflowIdFromPluginModel(settings.model)!==H3_ALLROUND_WORKFLOW_ID || JSON.stringify(current)!==JSON.stringify(previous.inputs))
@@ -466,7 +466,7 @@ export function useCanvasStoryboard({
             const prompt = compiled?.prompt ?? (row.videoMotionPrompt || row.plotDescription).trim();
             const existingIndex = row.videoNodeId ? nextNodes.findIndex((node) => node.id === row.videoNodeId && node.type === CanvasNodeType.Video) : -1;
             const existing = existingIndex >= 0 ? nextNodes[existingIndex] : undefined;
-            const settings = storyboardVideoNodePatch(existing, row);
+            const settings = storyboardVideoNodePatch(existing, row, { script: scriptNode, nodes: nextNodes });
             const pictures = compiled ? [...new Set([...(settings.videoStartFrameNodeId ? [settings.videoStartFrameNodeId] : []), ...compiled.inputs.referenceIds])] : undefined;
             const t8Metadata = compiled ? {
                 t8StoryboardPrompt:prompt, promptTemplateOperation:undefined, promptTemplateVariables:undefined,
@@ -523,7 +523,7 @@ export function useCanvasStoryboard({
             if (selected && !selected.has(row.id)) return [];
             const video = nodes.find((node) => node.id === row.videoNodeId && node.type === CanvasNodeType.Video);
             if (video && (video.metadata?.content || active.has(video.id))) return [];
-            const settings = storyboardVideoSettings(effectiveConfig,video,row);
+            const settings = storyboardVideoSettings(effectiveConfig,video,row,{script,nodes});
             const hasCuts = row.subShots?.length && workflowIdFromPluginModel(settings.model) === H3_ALLROUND_WORKFLOW_ID;
             return hasCuts || (row.videoMotionPrompt || row.plotDescription).trim() ? [{row,settings}] : [];
         });

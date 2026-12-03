@@ -40,6 +40,8 @@ export type ResolvedCharacterVoice = {
 
 export type NodeGenerationContext = {
     storyboardReferenceOnlyIds?: string[];
+    /** 分镜行的「镜头 N · 分镜图」：图生视频残留首帧作废时的唯一回退首帧。 */
+    storyboardFrameNodeId?: string;
     /** 图片与角色卡在参考栏里的先后（图片取 image.id，角色取节点 id）；角色主图展开后按它排回原位。 */
     referenceInputOrder?: string[];
     prompt: string;
@@ -167,7 +169,7 @@ export function buildNodeGenerationContext(
         if (row) {
             const referenceIds = [...(script?.referenceNodeIds ?? []), ...(row.assetBindings ?? []).filter(binding => binding.role !== "motion").map(item => item.nodeId),
                 ...(row.characters ?? []).flatMap(character => character.characterImageNodeId ? [character.characterImageNodeId] : [])];
-            return { ...context, storyboardReferenceOnlyIds: referenceIds };
+            return { ...context, storyboardReferenceOnlyIds: referenceIds, storyboardFrameNodeId: row.imageNodeId };
         }
     }
     return context;
