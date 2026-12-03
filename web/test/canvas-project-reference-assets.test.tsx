@@ -44,6 +44,16 @@ describe("拆分结果的角色名对上项目角色（走查 #15）", () => {
         expect(matched.map((item) => item.asset.id)).toEqual(["lynn"]);
     });
 
+    test("唯一正式名优先，重名和共享别名均留给人工", () => {
+        const pool = projectCharacterIdentities({ ...turing, assets: [
+            character("one", "一号", ["林恩", "共同"]), character("two", "林恩", ["共同"]),
+            character("three", "张三"), character("four", "张三"),
+        ] });
+        const rows = [createStoryboardRow(1, { characters: ["共同", "张三", "林恩"].map((characterName) => ({ characterName })) })];
+        expect(matchStoryboardRowCharacters(rows, pool).rows[0].characters.map((ref) => ref.characterAssetId)).toEqual([undefined, undefined, "two"]);
+        expect(matchStoryboardRowCharacters(rows, pool, new Set(["one"])).rows).toBe(rows);
+    });
+
     test("已经绑定的角色不被改写；没有可匹配项时原样返回", () => {
         const rows = [createStoryboardRow(1, { characters: [{ characterName: "林恩", characterAssetId: "other", characterVersionId: "other-v3" }, { characterName: "路人甲" }] })];
         const result = matchStoryboardRowCharacters(rows, characters);

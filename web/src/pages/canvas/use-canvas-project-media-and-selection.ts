@@ -187,7 +187,7 @@ export function useCanvasProjectMediaAndSelection({
         handleProjectAssetsInsert,
         openAssetsAtPosition,
     });
-    const { insertProjectAssets } = useStoryboardProjectAssets({ detail: linkedProjectQuery.data, projectLoaded, readOnly, nodes, nodesRef, setNodes, insertPayloads: handleProjectAssetsInsert });
+    const { insertProjectAssets } = useStoryboardProjectAssets({ canvasId: projectId, linkedProjectId, detail: linkedProjectQuery.data, projectLoaded, readOnly, nodes, nodesRef, setNodes, insertPayloads: handleProjectAssetsInsert });
 
     const mediaTools = useCanvasMediaTools({
         pageUi,

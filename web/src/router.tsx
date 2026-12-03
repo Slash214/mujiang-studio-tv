@@ -7,7 +7,7 @@ import { syncActiveClientPlugins } from "@/lib/plugins/plugin-client-loader";
 import { setPluginHostNavigator } from "@/lib/plugins/plugin-host-runtime";
 import { usePluginSlot } from "@/lib/plugins/slot-registry";
 import { FullScreenLoader, WorkspaceRouteLoader } from "@/components/ui/aceternity/full-screen-loader";
-import { loadAgentsPage, loadAssetsPage, loadCanvasPage, loadCanvasProjectPage, loadHomePage, loadProjectDetailPage } from "@/lib/workspace-route-modules";
+import { loadAgentsPage, loadAssetsPage, loadCanvasPage, loadCanvasProjectPage, loadHomePage, loadProjectDetailPage, loadProjectsPage } from "@/lib/workspace-route-modules";
 import { projectRouteCanvasRedirect } from "@/lib/project-route";
 import { CanvasRefreshShell } from "@/pages/canvas/canvas-refresh-shell";
 import RouteErrorPage from "@/pages/route-error";
@@ -20,6 +20,7 @@ const CanvasProjectPage = lazy(loadCanvasProjectPage);
 const NotFound = lazy(() => import("@/pages/not-found"));
 const PluginsPage = lazy(() => import("@/pages/plugins"));
 const ProjectDetailPage = lazy(loadProjectDetailPage);
+const ProjectsPage = lazy(loadProjectsPage);
 const SettingsPage = lazy(() => import("@/pages/settings"));
 const SkillsPage = lazy(() => import("@/pages/skills"));
 const UserLayout = lazy(() => import("@/layouts/user-layout"));
@@ -138,15 +139,15 @@ export const router = createWorkspaceRouter([
             },
             { path: "/settings", element: deferred(<SettingsPage />) },
             { path: "/agents", element: deferred(<AgentsPage />) },
+            // 项目库：按短剧项目列出（章节、画布、资产进度），新建项目走「名称 → 画幅 → 画风 → 导入剧本」。
+            // 画布库仍在 /canvas。单数 `/project` 是旧入口，渲染同一个项目库。
             {
                 path: "/projects",
-                element: deferred(<CanvasPage />),
+                element: deferred(<ProjectsPage />),
             },
-            // LibTV 使用单数 `/project` 作为项目库入口；直接渲染本地项目库，
-            // 保留原始 URL，避免像素复刻时出现一次重定向造成的布局/加载闪烁。
             {
                 path: "/project",
-                element: deferred(<CanvasPage />),
+                element: deferred(<ProjectsPage />),
             },
             {
                 path: "/projects/:projectId",
