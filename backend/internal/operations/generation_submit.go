@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -215,7 +214,7 @@ func BuildGenerationOrderTargetViews(domain Domain, targets []GenerationTarget) 
 	return views
 }
 
-const generationSubmitParams = `{"type":"object","properties":{"canvasId":{"type":"string"},"proposalId":{"type":"string"},"orderId":{"type":"string"},"nodeIds":{"type":"array","items":{"type":"string"},"minItems":1},"kind":{"type":"string","enum":["image","video","audio","mixed"]},"expectedRevision":{"type":"integer","minimum":1},"expectedModelConfigRevision":{"type":"integer","minimum":0}},"required":["canvasId","nodeIds"]}`
+const generationSubmitParams = `{"type":"object","properties":{"confirmed":{"type":"boolean"},"canvasId":{"type":"string"},"proposalId":{"type":"string"},"orderId":{"type":"string"},"nodeIds":{"type":"array","items":{"type":"string"},"minItems":1},"kind":{"type":"string","enum":["image","video","audio","mixed"]},"expectedRevision":{"type":"integer","minimum":1},"expectedModelConfigRevision":{"type":"integer","minimum":0}},"required":["canvasId","nodeIds"]}`
 
 // generationAdmissionMode 区分两种付费受理。参数、校验和审批流程相同，
 // 只有节点旧结果的释放规则不同（见 generation_resubmit.go）。
@@ -237,6 +236,7 @@ func opGenerationSubmit(ctx *Context, raw json.RawMessage) (any, error) {
 
 func admitGeneration(ctx *Context, raw json.RawMessage, mode generationAdmissionMode) (any, error) {
 	var args struct {
+		Confirmed                   bool     `json:"confirmed"`
 		CanvasID                    string   `json:"canvasId"`
 		ProposalID                  string   `json:"proposalId"`
 		OrderID                     string   `json:"orderId"`
@@ -252,7 +252,8 @@ func admitGeneration(ctx *Context, raw json.RawMessage, mode generationAdmission
 	if proposalID == "" {
 		proposalID = strings.TrimSpace(args.OrderID)
 	}
-	external := ctx.Caller.Kind == CallerExternal && !ctx.Caller.ReadOnly
+	owner := mode == generationSubmit && args.Confirmed && ctx.TurnID == "" && isLocalOwner(ctx)
+	external := owner || (ctx.Caller.Kind == CallerExternal && !ctx.Caller.ReadOnly)
 	if !external && ctx.TurnID == "" {
 		return nil, PermissionDenied("production_authorization_required", "请先确认本次制作方案")
 	}
@@ -261,6 +262,15 @@ func admitGeneration(ctx *Context, raw json.RawMessage, mode generationAdmission
 	}
 	approvalMode := ctx.Caller.EffectiveApprovalMode()
 	orderRecorder, hasOrderRecorder := ctx.Domain.(GenerationOrderRecorder)
+	if owner {
+		if proposalID != "" {
+			return nil, InvalidArg("unexpected_order", "直接确认请使用 operationId，不传已有生成单")
+		}
+		if !hasOrderRecorder {
+			return nil, Unsupported("generation_unavailable", "无法记录已确认的生成单")
+		}
+		approvalMode = ApprovalModeAuto
+	}
 	var existingOrder *GenerationOrder
 	if external {
 		if ctx.OperationID == "" {
@@ -401,7 +411,7 @@ func admitGeneration(ctx *Context, raw json.RawMessage, mode generationAdmission
 	}
 	if external {
 		var estimatedCNY *float64
-		if db := ctx.DB(); db != nil && !(approvalMode == ApprovalModeAsk && existingOrder != nil && existingOrder.IsOwnerConfirmed()) {
+		if db := ctx.DB(); !owner && db != nil && !(approvalMode == ApprovalModeAsk && existingOrder != nil && existingOrder.IsOwnerConfirmed()) {
 			est, guardErr := CheckExternalGenerationGuardrail(db, ctx.Domain, ctx.UserID, nodes, targets, time.Now())
 			if guardErr != nil {
 				return nil, guardErr
@@ -422,6 +432,10 @@ func admitGeneration(ctx *Context, raw json.RawMessage, mode generationAdmission
 		if hasOrderRecorder {
 			now := time.Now().UTC().Format(time.RFC3339)
 			order := buildSubmittedExternalOrder(ctx, args.CanvasID, proposalID, currentRevision, modelConfigRevision, firstChoice, targets, existingOrder, out, now, mode == generationRegenerate)
+			if owner {
+				order.ApprovedBy = "owner"
+				order.ApprovalMode = ApprovalModeAsk
+			}
 			if estimatedCNY != nil {
 				order.EstimatedCNY = estimatedCNY
 			}
@@ -662,7 +676,6 @@ func GenerationTargets(domain Domain, doc map[string]any, ids []string) ([]Gener
 		orderedRefs := uniqueOrderedIDs(rawRefs)
 		refs := make([]string, len(orderedRefs))
 		copy(refs, orderedRefs)
-		sort.Strings(refs)
 		if kind == "video" {
 			var reconcileErr error
 			metadata, reconcileErr = reconcileCanvasVideoTarget(domain, choice.ModelKey, orderedRefs, graph, meta, parameters, metadata)

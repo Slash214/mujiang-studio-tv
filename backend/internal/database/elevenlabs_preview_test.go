@@ -25,7 +25,7 @@ func TestElevenLabsPreviewUpgradeFromV33(t *testing.T) {
 	if err = RequireLocalSchema(db); err == nil {
 		t.Fatal("ready with missing preview table")
 	}
-	if err = db.Exec("DELETE FROM local_schema_migrations WHERE version = 34").Error; err != nil {
+	if err = db.Exec("DELETE FROM local_schema_migrations WHERE version >= 34").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err = MigrateLocalSchema(db); err != nil {

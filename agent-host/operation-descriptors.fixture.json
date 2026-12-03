@@ -600,6 +600,9 @@
         "canvasId": {
           "type": "string"
         },
+        "confirmed": {
+          "type": "boolean"
+        },
         "expectedModelConfigRevision": {
           "minimum": 0,
           "type": "integer"
@@ -659,6 +662,9 @@
       "properties": {
         "canvasId": {
           "type": "string"
+        },
+        "confirmed": {
+          "type": "boolean"
         },
         "expectedModelConfigRevision": {
           "minimum": 0,
@@ -3666,6 +3672,32 @@
       "canvas"
     ],
     "replay": "safe"
+  },
+  {
+    "id": "resource.import",
+    "category": "workspace",
+    "summary": "本机 owner 从绝对路径导入媒体",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "properties": {
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [],
+    "replay": "safe",
+    "noTurnCanvas": true
   },
   {
     "id": "skill.catalog",

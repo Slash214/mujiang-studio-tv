@@ -117,5 +117,12 @@ func (s *operationSession) SaveAssistantDeliverableFile(ctx context.Context, use
 	return localasset.StoreDeliverable(s.repo, s.service.dataDir, userID, uploadKey, fileName, mimeType, content, int64(policy.Resource.GeneratedFileMB), int64(policy.Resource.StoredFileGB), int64(policy.Resource.DailyUploadMB))
 }
 
+func (s *operationSession) ImportOwnerFile(user, op, name string, file *os.File, size int64) (*model.Resource, error) {
+	if s.tx == nil || !s.service.IsLocalMode() {
+		return nil, operations.PermissionDenied("local_owner_required", "需要本地工作区")
+	}
+	return localasset.ImportOwnerMedia(s.repo, s.service.dataDir, user, op, name, file, size)
+}
+
 var _ operations.CanvasProjectExporter = (*operationSession)(nil)
 var _ operations.DeliverableFileSaver = (*operationSession)(nil)

@@ -9,7 +9,7 @@ import { GenerationCostLabel, useGenerationCostEstimateState } from "@/component
 import { useOptionalBeefTVConnection } from "@/components/layout/beeftv-connection-provider";
 import { ModelPicker } from "@/components/model-picker";
 import { Tooltip } from "@/components/ui/base/tooltip";
-import { buildCanvasGenerationRequirements, buildGenerationConfig as buildNodeConfig, videoModelSelectionPatch } from "@/lib/canvas/canvas-generation-config";
+import { unavailableNodeModel, buildCanvasGenerationRequirements, buildGenerationConfig as buildNodeConfig, videoModelSelectionPatch } from "@/lib/canvas/canvas-generation-config";
 import type { CanvasTheme } from "@/lib/canvas-theme";
 import { canvasNodeCostTarget, formatInlineCostEstimate, type InlineCostDisplay } from "@/lib/generation-cost-estimate";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
@@ -84,9 +84,9 @@ export function useCanvasNodeGenerationPreview({
         options: modelRequestOptions(config, mode),
         videoSeconds: mode === "video" ? config.videoSeconds : undefined,
     };
-    const currentModelCompatibilityError = !simpleMode && availableModels.length && config.model
+    const currentModelCompatibilityError = unavailableNodeModel(globalConfig, node.metadata?.model, mode) || (!simpleMode && availableModels.length && config.model
         ? modelCompatibilityError(config, config.model, { ...requirements, videoSeconds: undefined, imageSize: undefined, options: undefined })
-        : "";
+        : "");
     const priceChannel = resolveModelChannel(config, config.model);
     const costTarget = useMemo(
         () => canvasNodeCostTarget({

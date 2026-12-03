@@ -347,10 +347,10 @@ func resolveCaller(c *gin.Context, svc ownerCredentialDirs, clients *agentops.Cl
 		}, reg.Label, nil
 	}
 	if agentops.OwnerTokenMatches(svc.DataDir(), strings.TrimSpace(c.GetHeader("X-Beeftv-Owner"))) {
-		return agentops.Caller{Kind: agentops.CallerManual, ClientLabel: "owner"}, "owner", nil
+		return agentops.Caller{Kind: agentops.CallerManual, LocalOwner: isLoopbackRequest(c.Request), ClientLabel: "owner"}, "owner", nil
 	}
 	if trustedDesktopUI(c) {
-		return agentops.Caller{Kind: agentops.CallerManual, ClientLabel: "desktop-ui"}, "desktop-ui", nil
+		return agentops.Caller{Kind: agentops.CallerManual, LocalOwner: true, ClientLabel: "desktop-ui"}, "desktop-ui", nil
 	}
 	return agentops.Caller{}, "", errUnidentified
 }

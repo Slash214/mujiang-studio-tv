@@ -38,6 +38,23 @@ func (s *Service) assistantGenerationConfig(target operations.GenerationTarget) 
 			break
 		}
 	}
+	if target.Kind == "video" {
+		catalog, err := modelcatalog.PublicCatalogFromLocalSnapshot(body, s.PluginDomain().LookupWorkflow)
+		if err != nil {
+			return nil, err
+		}
+		for _, channel := range catalog.Channels {
+			if channel.ID != channelID {
+				continue
+			}
+			for _, model := range channel.Models {
+				if model.ModelKey == modelID && model.CapabilityConfig != nil {
+					config["capabilityConfig"] = model.CapabilityConfig
+					break
+				}
+			}
+		}
+	}
 	for key, value := range target.Parameters {
 		switch key {
 		case "seconds":

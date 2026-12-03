@@ -25,15 +25,18 @@ func TestProductionFreezesAndForwardsVideoOperationMetadata(t *testing.T) {
 	if err = json.Unmarshal(encoded, &confirmed); err != nil {
 		t.Fatal(err)
 	}
-	input, err := svc.BindDomain(nil).(*operationSession).productionTaskInput("local", confirmed[0], map[string]map[string]any{"video": node})
+	input, err := svc.BindDomain(nil).(*operationSession).productionTaskInput("local", "", confirmed[0], map[string]map[string]any{"video": node})
 	if err != nil {
 		t.Fatal(err)
 	}
 	actual := input["metadata"].(map[string]any)
-	for _, key := range []string{"videoEditOperation", "videoOperation", "videoMiddleFrameTime", "videoReferenceOrder", "videoH3Options", "providerOptions"} {
+	for _, key := range []string{"videoEditOperation", "videoOperation", "videoReferenceOrder", "videoH3Options", "providerOptions"} {
 		if !reflect.DeepEqual(actual[key], metadata[key]) {
 			t.Fatalf("%s was lost or changed: %#v", key, actual[key])
 		}
+	}
+	if _, present := actual["videoMiddleFrameTime"]; present {
+		t.Fatal("reference mode forwarded stale middle frame timing")
 	}
 	encoded, _ = json.Marshal(input)
 	var parsed generation.Input

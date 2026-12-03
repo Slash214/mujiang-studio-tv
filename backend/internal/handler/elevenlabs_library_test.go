@@ -215,10 +215,11 @@ func TestElevenLabsLibraryWorkflow(t *testing.T) {
 	}
 	save := gin.H{"name": "角色声音", "description": desc, "generatedVoiceId": b, "sampleResourceId": previews[1].ResourceID, "characterAssetId": "ignored-without-project"}
 	call("/design/save", save, 400, nil)
+	save["language"] = "en-US"
 	save["sampleResourceId"] = previews[0].ResourceID
 	call("/design/save", save, 200, &result)
 	call("/design/save", save, 200, &result)
-	if result.Character != nil || saves != 1 || result.Profile.SampleResourceID != previews[0].ResourceID || result.Profile.VoiceKey != b {
+	if result.Profile.Language != "en-US" || result.Character != nil || saves != 1 || result.Profile.SampleResourceID != previews[0].ResourceID || result.Profile.VoiceKey != b {
 		t.Fatal("saved wrong sample or duplicated remote voice")
 	}
 	owner, err := svc.LocalWorkspaceOwner()

@@ -157,6 +157,9 @@ func (r *Registry) List(caller Caller) []Descriptor {
 	}
 	out := make([]Descriptor, 0, len(r.ops))
 	for _, op := range r.ops {
+		if op.ID == "resource.import" && (caller.Kind != CallerManual || !caller.LocalOwner) {
+			continue
+		}
 		if op.AssistantOnly && caller.Kind != CallerAssistant {
 			continue
 		}
@@ -271,6 +274,9 @@ func (r *Registry) Execute(req Request) (Result, error) {
 		return Result{}, NotFound("unknown_operation", "未知操作: "+req.Op)
 	}
 	caller := req.resolvedCaller()
+	if op.ID == "resource.import" && (caller.Kind != CallerManual || !caller.LocalOwner) {
+		return Result{}, PermissionDenied("local_owner_required", "仅限本机 owner")
+	}
 	if !caller.knownKind() {
 		return Result{}, PermissionDenied("unknown_caller", "未知调用方身份")
 	}

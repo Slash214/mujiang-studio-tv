@@ -69,7 +69,7 @@ func (s *Service) DesignElevenLabsVoice(ctx context.Context, user string, req el
 		}
 		a.ResourceID = resource
 		previews = append(previews, a.Preview)
-		records = append(records, model.ElevenLabsPreview{ResourceID: resource, UserID: user, GeneratedVoiceID: a.GeneratedVoiceID})
+		records = append(records, model.ElevenLabsPreview{ResourceID: resource, UserID: user, GeneratedVoiceID: a.GeneratedVoiceID, Language: elevenlabs.DesignLanguage(req.Description, req.PreviewText)})
 	}
 	if err = s.repo.Create(&records); err != nil {
 		return nil, err
@@ -78,6 +78,7 @@ func (s *Service) DesignElevenLabsVoice(ctx context.Context, user string, req el
 }
 
 type SaveDesignRequest struct {
+	Language         string `json:"language"`
 	GeneratedVoiceID string `json:"generatedVoiceId"`
 	Name             string `json:"name"`
 	Description      string `json:"description"`
@@ -93,6 +94,10 @@ type SavedDesign struct {
 
 func (s *Service) SaveElevenLabsDesign(ctx context.Context, user string, req SaveDesignRequest, lib *elevenlabs.Library) (SavedDesign, error) {
 	var empty SavedDesign
+	language := strings.TrimSpace(req.Language)
+	if utf8.RuneCountInString(language) > 80 {
+		return empty, kernel.BadAuthRequest("语言最多 80 个字符")
+	}
 	name, desc := strings.TrimSpace(req.Name), strings.TrimSpace(req.Description)
 	if user == "" {
 		return empty, kernel.Forbidden("缺少工作区所有者身份")
@@ -116,6 +121,12 @@ func (s *Service) SaveElevenLabsDesign(ctx context.Context, user string, req Sav
 	}
 	if err != nil {
 		return empty, err
+	}
+	if language == "" {
+		language = preview.Language
+	}
+	if language == "" {
+		language = elevenlabs.DesignLanguage(desc, "")
 	}
 	id := preview.VoiceID
 	if id == "" {
@@ -145,7 +156,7 @@ func (s *Service) SaveElevenLabsDesign(ctx context.Context, user string, req Sav
 		scoped := *s
 		scoped.repo = tx
 		var err error
-		saved.Profile, err = scoped.ensureElevenLabsProfile(user, id, name, "zh", "", req.SampleResourceID)
+		saved.Profile, err = scoped.ensureElevenLabsProfile(user, id, name, language, "", req.SampleResourceID)
 		if err != nil || !bind {
 			return err
 		}
