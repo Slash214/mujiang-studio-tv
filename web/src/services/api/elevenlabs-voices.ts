@@ -28,6 +28,7 @@ export type ElevenLabsDesignPreview = {
 };
 
 export type ElevenLabsDesignSaveInput = {
+    language?: string;
     generatedVoiceId: string;
     name: string;
     description: string;

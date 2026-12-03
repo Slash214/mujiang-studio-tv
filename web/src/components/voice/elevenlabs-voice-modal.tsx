@@ -108,7 +108,7 @@ export function ElevenLabsVoiceModal({ open, target, character, defaultLine, onC
             if (!preview) throw new Error("请先选择一版试听");
             const name = voiceName.trim();
             const detail = await saveElevenLabsDesignedVoiceForCharacter({
-                ...target, generatedVoiceId: preview.generatedVoiceId, name, description: description.trim(), sampleResourceId: preview.resourceId,
+                ...target, language: typeof character.definition?.voiceLanguage === "string" ? character.definition.voiceLanguage : undefined, generatedVoiceId: preview.generatedVoiceId, name, description: description.trim(), sampleResourceId: preview.resourceId,
             });
             return { detail, name };
         },

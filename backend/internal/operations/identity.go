@@ -36,6 +36,7 @@ type Authorizer interface {
 
 // Caller 是一次调用的能力身份。
 type Caller struct {
+	LocalOwner   bool `json:"-"`
 	Kind         CallerKind
 	ReadOnly     bool
 	Scope        Authorizer

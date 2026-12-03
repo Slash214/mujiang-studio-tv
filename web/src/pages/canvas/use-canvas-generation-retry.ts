@@ -12,6 +12,7 @@ import { isDepthCaptureResultNode } from "@/lib/canvas/canvas-depth-capture";
 import { resolveCanvasGenerationInputSource } from "@/lib/canvas/canvas-generation-failure-ux";
 import { reconcileImageBatchRoot } from "@/lib/canvas/canvas-image-batch-retry";
 import { nodeFailureExplanation } from "@/lib/canvas/canvas-node-failure-state";
+import { unavailableNodeModel } from "@/lib/canvas/canvas-generation-config";
 import { buildPortraitTexturePrompt } from "@/lib/canvas/canvas-portrait-texture";
 import {
     buildAudioGenerationMetadata,
@@ -188,6 +189,8 @@ export function useCanvasGenerationRetry({
                 !connectionsRef.current.some((connection) => connection.toNodeId === sourceNode.id) &&
                 (!originalSourceId || !originalSource);
             const generationSourceNode = node.metadata?.workflowProvider === "model" ? node : sourceNode;
+            const unavailable = unavailableNodeModel(effectiveConfig, generationSourceNode.metadata?.model, retryMode);
+            if (unavailable) { surfaceRetryFailure(node.id, unavailable, setNodes); return; }
             let generationConfig = sourceNode.metadata?.characterSheetSourceId
                 ? buildGenerationConfig(effectiveConfig, sourceNode, retryMode)
                 : resolveImageRetryConfig(

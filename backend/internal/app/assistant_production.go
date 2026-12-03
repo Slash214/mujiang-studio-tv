@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	localproject "infinite-canvas/backend/internal/project"
 	"strings"
 
 	"gorm.io/gorm"
@@ -323,7 +324,7 @@ func (s *operationSession) admitProductionTargets(userID, canvasID string, plan 
 		if meta["status"] == "loading" || meta["taskStatus"] == "queued" || meta["taskStatus"] == "running" || meta["generationSubmissionState"] == "submitting" {
 			return nil, operations.Conflict("production_node_changed", "素材节点已使用其他任务，请先检查当前结果", nil)
 		}
-		input, err := s.productionTaskInput(userID, target, nodes)
+		input, err := s.productionTaskInput(userID, canvasID, target, nodes)
 		if err != nil {
 			return nil, err
 		}
@@ -352,44 +353,10 @@ func (s *operationSession) admitProductionTargets(userID, canvasID string, plan 
 	return map[string]any{"canvasId": canvasID, "taskIds": taskIDs, "nodeIds": nodeIDs, "status": "submitted", "revision": revision, "authorized": true}, nil
 }
 
-func (s *operationSession) productionTaskInput(userID string, target operations.GenerationTarget, nodes map[string]map[string]any) (map[string]any, error) {
+func (s *operationSession) productionTaskInput(userID, canvasID string, target operations.GenerationTarget, nodes map[string]map[string]any) (map[string]any, error) {
 	config, err := s.service.assistantGenerationConfig(target)
 	if err != nil {
 		return nil, err
 	}
-	input := map[string]any{"mode": target.Kind, "prompt": target.Prompt, "config": config, "metadata": map[string]any{"nodeId": target.NodeID, "sourceNodeId": target.NodeID, "outputNodeIds": []string{target.NodeID}, "source": "assistant-production"}}
-	for key, value := range target.Metadata {
-		input["metadata"].(map[string]any)[key] = value
-	}
-	for _, key := range []string{"videoStartFrameNodeId", "videoEndFrameNodeId", "videoMiddleFrameNodeId"} {
-		if value := target.Parameters[key]; value != "" {
-			input["metadata"].(map[string]any)[key] = value
-		}
-	}
-	for _, id := range target.ReferenceNodeIDs {
-		node := nodes[id]
-		meta, _ := node["metadata"].(map[string]any)
-		if meta["status"] == "loading" || meta["taskStatus"] == "queued" || meta["taskStatus"] == "running" || meta["generationSubmissionState"] == "submitting" {
-			return nil, operations.PreconditionFailed("generation_dependencies_not_ready", "参考素材仍在生成，请等待原任务保存", nil)
-		}
-		key, _ := meta["storageKey"].(string)
-		if !strings.HasPrefix(key, "resource:") {
-			return nil, operations.PreconditionFailed("generation_dependencies_not_ready", "参考素材尚未保存", nil)
-		}
-		resource, err := s.repo.Resource(strings.TrimPrefix(key, "resource:"))
-		if err != nil {
-			return nil, err
-		}
-		if resource.UserID != userID || resource.Status != "ready" {
-			return nil, operations.PreconditionFailed("generation_dependencies_not_ready", "参考素材尚未就绪或不属于当前工作区", nil)
-		}
-		kind := fmt.Sprint(node["type"])
-		field := map[string]string{"image": "referenceImages", "video": "referenceVideos", "audio": "referenceAudios"}[kind]
-		if field == "" {
-			return nil, operations.InvalidArg("unsupported_reference", "本次制作只支持已保存的图片、视频和声音参考")
-		}
-		list, _ := input[field].([]any)
-		input[field] = append(list, map[string]any{"id": id, "storageKey": key, "mimeType": resource.MimeType, "width": resource.Width, "height": resource.Height, "durationMs": resource.DurationMs})
-	}
-	return input, nil
+	return localproject.New(s.repo, localproject.Dependencies{}).CanvasGenerationInput(userID, canvasID, target, nodes, config)
 }

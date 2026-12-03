@@ -6,6 +6,7 @@ type ElevenLabsPreview struct {
 	ResourceID       string `gorm:"primaryKey;size:36"`
 	UserID           string `gorm:"index;size:36"`
 	GeneratedVoiceID string `gorm:"size:128"`
+	Language         string `gorm:"size:80"`
 	Saving           bool
 	VoiceID          string `gorm:"size:64"`
 }

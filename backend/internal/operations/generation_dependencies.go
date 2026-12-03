@@ -122,7 +122,9 @@ func (g generationDependencyGraph) references(target, kind string) []string {
 	// Ordinary video inputs include all connected media. Image
 	// prompts with explicit references select only those references.
 	composerOnly := dependencyString(g.nodes[target], "type") == "config" && strings.TrimSpace(dependencyString(meta, "composerContent")) != ""
-	if (!explicit && !composerOnly) || kind == "video" {
+	if kind == "video" && dependencyString(meta, "videoEditOperation") == "reference_to_video" {
+		selected = append(append([]string{}, inputs...), selected...)
+	} else if (!explicit && !composerOnly) || kind == "video" {
 		selected = append(selected, inputs...)
 	}
 	if kind == "video" {

@@ -216,7 +216,7 @@ func reconcileCanvasVideoTarget(domain Domain, modelKey string, refs []string, g
 			parameters["videoEndFrameNodeId"] = directImageRefIDs[1]
 		}
 	}
-	if nextOp == "reference_to_video" && (middleFrameSupport == "unsupported" || nextOp != storedOp) && middleFrameSupport != "supported" {
+	if nextOp == "reference_to_video" && (middleFrameSupport == "unsupported" || parameters["videoMiddleFrameNodeId"] == "") {
 		delete(parameters, "videoStartFrameNodeId")
 		delete(parameters, "videoEndFrameNodeId")
 		delete(parameters, "videoMiddleFrameNodeId")

@@ -2,6 +2,7 @@ import type { AssistantGenerationProposal } from "@/services/api/agent-assistant
 import { ApiError } from "@/services/api/request";
 import type { CanvasNodeData } from "@/types/canvas";
 import type { CanvasNodeGenerationOptions } from "./use-canvas-generation-executor";
+import { unavailableNodeModel } from "@/lib/canvas/canvas-generation-config";
 import { buildGenerationConfig } from "@/lib/canvas/canvas-project-generation";
 import { ASSISTANT_PROPOSAL_BLOCKED_TEXT, AssistantProposalBlockedError, type ConfirmedGenerationInputs } from "./canvas-assistant-proposal-snapshot";
 
@@ -35,6 +36,8 @@ export function buildConfirmedGenerationConfig(
     requirements: Parameters<typeof buildGenerationConfig>[3],
     confirmedModelKey?: string,
 ) {
+    const unavailable = unavailableNodeModel(config, node?.metadata?.model, mode);
+    if (unavailable) throw new Error(unavailable);
     const result = buildGenerationConfig(config, node, mode, requirements);
     if (confirmedModelKey !== undefined && (!confirmedModelKey.trim() || result.model !== confirmedModelKey)) {
         throw new Error("当前模型与生成提案不一致。请让助手重新提出生成方案，核对模型后再确认。");

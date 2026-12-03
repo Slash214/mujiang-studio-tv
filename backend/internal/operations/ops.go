@@ -32,6 +32,7 @@ func RegisterDefaultOps(r *Registry) {
 	registerGenerationEstimateOp(r)
 	registerMediaOps(r)
 	registerFileReadOp(r)
+	registerResourceImport(r)
 	registerFileExportOp(r)
 	registerBusinessGatewayOps(r)
 	registerSkillOps(r)

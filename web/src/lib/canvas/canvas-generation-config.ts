@@ -169,6 +169,10 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
     };
 }
 
+export function unavailableNodeModel(config: AiConfig, model: string | undefined, mode: CanvasGenerationMode): string {
+    return model?.trim() && !resolveCanvasGenerationModel(config, model, mode) ? `节点选择的模型「${model}」不可用，请重新选择模型` : "";
+}
+
 export function resolveCanvasGenerationModel(config: AiConfig, model: string | undefined, mode: CanvasGenerationMode): string {
     if (!model) return "";
     const normalized = normalizeModelOptionValue(model, config.channels);
