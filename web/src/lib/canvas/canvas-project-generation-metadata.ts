@@ -1,10 +1,9 @@
 import { H3_ALLROUND_WORKFLOW_ID, workflowIdFromPluginModel } from "@/mujiang/comfyui/contract";
 import { type GenerationTask } from "@/services/api/task-center";
-import { resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
+import { type AiConfig } from "@/stores/use-config-store";
 import { resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { resolveMediaUrl } from "@/services/file-storage";
 import { ownedResourceStorageKey, resourceIdFromStorageKey } from "@/services/api/resources";
-import { isSeedanceVideoConfig } from "@/lib/seedance-video";
 import { modelCapabilityConfigFor, normalizeVideoGenerationControls, type VideoCapabilityConfig } from "@/lib/model-capabilities";
 import { declaredOrOmniVideoCapability, hasDeclaredModelCapability, isBeefTVModelRoute, resolveVideoOperation } from "@/lib/model-selection";
 import { resolveVideoReferenceCapabilities, resolveVideoReferenceOrder } from "@/lib/canvas/video-reference-mode";
@@ -449,11 +448,6 @@ export function getGenerationCount(count: string) {
 }
 
 export { buildGenerationConfig, resolveCanvasGenerationModel } from "./canvas-generation-config";
-
-export function supportsVideoReferenceAudio(config: AiConfig) {
-    const interfaceType = resolveModelRequestConfig(config, config.model).interfaceType;
-    return interfaceType === "newapi-channel-1" || interfaceType === "newapi-channel-2" || isSeedanceVideoConfig(config);
-}
 
 /** 生成时作废的残留首尾帧（分镜参考资产、已断开的图、全能参考模式下的旧值）要从节点上清掉，避免下次再被选中。 */
 export function staleVideoFramePatch(stored: CanvasNodeMetadata | undefined, resolved: CanvasNodeMetadata): Partial<CanvasNodeMetadata> | undefined {

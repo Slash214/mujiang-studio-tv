@@ -30,10 +30,13 @@ func TestProductionFreezesAndForwardsVideoOperationMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	actual := input["metadata"].(map[string]any)
-	for _, key := range []string{"videoEditOperation", "videoOperation", "videoReferenceOrder", "videoH3Options", "providerOptions"} {
+	for _, key := range []string{"videoEditOperation", "videoOperation", "videoH3Options", "providerOptions"} {
 		if !reflect.DeepEqual(actual[key], metadata[key]) {
 			t.Fatalf("%s was lost or changed: %#v", key, actual[key])
 		}
+	}
+	if order, ok := actual["videoReferenceOrder"].([]string); !ok || len(order) != 0 {
+		t.Fatal("disconnected reference order survived", order)
 	}
 	if _, present := actual["videoMiddleFrameTime"]; present {
 		t.Fatal("reference mode forwarded stale middle frame timing")

@@ -13,6 +13,14 @@ import type { AiConfig } from "@/stores/use-config-store";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import type { NodeGenerationContext, ResolvedCharacterVoice } from "./canvas-node-generation";
 
+// A character's audition clip is not a connected soundtrack.
+export function hydrateCanvasSubmissionContext(
+    context: NodeGenerationContext, projectId: string, domainProjectId: string | undefined,
+    mode: CanvasGenerationMode, includeCharacterPrompt: boolean, referenceLimits?: ModelReferenceLimits,
+) {
+    return hydrateNodeGenerationContext(context, projectId, domainProjectId, mode, false, includeCharacterPrompt, referenceLimits);
+}
+
 export async function hydrateNodeGenerationContext(
     context: NodeGenerationContext,
     projectId: string,
