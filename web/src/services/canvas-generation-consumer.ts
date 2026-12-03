@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
+import { repairStoryboardNodes } from "@/lib/canvas/canvas-storyboard-result";
 import { CanvasGenerationDurableAckError, CanvasGenerationMaterializationError, CanvasGenerationOutputMissingError } from "./canvas-generation-errors";
 export { CanvasGenerationDurableAckError, CanvasGenerationMaterializationError, CanvasGenerationOutputMissingError, CanvasGenerationTargetSaveError } from "./canvas-generation-errors";
 
@@ -345,8 +346,10 @@ export async function bindBackendCanvasGenerationResult(input: {
     const canonical = canonicalCanvasFromReceipt(capturedCanvasId, receipt);
     const adopted = await adoptConfirmedProjection(canonical);
     if (adopted && canProjectToLiveCanvas()) {
-        input.nodesRef.current = adopted.nodes;
-        input.setNodes(adopted.nodes);
+        // 后端只把分镜任务的正文写进节点，镜头表在这里展开；改动随画布自动保存回存。
+        const nodes = repairStoryboardNodes(adopted.nodes);
+        input.nodesRef.current = nodes;
+        input.setNodes(nodes);
     }
     recordCanvasBindingDiagnostic({ phase: "confirmed", canvasId: capturedCanvasId, nodeId: input.nodeId, outputIndex, task, project: adopted });
 }
