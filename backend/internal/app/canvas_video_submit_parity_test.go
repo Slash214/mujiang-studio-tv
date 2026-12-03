@@ -42,11 +42,12 @@ func TestCanvasSubmitMatchesUIVideoRequests(t *testing.T) {
 	cfg := `{"channels":[{"id":"native","enabled":true,"baseUrl":"https://example.invalid/v1","models":["fasth3-omni-r2v-8step"],"modelProfiles":[{"model":"fasth3-omni-r2v-8step","protocol":"mujiang-comfyui","defaultOptions":{"qualityMode":"fast480","seed":3},"capability":"video","capabilityConfig":{"version":1,"video":{"operations":["reference_to_video"],"references":{"maxImages":9,"maxVideos":3,"maxAudios":3}}}}]}]}`
 	check(svc.SaveLocalModelConfig([]byte(cfg)))
 	db := svc.Database()
+	canvasRecord, err := svc.repo.CanvasProjectForUser("local", canvasID)
+	check(err)
 	entities := []any{
-		&model.Project{ID: "project", UserID: "local", Name: "project", Status: model.ProjectStatusActive, Revision: 1},
 		&model.Asset{ID: "actor", UserID: "local", Kind: "entity", Category: model.AssetCategoryCharacter, Status: model.AssetVersionStatusConfirmed, PrimaryVersionID: "v1", Title: "演员", PayloadJSON: `{"id":"actor","title":"演员","kind":"entity","category":"character","data":{"definition":{}}}`},
 		&model.AssetVersion{ID: "v1", AssetID: "actor", Version: 1, Status: model.AssetVersionStatusConfirmed, DefinitionJSON: "{}"},
-		&model.ProjectAssetLink{ID: "link", ProjectID: "project", AssetID: "actor"},
+		&model.ProjectAssetLink{ID: "link", ProjectID: canvasRecord.ProjectID, AssetID: "actor"},
 		&model.AssetRepresentation{ID: "representation", AssetVersionID: "v1", ResourceID: "sheet", MediaType: "image", Role: "turnaround_sheet"},
 		&model.Resource{ID: "sheet", Kind: "image", UserID: "local", Status: "ready", MimeType: "image/png"},
 		&model.Resource{ID: "scene", Kind: "image", UserID: "local", Status: "ready", MimeType: "image/png"},
@@ -56,7 +57,7 @@ func TestCanvasSubmitMatchesUIVideoRequests(t *testing.T) {
 	for _, entity := range entities {
 		check(db.Create(entity).Error)
 	}
-	_, err := svc.ProjectService().BindProjectCharacterVoice("local", "project", "actor", BindCharacterVoiceRequest{SampleResourceID: "voice-sample", VoiceName: "actor-voice"})
+	_, err = svc.ProjectService().BindProjectCharacterVoice("local", canvasRecord.ProjectID, "actor", BindCharacterVoiceRequest{SampleResourceID: "voice-sample", VoiceName: "actor-voice"})
 	check(err)
 	raw, err := svc.UserCanvasProject("local", canvasID)
 	check(err)
@@ -77,12 +78,11 @@ func TestCanvasSubmitMatchesUIVideoRequests(t *testing.T) {
 			edges = append(edges, map[string]any{"id": ref + id, "fromNodeId": ref, "toNodeId": id})
 		}
 	}
-	doc["projectId"], doc["nodes"], doc["connections"] = "project", nodes, edges
+	doc["nodes"], doc["connections"] = nodes, edges
 	raw, err = json.Marshal(doc)
 	check(err)
 	_, err = svc.UpsertUserCanvasProject("local", raw)
 	check(err)
-	check(db.Model(&model.CanvasProject{}).Where("id = ?", canvasID).Update("project_id", "project").Error)
 	_, _, revision, _, err := svc.ResolveAssistantGenerationModel("video", "native::fasth3-omni-r2v-8step")
 	check(err)
 	params, _ := json.Marshal(map[string]any{"canvasId": canvasID, "nodeIds": []string{"silent", "speaking"}, "expectedRevision": canvasRevisionOf(t, svc, canvasID), "expectedModelConfigRevision": revision})

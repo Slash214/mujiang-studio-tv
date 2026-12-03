@@ -1201,3 +1201,19 @@ func TestGenerationTargetsSerializesEmptyReferenceNodeIDsAsJSONArray(t *testing.
 		t.Fatalf("ValidateProductionTask must accept pre-upgrade null-ref hash against fresh target: %v", err)
 	}
 }
+
+func TestAudioOperationTargetFreezesDirectVoiceAndLanguage(t *testing.T) {
+	node := map[string]any{"id": "voice", "type": "audio", "metadata": map[string]any{"prompt": "fixture", "voiceId": "aaaaaaaaaaaaaaaaaaaa", "voiceLanguage": "ja"}}
+	p := &mixedGenerationProbe{proposeProbe: proposeProbe{doc: proposeCanvas(t, []map[string]any{node})}}
+	p.resolve = func(kind, selected string) (AssistantGenerationModel, error) {
+		return AssistantGenerationModel{ModelKey: selected, Display: selected}, nil
+	}
+	_, err := opGenerationSubmit(&Context{TurnID: "turn", UserID: "owner", Domain: p}, json.RawMessage(`{"canvasId":"c1","nodeIds":["voice"]}`))
+	if err != nil || len(p.admitted) != 1 {
+		t.Fatalf("admit audio: %v", err)
+	}
+	target := p.admitted[0]
+	if target.ModelKey != "mujiang-elevenlabs::eleven_v4" || target.Metadata["voiceId"] != "aaaaaaaaaaaaaaaaaaaa" || target.Metadata["voiceLanguage"] != "ja" {
+		t.Fatal("frozen target lost audio selection")
+	}
+}

@@ -56,6 +56,15 @@ func newAssistantTestEnv(t *testing.T, host func(env *assistantTestEnv) http.Han
 	if err != nil {
 		t.Fatal(err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := sqlDB.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	if err := database.MigrateLocalSchema(db); err != nil {
 		t.Fatal(err)
 	}
@@ -629,10 +638,10 @@ func TestProductionConfirmationAllowsBodiesOver64KBUpTo1MB(t *testing.T) {
 	env := newAssistantTestEnv(t, nil)
 	largePrompt := strings.Repeat("电影级镜头描述细节光影", 4000) // ~120 KB UTF-8 (>64 KiB, <1 MiB)
 	body, err := json.Marshal(map[string]any{
-		"canvasId":   env.canvasID,
-		"kind":       "image",
-		"nodeIds":    []string{"missing-node"},
-		"targets":    []map[string]any{{"nodeId": "missing-node", "kind": "image", "prompt": largePrompt}},
+		"canvasId":     env.canvasID,
+		"kind":         "image",
+		"nodeIds":      []string{"missing-node"},
+		"targets":      []map[string]any{{"nodeId": "missing-node", "kind": "image", "prompt": largePrompt}},
 		"continuePlan": true,
 	})
 	if err != nil {

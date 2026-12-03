@@ -17,7 +17,11 @@ func TestCanvasProductionHTTPReadsWithoutMutationAndRegistersOnlyExactReadyOutpu
 	if err != nil {
 		t.Fatal(err)
 	}
-	project, err := env.service.ProjectService().CreateProject(owner.ID, app.CreateProjectRequest{Name: "画布制作"})
+	var canvas model.CanvasProject
+	if err := env.service.Database().First(&canvas, "id = ? AND user_id = ?", env.canvasID, owner.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	project, err := env.service.ProjectService().Owned(owner.ID, canvas.ProjectID)
 	if err != nil {
 		t.Fatal(err)
 	}

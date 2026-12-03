@@ -2,8 +2,6 @@ package project
 
 import (
 	"fmt"
-	"maps"
-	"strconv"
 	"strings"
 
 	"infinite-canvas/backend/internal/mujiang/elevenlabs"
@@ -65,37 +63,21 @@ func (s *Service) CanvasGenerationInput(userID, canvasID string, target operatio
 			if v := card.Voice; v != nil && target.Kind == "audio" {
 				config["audioVoice"] = v.Profile.VoiceKey
 				metadata["resolvedCharacterVoiceKey"] = v.Profile.VoiceKey
-				if v.Profile.Provider == "mujiang-elevenlabs" {
-					opts, _ := metadata["providerOptions"].(map[string]any)
-					if opts == nil {
-						opts = map[string]any{}
+				if v.Profile.Provider == elevenlabs.ChannelID {
+					lang := voiceText(metadata, "voiceLanguage")
+					if lang == "" {
+						lang = voiceText(card.Definition, "voiceLanguage")
 					}
-					// Work on a copy so the audit snapshot retains the submitted node options.
-					all := maps.Clone(opts)
-					voice, _ := opts[v.Profile.Provider].(map[string]any)
-					voice = maps.Clone(voice)
-					if voice == nil {
-						voice = map[string]any{}
-					}
-					lang, _ := card.Definition["voiceLanguage"].(string)
 					if lang == "" {
 						lang = v.Profile.Language
 					}
-					if val := elevenlabs.SpeechLanguage(lang); val != "" {
-						voice["language_code"] = val
+					if err := applyVoiceOptions(metadata, lang, &card); err != nil {
+						return nil, err
 					}
-					for _, k := range []string{"stability", "similarity_boost", "style", "speed"} {
-						if raw := card.Definition["elevenlabs_"+k]; raw != nil && fmt.Sprint(raw) != "" {
-							n, err := strconv.ParseFloat(fmt.Sprint(raw), 64)
-							if err != nil {
-								return nil, operations.InvalidArg("invalid_voice_setting", "角色音色参数无效")
-							}
-							voice[k] = n
-						}
-					}
-					all[v.Profile.Provider] = voice
-					metadata["providerOptions"] = all
 				}
+				continue
+			}
+			if target.Kind == "audio" && (voiceText(config, "channelId") == elevenlabs.ChannelID || voiceText(config, "interfaceType") == elevenlabs.ChannelID || strings.HasPrefix(target.ModelKey, elevenlabs.ChannelID+"::") || voiceText(target.Metadata, "voiceProfileId") != "" || voiceText(target.Metadata, "voiceId") != "") {
 				continue
 			}
 			var image string

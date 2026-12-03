@@ -257,6 +257,7 @@ func (s *operationSession) admitProductionTargets(userID, canvasID string, plan 
 	}
 	adapter := operationRenderDependencies{s: s, policy: policy}
 	deps := s.service.taskDependencies()
+	deps.ResolveAudioVoice = localproject.New(s.repo, localproject.Dependencies{}).AudioVoiceAdmission(s.service.ReadLocalModelConfig, s.service.assistantGenerationConfig)
 	deps.Projects = adapter
 	deps.Policy = adapter
 	deps.Persist = adapter

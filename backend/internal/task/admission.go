@@ -58,6 +58,14 @@ func (s *Service) admit(userID string, req CreateRequest) (*model.Task, error) {
 	if err := s.validateRetryType(userID, taskType, normalizedInput); err != nil {
 		return nil, err
 	}
+	if taskType == "canvas_audio" {
+		if s.deps.ResolveAudioVoice == nil {
+			return nil, unavailable()
+		}
+		if err := s.deps.ResolveAudioVoice(userID, req, normalizedInput); err != nil {
+			return nil, err
+		}
+	}
 	normalizedInput, err = s.deps.Secrets.ResolveManaged(normalizedInput)
 	if err != nil {
 		return nil, err

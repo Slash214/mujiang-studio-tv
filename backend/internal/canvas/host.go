@@ -94,7 +94,9 @@ func (s *Service) WithRepository(repo *repository.Repository) *Service {
 		return New(repo, nil)
 	}
 	host := s.host
-	if binder, ok := host.(interface{ WithRepository(*repository.Repository) Host }); ok {
+	if binder, ok := host.(interface {
+		WithRepository(*repository.Repository) Host
+	}); ok {
 		host = binder.WithRepository(repo)
 	}
 	next := New(repo, host)
@@ -106,6 +108,7 @@ func (s *Service) WithRepository(repo *repository.Repository) *Service {
 
 // HostConfig 聚合组合根注入给画布领域的回调，支持随事务仓储自动重绑。
 type HostConfig struct {
+	CreateProject               func(*repository.Repository, string, string, string) (string, error)
 	Repo                        *repository.Repository
 	EncryptSecret               func(value string) (string, error)
 	DecryptSecret               func(value string) (string, error)

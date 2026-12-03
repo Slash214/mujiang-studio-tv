@@ -806,18 +806,18 @@ func TestCanvasBindRecoverySkipsDeletedCanvasAndResumesOnRestore(t *testing.T) {
 		svc, canvasID, revision := newAssistantTurnService(t)
 		db := svc.Database()
 		now := time.Now()
-		project := model.Project{ID: "drama-proj-1", UserID: "local", Name: "短剧项目", Status: model.ProjectStatusActive, Revision: 1, CreatedAt: now, UpdatedAt: now}
-		unit := model.ProjectUnit{ID: "drama-unit-1", ProjectID: project.ID, Kind: model.ProjectUnitKindChapter, Title: "第一章", Status: model.ProjectUnitStatusDraft, CreatedAt: now, UpdatedAt: now}
-		if err := db.Create(&project).Error; err != nil {
+		canvas, err := svc.repo.CanvasProjectForUser("local", canvasID)
+		if err != nil {
 			t.Fatal(err)
 		}
+		unit := model.ProjectUnit{ID: "drama-unit-1", ProjectID: canvas.ProjectID, Kind: model.ProjectUnitKindChapter, Title: "第一章", Status: model.ProjectUnitStatusDraft, CreatedAt: now, UpdatedAt: now}
 		if err := db.Create(&unit).Error; err != nil {
 			t.Fatal(err)
 		}
 		if err := svc.EnsureBuiltinProjectWorkflowTemplate(); err != nil {
 			t.Fatal(err)
 		}
-		workflow, err := svc.ProjectService().CreateUnitWorkflow("local", project.ID, unit.ID)
+		workflow, err := svc.ProjectService().CreateUnitWorkflow("local", canvas.ProjectID, unit.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -827,7 +827,7 @@ func TestCanvasBindRecoverySkipsDeletedCanvasAndResumesOnRestore(t *testing.T) {
 				videoStep = step
 			}
 		}
-		shot, err := svc.ProjectService().CreateProjectShot("local", project.ID, CreateProjectShotRequest{
+		shot, err := svc.ProjectService().CreateProjectShot("local", canvas.ProjectID, CreateProjectShotRequest{
 			UnitID: unit.ID, Title: "SC.01", Description: "镜头一", DurationMs: 3000,
 		})
 		if err != nil {
@@ -868,7 +868,7 @@ func TestCanvasBindRecoverySkipsDeletedCanvasAndResumesOnRestore(t *testing.T) {
 			t.Fatal(err)
 		}
 		savedCanvas, _ := json.Marshal(map[string]any{
-			"id": canvasID, "projectId": project.ID, "title": "工作流画布", "revision": revision,
+			"id": canvasID, "projectId": canvas.ProjectID, "title": "工作流画布", "revision": revision,
 			"nodes": []any{map[string]any{
 				"id": "node-wf-video", "type": "video",
 				"metadata": map[string]any{"taskId": canvasTask.ID},
@@ -894,7 +894,7 @@ func TestCanvasBindRecoverySkipsDeletedCanvasAndResumesOnRestore(t *testing.T) {
 			t.Fatalf("deleted canvas workflow task registered artifact early: count=%d err=%v", canvasArtifacts, err)
 		}
 
-		// 2) Non-canvas short-drama workflow task (task.ProjectID == project.ID) must NOT be skipped.
+		// 2) Non-canvas short-drama workflow task (task.ProjectID == canvas.ProjectID) must NOT be skipped.
 		projectInput, _ := json.Marshal(map[string]any{
 			"metadata": map[string]any{
 				"workflowStepId": videoStep.ID,
@@ -905,7 +905,7 @@ func TestCanvasBindRecoverySkipsDeletedCanvasAndResumesOnRestore(t *testing.T) {
 			},
 		})
 		projectTask := model.Task{
-			ID: "bind-non-canvas-project-wf", UserID: "local", ProjectID: project.ID,
+			ID: "bind-non-canvas-project-wf", UserID: "local", ProjectID: canvas.ProjectID,
 			Type: "canvas_video", Status: model.TaskStatusSucceeded,
 			InputJSON:  string(projectInput),
 			ResultJSON: `{"mode":"video","video":{"resourceId":"res-wf-project","storageKey":"resource:res-wf-project"}}`,

@@ -9,6 +9,7 @@ import (
 
 	"infinite-canvas/backend/internal/creativebible"
 	"infinite-canvas/backend/internal/kernel"
+	"infinite-canvas/backend/internal/project"
 )
 
 type creativeBibleRouteService interface {
@@ -82,7 +83,7 @@ func RegisterCreativeBibleRoutes(r gin.IRouter, svc creativeBibleRouteService) {
 				return
 			}
 		}
-		saved, err := creativebible.Save(db, user.ID, resolvedKind, resolvedID, input)
+		saved, err := creativebible.Save(db, user.ID, resolvedKind, resolvedID, input, project.SyncBibleCharacters)
 		if err != nil {
 			failService(c, err)
 			return

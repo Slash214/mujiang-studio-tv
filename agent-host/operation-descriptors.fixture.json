@@ -215,6 +215,13 @@
     "scope": "canvas",
     "params": {
       "properties": {
+        "aspectRatio": {
+          "enum": [
+            "16:9",
+            "9:16"
+          ],
+          "type": "string"
+        },
         "canvasId": {
           "description": "可选自定义画布 ID；省略时由服务端生成",
           "type": "string"
@@ -1445,6 +1452,57 @@
       "full-access",
       "read-only",
       "canvas"
+    ],
+    "replay": "safe"
+  },
+  {
+    "id": "canvas.project.attach",
+    "category": "canvas",
+    "summary": "将独立画布与设定集关联到项目",
+    "readOnly": false,
+    "scope": "canvas",
+    "params": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "projectId"
+          ]
+        },
+        {
+          "required": [
+            "newProjectName"
+          ]
+        }
+      ],
+      "properties": {
+        "canvasId": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "newProjectName": {
+          "type": "string"
+        },
+        "operationId": {
+          "description": "调用方生成的稳定幂等键；重试同一操作必须复用同一个值，服务端据此回读原结果",
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "canvasId",
+        "expectedRevision",
+        "operationId"
+      ],
+      "type": "object"
+    },
+    "assistantModes": [
+      "full-access"
     ],
     "replay": "safe"
   },
@@ -3494,6 +3552,9 @@
           "items": {
             "properties": {
               "appearance": {
+                "type": "string"
+              },
+              "characterAssetId": {
                 "type": "string"
               },
               "id": {

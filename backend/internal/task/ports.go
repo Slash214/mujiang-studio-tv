@@ -185,6 +185,7 @@ type Activity interface {
 // local cancel has already been committed. Specialized local executors never
 // require Catalog, Secrets, Media, or TextReplay.
 type Dependencies struct {
+	ResolveAudioVoice      func(userID string, req CreateRequest, input map[string]any) error
 	BindTranscriptionModel func(string) (string, error)
 	Catalog                Catalog
 	Secrets                Secrets
