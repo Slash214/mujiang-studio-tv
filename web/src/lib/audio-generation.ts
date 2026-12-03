@@ -1,3 +1,6 @@
+import { ELEVENLABS_PLUGIN_CHANNEL_ID } from "@/lib/plugin-managed-channel";
+import { decodeChannelModel } from "@/stores/use-config-store";
+
 export const audioVoiceOptions = [
     { value: "alloy", label: "Alloy" },
     { value: "ash", label: "Ash" },
@@ -58,7 +61,7 @@ export const seedAudioVoiceOptions = [
     { value: "zh_male_liufei_uranus_bigtts", label: "儒雅刘飞" },
 ];
 
-export type AudioSpeechKind = "openai" | "minimax-speech" | "minimax-music" | "seed-audio";
+export type AudioSpeechKind = "openai" | "minimax-speech" | "minimax-music" | "seed-audio" | "elevenlabs";
 
 export type AudioSpeechProfile = {
     kind: AudioSpeechKind;
@@ -79,6 +82,19 @@ export type AudioSpeechProfile = {
 const OPENAI_SPEECH_VOICES = new Set(audioVoiceOptions.map((item) => item.value));
 const MINIMAX_SPEECH_VOICES = new Set(minimaxSpeechVoiceOptions.map((item) => item.value));
 
+export const ELEVENLABS_VOICE_SOURCE_LABEL = "音色来自连接的角色";
+
+/** ElevenLabs Voice ID 的格式，与配音插件的校验一致。 */
+const ELEVENLABS_VOICE_ID = /^[A-Za-z0-9]{20}$/;
+
+/** ElevenLabs 配音提交前检查：必须连接一个已绑定 ElevenLabs 音色的角色卡。返回提示文案，可提交时返回空串。 */
+export function elevenLabsVoiceIssue(model: string, characterCount: number, voiceKey?: string) {
+    if (audioSpeechKind(model) !== "elevenlabs") return "";
+    if (!characterCount) return "ElevenLabs 角色配音需要先把角色卡连到这个音频节点，音色来自角色绑定的 ElevenLabs 声音";
+    if (!ELEVENLABS_VOICE_ID.test(voiceKey ?? "")) return "连接的角色还没有绑定 ElevenLabs 音色，请在角色卡的「声音」里选择或设计一个";
+    return "";
+}
+
 export function audioModelId(model: string) {
     const trimmed = model.trim();
     const separator = trimmed.lastIndexOf("::");
@@ -86,6 +102,8 @@ export function audioModelId(model: string) {
 }
 
 export function audioSpeechKind(model: string): AudioSpeechKind {
+    // ElevenLabs 角色配音的音色是角色卡绑定的 Voice ID，由所属插件渠道识别，不看模型名。
+    if (decodeChannelModel(model.trim())?.channelId === ELEVENLABS_PLUGIN_CHANNEL_ID) return "elevenlabs";
     const id = audioModelId(model);
     if (id.includes("seed-audio") || id.includes("custom-model-sa")) return "seed-audio";
     if (id.includes("minimax-speech")) return "minimax-speech";
@@ -124,6 +142,23 @@ export function audioSpeechProfile(model = ""): AudioSpeechProfile {
             speedOptions: ["0.5", "0.75", "1", "1.25", "1.5", "2"],
             showVoice: true,
             showSpeed: true,
+            showPitch: false,
+            showVolume: false,
+            showInstructions: false,
+        };
+    }
+    if (kind === "elevenlabs") {
+        return {
+            kind,
+            voices: [],
+            formats: audioFormatOptions.filter((item) => item.value === "mp3"),
+            defaultVoice: "",
+            defaultFormat: "mp3",
+            speedMin: 1,
+            speedMax: 1,
+            speedOptions: ["1"],
+            showVoice: false,
+            showSpeed: false,
             showPitch: false,
             showVolume: false,
             showInstructions: false,
@@ -259,6 +294,7 @@ export function audioSettingsSummary(config: { model?: string; audioVoice?: stri
     const model = config.model || "";
     const profile = audioSpeechProfile(model);
     const parts: string[] = [];
+    if (profile.kind === "elevenlabs") parts.push(ELEVENLABS_VOICE_SOURCE_LABEL);
     if (profile.showVoice) parts.push(audioVoiceLabel(config.audioVoice || "", model));
     parts.push(audioFormatLabel(config.audioFormat || "", model));
     if (profile.kind === "minimax-music") parts.push("256 kbps");

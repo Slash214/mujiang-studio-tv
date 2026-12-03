@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { keepPreviousData, useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Dropdown, Form, Input, Modal, Popconfirm, Tabs, type FormInstance } from "antd";
-import { Box, Check, ChevronDown, Download, FileText, FolderOpen, FolderPlus, Image as ImageIcon, Link2, MoreHorizontal, MoveRight, Music2, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2, Upload, UserRound, Video, VolumeX } from "lucide-react";
+import { Box, Check, ChevronDown, Download, FileText, FolderOpen, FolderPlus, Image as ImageIcon, Link2, MoreHorizontal, MoveRight, Music2, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2, Upload, UserRound, Video } from "lucide-react";
 
 import { WorkspaceState } from "@/components/layout/workspace-state";
 import { PaginationBar } from "@/components/layout/workspace-page";
@@ -20,7 +20,6 @@ import { ASSET_CATEGORIES, defaultAssetCategoryForKind, normalizeAssetCategory }
 import { ownedResourceIdFromMediaRef, resourceFileUrl, resourceIdFromStorageKey } from "@/services/api/resources";
 import { uploadMediaFile } from "@/services/file-storage";
 import {
-    bindProjectCharacterVoice,
     confirmProjectAssetCandidate,
     createProjectAssetFolder,
     createProjectAssetVersion,
@@ -33,7 +32,6 @@ import {
     listProjectAssetsPage,
     moveProjectAsset,
     replaceProjectCharacterRepresentations,
-    unbindProjectCharacterVoice,
     unlinkProjectAsset,
     updateProjectAssetCategory,
     updateProjectAssetFolder,
@@ -48,6 +46,7 @@ import { downloadOwnedOrBrowserMedia, reportOwnedMediaSave } from "@/services/de
 import { mediaFileExtension, sanitizeDownloadFileName } from "@/lib/canvas/canvas-media-download";
 
 import { ProjectCharacterCard } from "./project-character-card";
+import { ProjectCharacterVoiceModal, projectDialogueSources } from "./project-character-voice-modal";
 import { linkSelectedProjectAssets } from "./project-asset-linking";
 import { generateCharacterTurnaround } from "./project-character-media";
 import { categoryLabels, categoryLabel, mediaLabel, StatusPill, formatTime, textValue, type ProjectDetailViewProps } from "./shared";
@@ -89,7 +88,6 @@ export default function ProjectAssetsView({ detail, refreshProject }: ProjectDet
     const [previewAsset, setPreviewAsset] = useState<ProjectAsset | null>(null);
     const [voiceSample, setVoiceSample] = useState<{ resourceId: string; name: string; url: string } | null>(null);
     const [voicePickerOpen, setVoicePickerOpen] = useState(false);
-    const [voiceInstructions, setVoiceInstructions] = useState("");
     const [form] = Form.useForm<CharacterForm>();
     const queryClient = useQueryClient();
 
@@ -355,20 +353,6 @@ export default function ProjectAssetsView({ detail, refreshProject }: ProjectDet
         },
         onError: failed("三视图绑定失败"),
     });
-    const bindVoiceMutation = useMutation({
-        mutationFn: () => {
-            if (!voiceAsset || !voiceSample) return Promise.reject(new Error("请选择一份声音素材"));
-            return bindProjectCharacterVoice(detail.project.id, voiceAsset.id, { sampleResourceId: voiceSample.resourceId, voiceName: voiceSample.name, instructions: voiceInstructions });
-        },
-        onSuccess: (result) => {
-            syncPersonalCharacterProjection(result.asset);
-            setVoiceAsset(null);
-            setVoiceSample(null);
-            done("声音素材已绑定到新角色版本");
-        },
-        onError: failed("声音绑定失败"),
-    });
-    const unbindVoiceMutation = useMutation({ mutationFn: () => voiceAsset ? unbindProjectCharacterVoice(detail.project.id, voiceAsset.id) : Promise.reject(new Error("未选择角色")), onSuccess: (result) => { syncPersonalCharacterProjection(result.asset); setVoiceAsset(null); done("声音绑定已解除并生成新角色版本"); }, onError: failed("声音解绑失败") });
 
     const openCharacterEditor = (asset: ProjectAsset | "new") => {
         setEditorAsset(asset);
@@ -376,7 +360,8 @@ export default function ProjectAssetsView({ detail, refreshProject }: ProjectDet
         form.setFieldsValue({ name: asset === "new" ? "" : asset.title, ...Object.fromEntries(characterFields.map(([key]) => [key, fieldValue(definition[key])])) } as CharacterForm);
     };
     const openImages = (asset: ProjectAsset) => setImageAsset(asset);
-    const openVoice = (asset: ProjectAsset) => { const sampleResourceId = asset.character?.voice?.profile.sampleResourceId || ""; setVoiceAsset(asset); setVoiceSample(sampleResourceId ? { resourceId: sampleResourceId, name: asset.character?.voice?.profile.name || "当前声音", url: resourceFileUrl(sampleResourceId) } : null); setVoiceInstructions(asset.character?.voice?.instructions || ""); };
+    const voiceDialogueSources = useMemo(() => projectDialogueSources(detail), [detail]);
+    const openVoice = (asset: ProjectAsset) => { const sampleResourceId = asset.character?.voice?.profile.sampleResourceId || ""; setVoiceAsset(asset); setVoiceSample(sampleResourceId ? { resourceId: sampleResourceId, name: asset.character?.voice?.profile.name || "当前声音", url: resourceFileUrl(sampleResourceId) } : null); };
     const openFolderEditor = (folder?: ProjectAssetFolder, parentId = folderId === ALL_FOLDERS ? "" : folderId) => {
         setFolderEditor({ folder, parentId: folder?.parentId || parentId });
         setFolderName(folder?.name || "");
@@ -578,16 +563,16 @@ export default function ProjectAssetsView({ detail, refreshProject }: ProjectDet
                     setVoicePickerOpen(false);
                 }}
             />
-            <Modal className="workspace-modal workspace-modal-compact" title={`绑定声音素材 · ${voiceAsset?.title || ""}`} open={Boolean(voiceAsset)} okText="绑定并生成新版本" cancelText="取消" okButtonProps={{ loading: bindVoiceMutation.isPending, disabled: !voiceSample } } onCancel={() => { setVoiceAsset(null); setVoiceSample(null); } } onOk={() => bindVoiceMutation.mutate()}>
-                <div className="grid gap-3">
-                    <div className="rounded-md border border-border/70 bg-foreground/[.025] p-3">
-                        <div className="flex items-center justify-between gap-3"><div className="min-w-0"><div className="text-[var(--fs-label)] text-foreground/48">当前声音素材</div><div className="mt-1 truncate text-sm font-medium">{voiceSample?.name || "尚未选择声音素材"}</div></div><Button icon={<FolderOpen className="size-3.5" />} onClick={() => setVoicePickerOpen(true)}>选择或上传音频</Button></div>
-                        {voiceSample ? <audio className="mt-3 w-full" src={voiceSample.url} controls preload="metadata" /> : <div className="mt-2 text-[var(--fs-tiny)] text-foreground/42">从素材库选择已有音频，或上传 {CHARACTER_VOICE_FORMAT_LABEL} 格式的声音样本。</div>}
-                    </div>
-                    <Input.TextArea rows={3} value={voiceInstructions} placeholder="表演指令，例如：克制、温暖、语速稍慢" onChange={(event) => setVoiceInstructions(event.target.value)} />
-                    {voiceAsset?.character && voiceAsset.character.voiceStatus !== "missing" ? <div className="flex items-center justify-between pt-1"><span className="text-[var(--fs-label)] text-foreground/45">当前绑定：{voiceAsset.character.voice?.profile.name || "声音素材不可用"}</span><Popconfirm title="解除当前声音绑定？" description="该操作会保留历史版本，并创建一个未绑定声音的新版本。" okText="解除" cancelText="取消" onConfirm={() => unbindVoiceMutation.mutate()}><Button type="text" danger size="small" loading={unbindVoiceMutation.isPending} icon={<VolumeX className="size-3.5" />}>解除声音</Button></Popconfirm></div> : null}
-                </div>
-            </Modal>
+            <ProjectCharacterVoiceModal
+                key={voiceAsset?.id}
+                projectId={detail.project.id}
+                asset={voiceAsset}
+                dialogueSources={voiceDialogueSources}
+                sample={voiceSample}
+                onPickSample={() => setVoicePickerOpen(true)}
+                onClose={() => { setVoiceAsset(null); setVoiceSample(null); }}
+                onBound={(result, content) => { syncPersonalCharacterProjection(result.asset); setVoiceAsset(null); setVoiceSample(null); done(content); }}
+            />
         </div>
     );
 }

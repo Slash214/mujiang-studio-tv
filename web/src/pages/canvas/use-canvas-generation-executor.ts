@@ -45,6 +45,7 @@ import { runGenerationBeforeSubmitHooks } from "@/lib/plugins/slot-registry";
 import { confirmCanvasGeneration, waitForCanvasPreparation } from "./canvas-generation-preflight";
 import { useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
 import { startOperation } from "@/stores/use-operation-progress";
+import { elevenLabsVoiceIssue } from "@/lib/audio-generation";
 import type { CanvasPageUiStoreHook } from "@/stores/canvas/use-canvas-page-ui-store";
 
 type UseCanvasGenerationExecutorOptions = {
@@ -427,6 +428,11 @@ export function useCanvasGenerationExecutor({
                                 diagnostic("generation_confirmation_cancelled");
                                 return;
                             }
+                        }
+                        const elevenLabsIssue = mode === "audio" ? elevenLabsVoiceIssue(generationConfig.model, generationContext.characterReferences.length, generationContext.resolvedCharacterVoices[0]?.voiceKey) : "";
+                        if (elevenLabsIssue) {
+                            reportError(new Error(elevenLabsIssue));
+                            return;
                         }
                         if (mode === "audio" && generationContext.characterReferences.length) {
                             if (generationContext.characterReferences.length !== 1) {

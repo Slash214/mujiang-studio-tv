@@ -48,6 +48,8 @@ const CanvasDrawingEditorModal = lazy(() => import("@/components/canvas/canvas-d
 
 export type CanvasProjectEditorDialogsProps = {
     projectId: string;
+    /** 画布关联的项目；角色引用卡在这里绑定声音。 */
+    linkedProjectId?: string;
     readOnly?: boolean;
     theme: CanvasTheme;
     config: AiConfig;
@@ -98,7 +100,7 @@ export type CanvasProjectEditorDialogsProps = {
 };
 
 export function CanvasProjectEditorDialogs({
-    projectId, readOnly = false, theme, config, document, dialogs, renderModel, generation,
+    projectId, linkedProjectId, readOnly = false, theme, config, document, dialogs, renderModel, generation,
     nodeEditor, mediaTools, styles, director, onFocusNode, onSearchFocusNode, onOpenNodePromptPanel,
     timeline, directorOnboardingScope, onDeleteNodes, onAddDirectorImage,
     onFlush, onClearCanvas, onSetPrimaryVersion, assets,
@@ -224,7 +226,7 @@ export function CanvasProjectEditorDialogs({
             ) : null}
             {characterNode ? (
                 <Suspense fallback={null}>
-                    <CanvasCharacterReferenceModal node={characterNode} open onClose={() => dialogs.setCharacterReferenceNodeId(null)} />
+                    <CanvasCharacterReferenceModal node={characterNode} open nodes={nodes} linkedProjectId={readOnly ? undefined : linkedProjectId} onClose={() => dialogs.setCharacterReferenceNodeId(null)} />
                 </Suspense>
             ) : null}
             {textNode ? (
