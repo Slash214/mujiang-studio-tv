@@ -96,7 +96,11 @@ describe("canvas workspace project grouping", () => {
         const projectMenu = readFileSync(new URL("../src/pages/canvas/use-canvas-project-menu.ts", import.meta.url), "utf8");
 
         expect(editor).toContain("const workspaceProject = workspaceCanvases[0] || null");
-        expect(editor).toContain('title={workspaceProject?.title === "未命名项目" || !workspaceProject?.title ? "未命名工作区" : workspaceProject.title}');
+        // 顶栏标题规则改为行为断言：有名称用名称，占位名时用所属项目名，都没有才是占位。
+        const { canvasWorkspaceDisplayTitle } = workspaceProject as typeof import("@/lib/canvas/canvas-workspace-project");
+        expect(canvasWorkspaceDisplayTitle("工作区名", "项目名")).toBe("工作区名");
+        expect(canvasWorkspaceDisplayTitle("未命名项目", "项目名")).toBe("项目名");
+        expect(canvasWorkspaceDisplayTitle(undefined, undefined)).toBe("未命名工作区");
         expect(editor).toContain("workspaceTitle: workspaceProject?.title");
         expect(projectMenu).toContain('setTitleDraft(workspaceTitle || "未命名工作区")');
         expect(lifecycle).toContain("renameProject(canvasWorkspaceProjectId(currentProject), title)");

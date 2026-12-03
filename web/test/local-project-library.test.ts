@@ -12,7 +12,7 @@ const lifecycle = readFileSync(new URL("../src/pages/canvas/use-canvas-project-l
 
 test("local project library exposes the complete local workspace lifecycle", () => {
     expect(libraryPage).toContain("useCanvasStore");
-    expect(libraryPage).toContain("beginLocalCanvasProject");
+    // 项目创建与失败重试由 project-voice-p0.browser.test.ts 通过界面及实际请求覆盖。
     expect(libraryPage).toContain("新建文件夹");
     expect(libraryPage).toContain("回收站");
     expect(libraryPage).toContain("导入");

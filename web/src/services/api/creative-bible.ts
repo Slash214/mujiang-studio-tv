@@ -8,6 +8,8 @@ export type CreativeBibleCharacter = {
     voice?: string;
     notes?: string;
     referenceAssetId?: string;
+    /** 项目角色资产 ID（角色卡），由后端保存设定集时建立或复用；与档案 id、referenceAssetId 不同。 */
+    characterAssetId?: string;
 };
 
 export type CreativeBibleLocation = {

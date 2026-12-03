@@ -1,4 +1,4 @@
-import { elevenLabsSpeechOptions } from "@/lib/elevenlabs-speech-options";
+import { audioVoiceTaskFields } from "@/lib/elevenlabs-direct-voice";
 import { localTextToImage } from "@/mujiang/comfyui/image-workflows";
 import { useCallback, useRef, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
@@ -522,8 +522,7 @@ export function useCanvasGenerationRetry({
                             retry: true,
                             sourceNodeId: sourceNode.id,
                             resolvedCharacterVersions: context?.resolvedCharacterVersions || [],
-                            providerOptions: elevenLabsSpeechOptions(generationConfig.model, node.metadata?.providerOptions ?? sourceNode.metadata?.providerOptions, context?.resolvedCharacterVoices[0]?.language, context?.resolvedCharacterVoices[0]?.elevenLabsSettings),
-                            resolvedCharacterVoiceKey: context?.resolvedCharacterVoices[0]?.voiceKey,
+                            ...audioVoiceTaskFields(generationConfig.model, { ...sourceNode.metadata, providerOptions: node.metadata?.providerOptions ?? sourceNode.metadata?.providerOptions }, context ?? { characterReferences: [], resolvedCharacterVoices: [] }),
                         },
                     });
                     return;

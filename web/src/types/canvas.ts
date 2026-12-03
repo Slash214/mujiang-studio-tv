@@ -395,6 +395,13 @@ export type CanvasNodeMetadata = {
     audioPitch?: string;
     audioVolume?: string;
     audioInstructions?: string;
+    /** 未连角色卡时直接选的音色：项目音色档案 ID 与账号 Voice ID 二选一；连了角色卡时以角色卡为准。 */
+    voiceProfileId?: string;
+    voiceId?: string;
+    /** 直接音色的展示名，只用于界面。 */
+    voiceName?: string;
+    /** 配音语言代码（如 zh、yue、en）；为空时跟随角色或音色。 */
+    voiceLanguage?: string;
     references?: string[];
     naturalWidth?: number;
     naturalHeight?: number;

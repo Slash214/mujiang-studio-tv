@@ -1,6 +1,7 @@
 import { App, Button, Input, Tabs } from "antd";
 import { BookOpen, Plus, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { DetailDrawer } from "@/components/ui/product/app-drawer";
 import { createClientId } from "@/lib/client-id";
@@ -13,6 +14,9 @@ import {
     type CreativeBibleCharacter,
     type CreativeBibleLocation,
 } from "@/services/api/creative-bible";
+import { listProjectAssets } from "@/services/api/projects";
+
+import { CreativeBibleCharacterVoice } from "./creative-bible-character-voice";
 
 type Props = {
     open: boolean;
@@ -34,6 +38,7 @@ type DraftState = {
     locations: CreativeBibleLocation[];
     revision: number;
     scopeKind: "project" | "canvas";
+    scopeId: string;
 };
 
 function emptyDraft(): DraftState {
@@ -48,6 +53,7 @@ function emptyDraft(): DraftState {
         locations: [],
         revision: 0,
         scopeKind: "canvas",
+        scopeId: "",
     };
 }
 
@@ -63,6 +69,7 @@ function fromBible(bible: CreativeBible): DraftState {
         locations: Array.isArray(bible.locations) ? bible.locations : [],
         revision: bible.revision || 0,
         scopeKind: bible.scopeKind,
+        scopeId: bible.scopeId || "",
     };
 }
 
@@ -72,6 +79,18 @@ export function CreativeBibleDrawer({ open, onClose, projectId, canvasId, onSave
     const [saving, setSaving] = useState(false);
     const [loadError, setLoadError] = useState("");
     const [draft, setDraft] = useState<DraftState>(emptyDraft);
+    const draftRef = useRef(draft);
+    draftRef.current = draft;
+    const queryClient = useQueryClient();
+    // 从画布打开时，设定集已属于项目（scopeKind=project）就用 scopeId 找项目；画布专属设定集没有项目。
+    const linkedProjectId = projectId || (draft.scopeKind === "project" ? draft.scopeId : "") || undefined;
+    const projectCharacters = useQuery({
+        queryKey: ["project-assets", linkedProjectId, "bible-characters"],
+        queryFn: () => listProjectAssets(linkedProjectId!),
+        enabled: open && Boolean(linkedProjectId),
+        retry: false,
+    });
+    const characterAssets = (projectCharacters.data?.assets ?? []).filter((asset) => asset.category === "character");
 
     const load = useCallback(async (signal?: AbortSignal) => {
         if (!projectId && !canvasId) return;
@@ -97,8 +116,10 @@ export function CreativeBibleDrawer({ open, onClose, projectId, canvasId, onSave
         return () => controller.abort();
     }, [open, load]);
 
-    const handleSave = async () => {
-        if (!projectId && !canvasId) return;
+    /** 带 expectedRevision 保存当前草稿；成功返回服务端设定集（含后端分配的 characterAssetId）。 */
+    const persist = async (): Promise<CreativeBible | undefined> => {
+        if (!projectId && !canvasId) return undefined;
+        const draft = draftRef.current;
         setSaving(true);
         try {
             const payload = {
@@ -117,12 +138,30 @@ export function CreativeBibleDrawer({ open, onClose, projectId, canvasId, onSave
                 : await saveCanvasCreativeBible(canvasId!, payload);
             setDraft(fromBible(res.bible));
             onSaved?.(res.bible);
-            message.success("创作设定集已保存，内置助手与外部 MCP 将自动沿用");
+            return res.bible;
         } catch (error) {
             message.error(error instanceof Error ? error.message : "保存设定集失败");
+            return undefined;
         } finally {
             setSaving(false);
         }
+    };
+
+    const handleSave = async () => {
+        if (await persist()) message.success("创作设定集已保存，内置助手与外部 MCP 将自动沿用");
+    };
+
+    /** 绑定音色前先保存，拿到该档案稳定的角色卡 ID 再打开音色选择器。 */
+    const ensureCharacterAssetId = async (archiveId: string) => {
+        const saved = await persist();
+        if (!saved) return undefined;
+        const assetId = saved.characters.find((item) => item.id === archiveId)?.characterAssetId;
+        if (!assetId) {
+            message.error("设定集已保存，但后端没有返回这个角色的角色卡，请重新打开后再试");
+            return undefined;
+        }
+        await queryClient.invalidateQueries({ queryKey: ["project-assets", saved.scopeKind === "project" ? saved.scopeId : linkedProjectId] });
+        return assetId;
     };
 
     const addCharacter = () => {
@@ -314,6 +353,13 @@ export function CreativeBibleDrawer({ open, onClose, projectId, canvasId, onSave
                                                     onChange={(e) => updateCharacter(char.id, { appearance: e.target.value })}
                                                 />
                                             </label>
+                                            <CreativeBibleCharacterVoice projectId={linkedProjectId} character={char} projectCharacters={characterAssets} loading={projectCharacters.isLoading}
+                                                ensureCharacterAssetId={ensureCharacterAssetId}
+                                                onBound={(_detail, voiceName) => {
+                                                    void queryClient.invalidateQueries({ queryKey: ["project-assets", linkedProjectId] });
+                                                    void queryClient.invalidateQueries({ queryKey: ["project", linkedProjectId] });
+                                                    message.success(`已为「${char.name.trim()}」绑定音色「${voiceName}」`);
+                                                }} />
                                             <div className="grid gap-2.5 sm:grid-cols-2">
                                                 <label className="grid gap-1">
                                                     <span className="text-xs font-medium text-[var(--user-ink-muted)]">固定服装</span>

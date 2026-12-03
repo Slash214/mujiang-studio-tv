@@ -2,6 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useS
 import { getCanvasHydrationHealth, subscribeCanvasHydrationHealth } from "@/services/canvas-hydration-health";
 import { useNavigate, useSearchParams } from "react-router";
 import { Alert, App, Button, Dropdown, Input, Modal } from "antd";
+import { CanvasCreateProjectModal } from "./canvas-create-project-modal";
+import { useCanvasProjectCreation } from "./use-canvas-project-creation";
 import { Download, FolderPlus, MoreHorizontal, Plus, Trash2, Upload } from "lucide-react";
 
 import { CollectionGrid, PageHeader, WorkspacePage } from "@/components/layout/workspace-page";
@@ -22,7 +24,7 @@ import { createCanvasLibraryFolder, deleteCanvasLibraryFolder, hydrateCanvasLibr
 import { isWailsNativeShell } from "@/services/desktop-media-save";
 import { loadCanvasProjectForEditing } from "@/services/local-workspace-sync";
 import { usesBrowserLocalResourceStore } from "@/services/workspace-resource-storage";
-import { beginLocalCanvasProject, deleteLocalCanvasProjects, hydrateLocalCanvasProjectsFromBackend, syncLocalCanvasProjectToBackend } from "@/services/local-workspace-repository";
+import { deleteLocalCanvasProjects, hydrateLocalCanvasProjectsFromBackend, syncLocalCanvasProjectToBackend } from "@/services/local-workspace-repository";
 import { duplicateWorkspaceCanvasProject } from "@/services/workspace-project-repository";
 import type { CanvasLibrarySummary } from "@/services/api/workspace-data";
 import { loadCanvasProjectPage } from "@/lib/workspace-route-modules";
@@ -65,7 +67,6 @@ export default function CanvasPage() {
     const [deletingFolder, setDeletingFolder] = useState<{ id: string; name: string } | null>(null);
     const loadMoreRef = useRef<HTMLDivElement>(null);
     const [loadedProjectCount, setLoadedProjectCount] = useState(50);
-    const [creationError, setCreationError] = useState(false);
     const [coverError, setCoverError] = useState("");
     const exportController = useRef<AbortController | null>(null);
     const [exportProgress, setExportProgress] = useState<CanvasExportProgress | null>(null);
@@ -112,30 +113,16 @@ export default function CanvasPage() {
         },
         [forwardedQuery, navigate, preloadProject],
     );
-    const [projectName, setProjectName] = useState<string | null>(null);
-    const [creating, setCreating] = useState(false);
-    const creationInFlight = useRef(false);
-    const createAndEnter = () => setProjectName("");
-    const saveNamedProject = async () => {
-        const name = projectName?.trim();
-        if (!name || creationInFlight.current) return;
-        creationInFlight.current = true;
-        setCreating(true);
-        setCreationError(false);
-        try {
-            const { id, saved } = beginLocalCanvasProject(name);
-            await saved;
-            setProjectName(null);
-            if (searchParams.get("stay") !== "1") enterProject(id);
+    const [createOpen, setCreateOpen] = useState(false);
+    const createAndEnter = () => setCreateOpen(true);
+    const creation = useCanvasProjectCreation({
+        onCreated: ({ canvasId }) => {
+            setCreateOpen(false);
+            if (searchParams.get("stay") !== "1") enterProject(canvasId);
             else if (mode) navigate("/canvas", { replace: true });
-        } catch (error) {
-            setCreationError(true);
-            message.error(error instanceof Error ? error.message : "创建项目失败，请重试");
-        } finally {
-            creationInFlight.current = false;
-            setCreating(false);
-        }
-    };
+        },
+        onError: (error) => message.error(error instanceof Error ? error.message : "创建项目失败，请重试"),
+    });
     const duplicateCanvasProject = useCallback(async (project: CanvasLibrarySummary) => {
         try {
             const { workspaceProjectId, count } = await duplicateWorkspaceCanvasProject(localProjects, project);
@@ -283,17 +270,15 @@ export default function CanvasPage() {
             enterProject(projects[0].id);
             return;
         }
-        setProjectName("");
+        setCreateOpen(true);
     }, [hydrated, message, mode, projects, canvasHealth]);
 
-    if (projectName === null && !creationError && !canvasHealth.error && (mode === "new" || mode === "recent" || mode === "handoff")) return <main className="flex h-full items-center justify-center bg-background text-sm text-stone-500">正在打开画布...</main>;
+    if (!createOpen && !creation.failed && !canvasHealth.error && (mode === "new" || mode === "recent" || mode === "handoff")) return <main className="flex h-full items-center justify-center bg-background text-sm text-stone-500">正在打开画布...</main>;
 
     return (
         <WorkspacePage className="studio-collection-page lib-tv-project-page">
-            <Modal title="新建项目" open={projectName !== null} okText="创建" confirmLoading={creating} okButtonProps={{ disabled: !projectName?.trim() }} onOk={saveNamedProject}
-                onCancel={() => { if (creationInFlight.current) return; setProjectName(null); if (mode) navigate("/canvas", { replace: true }); }}>
-                <Input aria-label="项目名称" placeholder="项目名称" autoFocus value={projectName ?? ""} maxLength={120} onChange={event => setProjectName(event.target.value)} onPressEnter={saveNamedProject} />
-            </Modal>
+            <CanvasCreateProjectModal open={createOpen} creating={creation.creating} onCreate={(intent) => void creation.create(intent)}
+                onCancel={() => { if (creation.inFlight.current) return; setCreateOpen(false); if (mode) navigate("/canvas", { replace: true }); }} />
             <PageHeader
                 title={activeFolder?.name || "全部项目"}
                 leading={activeFolder ? <button type="button" className="libtv-project-breadcrumb-button" onClick={() => setFolderFilter("all")}>全部项目 /</button> : undefined}

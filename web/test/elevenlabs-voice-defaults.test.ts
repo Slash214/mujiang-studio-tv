@@ -60,8 +60,11 @@ test("ElevenLabs 配音模型不显示 OpenAI 音色，也不把角色 Voice ID 
     expect(audioSpeechProfile("eleven_multilingual_v2").kind).toBe("openai");
 });
 
-test("ElevenLabs 配音提交前：没连角色、角色没有 ElevenLabs 音色都给出明确提示", () => {
-    expect(elevenLabsVoiceIssue(elevenLabsModel, 0)).toContain("先把角色卡连到这个音频节点");
+test("ElevenLabs 配音提交前：没连角色也没直接选音色、角色没有 ElevenLabs 音色都给出明确提示", () => {
+    expect(elevenLabsVoiceIssue(elevenLabsModel, 0)).toContain("直接选择一个音色");
+    expect(elevenLabsVoiceIssue(elevenLabsModel, 0, undefined, true)).toBe("");
+    // 连了角色卡时只看角色卡音色，节点上的直接音色不能顶替。
+    expect(elevenLabsVoiceIssue(elevenLabsModel, 1, "", true)).toContain("还没有绑定 ElevenLabs 音色");
     expect(elevenLabsVoiceIssue(elevenLabsModel, 1, "sample:res-1")).toContain("还没有绑定 ElevenLabs 音色");
     expect(elevenLabsVoiceIssue(elevenLabsModel, 1, "")).toContain("还没有绑定 ElevenLabs 音色");
     expect(elevenLabsVoiceIssue(elevenLabsModel, 1, "AbCdEfGhIjKlMnOpQrSt")).toBe("");

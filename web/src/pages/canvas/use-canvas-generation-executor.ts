@@ -46,6 +46,7 @@ import { confirmCanvasGeneration, waitForCanvasPreparation } from "./canvas-gene
 import { useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
 import { startOperation } from "@/stores/use-operation-progress";
 import { elevenLabsVoiceIssue } from "@/lib/audio-generation";
+import { resolveDirectVoice } from "@/lib/elevenlabs-direct-voice";
 import type { CanvasPageUiStoreHook } from "@/stores/canvas/use-canvas-page-ui-store";
 
 type UseCanvasGenerationExecutorOptions = {
@@ -431,11 +432,14 @@ export function useCanvasGenerationExecutor({
                                 return;
                             }
                         }
-                        const elevenLabsIssue = mode === "audio" ? elevenLabsVoiceIssue(generationConfig.model, generationContext.characterReferences.length, generationContext.resolvedCharacterVoices[0]?.voiceKey) : "";
+                        const directVoice = mode === "audio" ? resolveDirectVoice(generationConfig.model, sourceNode?.metadata, generationContext.characterReferences.length) : undefined;
+                        const elevenLabsIssue = mode === "audio" ? elevenLabsVoiceIssue(generationConfig.model, generationContext.characterReferences.length, generationContext.resolvedCharacterVoices[0]?.voiceKey, Boolean(directVoice)) : "";
                         if (elevenLabsIssue) {
                             reportError(new Error(elevenLabsIssue));
                             return;
                         }
+                        // 账号音色直接作为 Voice ID 提交；项目音色由后端按档案解析并校验归属。
+                        if (directVoice && "voiceId" in directVoice) generationConfig = { ...generationConfig, audioVoice: directVoice.voiceId };
                         if (mode === "audio" && generationContext.characterReferences.length) {
                             if (generationContext.characterReferences.length !== 1) {
                                 reportError(new Error("角色配音一次只能引用一个角色卡"));
