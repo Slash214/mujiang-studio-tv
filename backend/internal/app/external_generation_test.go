@@ -34,14 +34,23 @@ func externalGenerationFixture(t *testing.T) (*Service, *operations.Registry, st
 	return svc, r, canvasID, canvasRevisionOf(t, svc, canvasID)
 }
 
-func externalGenerationRequest(canvasID string, revision int64, operationID string) operations.Request {
-	raw, _ := json.Marshal(map[string]any{"canvasId": canvasID, "nodeIds": []string{"image", "image-2"}, "expectedRevision": revision, "expectedModelConfigRevision": 1})
+func externalImageConfigRevision(t *testing.T, svc *Service) int64 {
+	t.Helper()
+	_, _, revision, _, err := svc.ResolveAssistantGenerationModel("image", "custom::qwen-image-2.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return revision
+}
+
+func externalGenerationRequest(t *testing.T, svc *Service, canvasID string, revision int64, operationID string) operations.Request {
+	raw, _ := json.Marshal(map[string]any{"canvasId": canvasID, "nodeIds": []string{"image", "image-2"}, "expectedRevision": revision, "expectedModelConfigRevision": externalImageConfigRevision(t, svc)})
 	return operations.Request{Op: "canvas.generation.submit", OpID: operationID, UserID: "local", Caller: operations.ExternalCaller(false), Params: raw}
 }
 
 func TestExternalGenerationSubmitsAndReplaysWithoutAssistantTurn(t *testing.T) {
 	svc, r, canvasID, revision := externalGenerationFixture(t)
-	req := externalGenerationRequest(canvasID, revision, "external-confirmed-1")
+	req := externalGenerationRequest(t, svc, canvasID, revision, "external-confirmed-1")
 	first, err := r.Execute(req)
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +82,7 @@ func TestExternalGenerationSubmitsAndReplaysWithoutAssistantTurn(t *testing.T) {
 		t.Fatal("external submission invented an assistant turn")
 	}
 	// A new key must not purchase another generation while the original node has a task.
-	duplicate := externalGenerationRequest(canvasID, first.Revision, "external-confirmed-2")
+	duplicate := externalGenerationRequest(t, svc, canvasID, first.Revision, "external-confirmed-2")
 	if _, err := r.Execute(duplicate); err == nil {
 		t.Fatal("duplicate target accepted")
 	}
@@ -90,7 +99,9 @@ func TestExternalGenerationValidationAndAtomicAdmission(t *testing.T) {
 		name   string
 		mutate func(*operations.Request)
 	}{
-		{"stale canvas", func(r *operations.Request) { r.Params = externalGenerationRequest(canvasID, revision-1, "").Params }},
+		{"stale canvas", func(r *operations.Request) {
+			r.Params = externalGenerationRequest(t, svc, canvasID, revision-1, "").Params
+		}},
 		{"missing revision", func(r *operations.Request) {
 			r.Params = json.RawMessage(`{"canvasId":"` + canvasID + `","nodeIds":["image"]}`)
 		}},
@@ -105,7 +116,7 @@ func TestExternalGenerationValidationAndAtomicAdmission(t *testing.T) {
 		{"read-only", func(r *operations.Request) { r.Caller = operations.ExternalCaller(true) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := externalGenerationRequest(canvasID, revision, tc.name)
+			req := externalGenerationRequest(t, svc, canvasID, revision, tc.name)
 			tc.mutate(&req)
 			if _, err := r.Execute(req); err == nil {
 				t.Fatal("invalid admission accepted")
@@ -115,7 +126,7 @@ func TestExternalGenerationValidationAndAtomicAdmission(t *testing.T) {
 	if err := svc.Database().Exec("CREATE TRIGGER fail_external_batch BEFORE INSERT ON tasks WHEN NEW.prompt = 'A glass of water' BEGIN SELECT RAISE(ABORT, 'fixture second admission failure'); END").Error; err != nil {
 		t.Fatal(err)
 	}
-	req := externalGenerationRequest(canvasID, revision, "atomic-external")
+	req := externalGenerationRequest(t, svc, canvasID, revision, "atomic-external")
 	if _, err := r.Execute(req); err == nil {
 		t.Fatal("second admission failure accepted")
 	}
@@ -168,7 +179,7 @@ func TestGenerationOrderModesAskCallerAutoAndUnifiedApprove(t *testing.T) {
 		"proposalId":                  proposalID,
 		"nodeIds":                     []string{"image"},
 		"expectedRevision":            revision,
-		"expectedModelConfigRevision": 1,
+		"expectedModelConfigRevision": externalImageConfigRevision(t, svc),
 	})
 	if _, err := r.Execute(operations.Request{
 		Op:     "canvas.generation.submit",

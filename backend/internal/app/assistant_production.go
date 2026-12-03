@@ -330,11 +330,14 @@ func (s *operationSession) admitProductionTargets(userID, canvasID string, plan 
 		}
 		input["metadata"].(map[string]any)["clientOperationId"] = key
 		input["metadata"].(map[string]any)["assistantProductionTargetHash"] = operations.ProductionTargetHash(target)
-		task, err := domain.CreateTask(userID, localtask.CreateRequest{ProjectID: canvasID, Type: "canvas_" + target.Kind, Prompt: target.Prompt, Input: input})
+		task, err := domain.CreateTask(userID, localtask.CreateRequest{ProjectID: canvasID, Type: "canvas_" + target.Kind, Prompt: input["prompt"].(string), Input: input})
 		if err != nil {
 			return nil, err
 		}
 		canvas.ClearGenerationAttemptMetadata(meta)
+		if refs, ok := input["metadata"].(map[string]any)["references"]; ok {
+			meta["references"] = refs
+		}
 		meta["taskId"], meta["taskStatus"], meta["status"] = task.ID, string(task.Status), "loading"
 		meta["taskClientOperationId"], meta["generationSubmissionState"] = key, "accepted"
 		changed = true
