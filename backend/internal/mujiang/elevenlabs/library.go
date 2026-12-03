@@ -57,7 +57,7 @@ func (l *Library) list(ctx context.Context, q url.Values) (Page, error) {
 		}
 		preview := v.PreviewURL
 		if preview != "" && !allowedPreview(preview) {
-			return Page{}, kernel.NewAppError(502, "ElevenLabs 返回的试听地址不受支持")
+			preview = ""
 		}
 		if v.Labels == nil {
 			v.Labels = map[string]string{}
