@@ -42,6 +42,7 @@ type CanvasProjectContextMenuProps = {
     onDeleteConnection: (connectionId: string) => void;
     onSaveAsset: (node: CanvasNodeData) => void;
     onViewMedia: (node: CanvasNodeData) => void;
+    onCharacterVoice?: (node: CanvasNodeData) => void;
     onInfoNode?: (node: CanvasNodeData) => void;
     onEditText: (node: CanvasNodeData) => void;
     onOpenDrawing: (node: CanvasNodeData) => void;
@@ -133,6 +134,7 @@ export function CanvasProjectContextMenu({ menu, node, screenToCanvas, ...props 
             onViewMedia={() => {
                 if (node) props.onViewMedia(node);
             }}
+            onCharacterVoice={node && props.onCharacterVoice ? () => props.onCharacterVoice?.(node) : undefined}
             onNodeInfo={
                 props.onInfoNode && node
                     ? () => props.onInfoNode?.(node)

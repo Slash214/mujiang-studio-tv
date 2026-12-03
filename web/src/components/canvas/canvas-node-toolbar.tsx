@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { App, Dropdown, Tooltip } from "antd";
 import type { MenuProps } from "antd";
-import { Camera, ChevronDown, ChevronRight, Clapperboard, Images, Maximize2, Scissors, Settings2, SlidersHorizontal, Sparkles, UserRound, WandSparkles } from "lucide-react";
+import { AudioLines, Camera, ChevronDown, ChevronRight, Clapperboard, Images, Maximize2, Scissors, Settings2, SlidersHorizontal, Sparkles, UserRound, WandSparkles } from "lucide-react";
 
 import { canvasDockStyle } from "@/lib/canvas/canvas-aceternity-style";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { resolveNodeToolbarPlacement, resolveToolbarTools, type NodeToolbarGroup, type ToolContext, type ToolbarHandlers } from "@/lib/canvas/tool-registry";
 import { subscribeCanvasGraphicsViewportPreview } from "@/lib/canvas/canvas-live-viewport";
-import { canQuickReferenceCanvasMediaNode } from "@/lib/canvas/canvas-node-semantics";
+import { canQuickReferenceCanvasMediaNode, isBoundCharacterImage } from "@/lib/canvas/canvas-node-semantics";
 import type { ImageSplitParams } from "@/lib/canvas/canvas-image-data";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
@@ -23,6 +23,7 @@ type CanvasNodeToolbarProps = {
     containerRef: RefObject<HTMLDivElement | null>;
     onKeep: (nodeId: string) => void;
     onLeave: () => void;
+    onCharacterVoice?: (node: CanvasNodeData) => void;
     onInfo: (node: CanvasNodeData) => void;
     onEditText: (node: CanvasNodeData) => void;
     onDecreaseFont: (node: CanvasNodeData) => void;
@@ -76,6 +77,7 @@ export function CanvasNodeToolbar({
     containerRef,
     onKeep,
     onLeave,
+    onCharacterVoice,
     onInfo,
     onEditText,
     onDecreaseFont,
@@ -420,6 +422,9 @@ export function CanvasNodeToolbar({
             }}
         >
             <div role="toolbar" aria-label="节点快捷工具" className="flex h-10 max-w-full items-center gap-0.5 overflow-visible rounded-[var(--dock-radius-tight)] px-1.5 backdrop-blur-2xl" style={{ ...dockStyle, border: 0 }}>
+                {isBoundCharacterImage(node) && onCharacterVoice ? (
+                    <NodeDockToolButton tool={{ id:"character-voice", label:"角色声音", icon:<AudioLines className="size-3.5" />, group:"primary", order:0, onClick:()=>onCharacterVoice(node) }} />
+                ) : null}
                 {isAudio && onQuickReference && !simpleMode && canQuickReferenceCanvasMediaNode(node) ? (
                     <NodeDockToolButton tool={{ id: "quick-reference", label: "引用生成", icon: <Sparkles className="size-3.5" />, group: "primary", order: 0, onClick: () => onQuickReference(node) }} showTooltip={false} />
                 ) : null}

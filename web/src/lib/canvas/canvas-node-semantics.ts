@@ -161,3 +161,7 @@ export function normalizeCanvasMediaNodeSemanticsList(nodes: CanvasNodeData[]): 
     });
     return changed ? normalized : nodes;
 }
+
+export function isBoundCharacterImage(node: CanvasNodeData | null | undefined) {
+    return node?.type === CanvasNodeType.Image && node.metadata?.workflowKind === "character" && Boolean(node.metadata.characterAssetId?.trim());
+}

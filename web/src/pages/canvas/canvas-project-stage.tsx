@@ -529,6 +529,7 @@ export function CanvasProjectStage(props: CanvasProjectStageProps) {
                 onDeleteConnection={deleteConnection}
                 onSaveAsset={(node) => void saveNodeAsset(node)}
                 onViewMedia={(node) => setPreviewNodeId(node.id)}
+                onCharacterVoice={readOnly ? undefined : node => dialogs.setCharacterReferenceNodeId(node.id)}
                 onInfoNode={readOnly ? undefined : (node) => setInfoNodeId(node.id)}
                 onEditText={openTextNodeEditor}
                 onOpenDrawing={openDrawingNode}

@@ -176,3 +176,14 @@ test("按描述设计：确认后才调用付费接口，出 3 版逐个试听�
     await page.getByRole("button", { name: "停止试听：阿烬·少年" }).waitFor({ timeout: 5000 });
     await shot("3-card-bound");
 }, 30_000);
+
+test("a bound character image opens its existing ElevenLabs picker from the canvas menu", async () => {
+    await page.goto("https://beeftv-voice.test/?plain");
+    await page.getByRole("button", { name:"复制图片" }).waitFor();
+    expect(await page.getByRole("button", { name:"角色声音" }).count()).toBe(0);
+    await page.goto("https://beeftv-voice.test/?bound");
+    await page.getByRole("button", { name:"角色声音" }).click();
+    await page.getByRole("button", { name:"ElevenLabs 音色" }).click();
+    await page.getByRole("dialog").filter({hasText:"ElevenLabs 音色 · 阿烬"}).waitFor();
+    expect(requests.some(r => r.method !== "GET")).toBe(false);
+}, 15000);
