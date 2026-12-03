@@ -1,7 +1,6 @@
 import { NODE_DEFAULT_SIZE, getNodeSpec } from "@/constant/canvas";
 import { PromptTemplateOperation } from "@/lib/prompts";
 import { STORYBOARD_HEADER_HEIGHT, STORYBOARD_ROW_HEIGHT, storyboardTableHeight } from "@/lib/canvas/canvas-storyboard-layout";
-import { normalizeStoryboardAssetBindings } from "@/lib/canvas/canvas-storyboard-assets";
 import { bindingForConnectedNode, reconcileStoryboardTargetConnections, storyboardComposerContent, storyboardRowReferenceNodeIds, syncBoundStoryboardTargetsForRows } from "@/lib/canvas/canvas-storyboard-materializer";
 import { canvasNodeHasCommittedContent } from "@/lib/canvas/canvas-node-prompt";
 import type { CanvasImageAngleParams } from "@/components/canvas/canvas-node-angle-dialog";
@@ -15,7 +14,6 @@ import { getNodeDefinition } from "@/lib/canvas/node-registry";
 import { normalizeCanvasMediaNodeSemantics } from "@/lib/canvas/canvas-node-semantics";
 import { batchReferenceHandleY } from "@/lib/canvas/canvas-batch-table";
 import { scopedLocalStorage } from "@/lib/user-scope";
-import type { GenerationTask } from "@/services/api/task-center";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData, type CanvasNodeMetadata, type CanvasNodeTypeId, type ConnectionHandle, type Position, type StoryboardColumn, type StoryboardRow } from "@/types/canvas";
 
 export function createCanvasNode(type: CanvasNodeTypeId, position: Position, metadata?: CanvasNodeMetadata): CanvasNodeData {
@@ -121,7 +119,7 @@ export function cinematicStoryboardColumns(columns?: StoryboardColumn[]): Storyb
     ])) as StoryboardColumn[];
 }
 
-// 分镜文本任务的模型侧输出契约，字段与 storyboardRowsFromTask 的解析结构一一对应。
+// 分镜文本任务的模型侧输出契约，字段与 canvas-storyboard-result.ts 的解析结构一一对应。
 // 后端只有带 metadata.promptTemplateOperation 的任务才会编译服务端分镜模板（含 JSON 契约），
 // 章节分镜走的是自定义 prompt，缺这段约束时模型会按自然语言习惯返回 Markdown 表格，解析阶段拿不到 rows。
 export function storyboardRowsOutputContract(requirement: string) {
@@ -139,50 +137,6 @@ export function storyboardRowsOutputContract(requirement: string) {
         "- 镜头数量以完整覆盖剧情因果、人物关系和关键台词为准，不要为压缩数量删减关键情节。",
     ].join("\n");
 }
-
-// 文本任务的 result_json 外层是 {mode, reasoning, text} 包装，分镜表在 text 字段的内层 JSON 字符串里；
-// 历史模板路径可能直接落 {title, rows}。两种结构都要能解析，内层再做代码块剥离与首尾大括号截取兜底，
-// 模型偶发违反契约（包 ```json 或混入解释文字）时仍能取出分镜表。
-function parseStoryboardRowsPayload(raw: string): { title?: string; rows?: Array<Partial<StoryboardRow>> } {
-    const parsed = JSON.parse(raw) as { title?: string; rows?: Array<Partial<StoryboardRow>>; text?: unknown };
-    if (Array.isArray(parsed.rows)) return parsed;
-    if (typeof parsed.text === "string" && parsed.text.trim()) {
-        const inner = parsed.text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
-        const start = inner.indexOf("{");
-        const end = inner.lastIndexOf("}");
-        if (start >= 0 && end > start) {
-            try {
-                const innerParsed = JSON.parse(inner.slice(start, end + 1)) as { title?: string; rows?: Array<Partial<StoryboardRow>> };
-                if (Array.isArray(innerParsed.rows)) return innerParsed;
-            } catch {
-                // 内层不是合法 JSON 时落到外层结构，由调用方的缺行校验统一报错。
-            }
-        }
-    }
-    return parsed;
-}
-
-export function storyboardRowsFromTask(task: GenerationTask) {
-    const result = parseStoryboardRowsPayload(task.resultJson || "{}");
-    if (!Array.isArray(result.rows) || !result.rows.length) throw new Error("分镜任务没有返回镜头行");
-    return {
-        title: result.title?.trim(),
-        rows: result.rows.map((row, index) => {
-            const next = createStoryboardRow(index + 1, {
-                ...row,
-                id: `shot-${Date.now()}-${index + 1}-${Math.random().toString(36).slice(2, 6)}`,
-                shotNumber: index + 1,
-                status: "idle",
-                assetBindings: normalizeStoryboardAssetBindings(row.assetBindings),
-            });
-            next.characters = Array.isArray(row.characters) ? row.characters : [];
-            next.mustHave = Array.isArray(row.mustHave) ? row.mustHave : [];
-            next.optionalDetails = Array.isArray(row.optionalDetails) ? row.optionalDetails : [];
-            return next;
-        }),
-    };
-}
-
 
 export function applyNodeConfigPatch(node: CanvasNodeData, patch: Partial<CanvasNodeMetadata>) {
     const safePatch = patch || {};
