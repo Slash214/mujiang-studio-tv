@@ -2,7 +2,8 @@ package project
 
 import (
 	"context"
-	"slices"
+	"errors"
+	"gorm.io/gorm"
 	"strings"
 	"unicode/utf8"
 
@@ -18,9 +19,34 @@ type CreateElevenLabsVoiceRequest struct {
 	Timbre   string `json:"timbre"`
 }
 
+// Import always rechecks membership, including when an existing profile has its sample already.
+func (s *Service) ImportAccountVoice(ctx context.Context, user string, req CreateElevenLabsVoiceRequest, lib *elevenlabs.Library, store VoiceAudioStore) (VoiceProfileSummary, error) {
+	return s.CreateElevenLabsVoice(ctx, user, req, func(ctx context.Context, id string) (string, error) {
+		voice, err := lib.AccountVoice(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		profile, err := s.repo.VoiceProfileByProviderKey(user, elevenlabs.ChannelID, id)
+		if err == nil && profile.SampleResourceID != "" {
+			return profile.SampleResourceID, nil
+		}
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", err
+		}
+		if voice.PreviewURL == "" {
+			return "", nil
+		}
+		data, err := lib.DownloadPreview(ctx, voice)
+		if err != nil {
+			return "", err
+		}
+		return store(user, data, 0)
+	})
+}
+
 type AccountVoiceVerifier func(context.Context, []string) ([]string, error)
 
-func (s *Service) CreateElevenLabsVoice(ctx context.Context, userID string, input CreateElevenLabsVoiceRequest, verify AccountVoiceVerifier) (VoiceProfileSummary, error) {
+func (s *Service) CreateElevenLabsVoice(ctx context.Context, userID string, input CreateElevenLabsVoiceRequest, sample func(context.Context, string) (string, error)) (VoiceProfileSummary, error) {
 	name, id := strings.TrimSpace(input.Name), strings.TrimSpace(input.VoiceID)
 	language, timbre := strings.TrimSpace(input.Language), strings.TrimSpace(input.Timbre)
 	if strings.TrimSpace(userID) == "" {
@@ -32,18 +58,18 @@ func (s *Service) CreateElevenLabsVoice(ctx context.Context, userID string, inpu
 	if language == "" {
 		language = "zh"
 	}
-	ids, err := verify(ctx, []string{id})
+	sampleID, err := sample(ctx, id)
 	if err != nil {
 		return VoiceProfileSummary{}, err
 	}
-	if !slices.Contains(ids, id) {
-		return VoiceProfileSummary{}, kernel.BadAuthRequest("当前 ElevenLabs 账号中没有此音色，请先添加到账号再重试")
-	}
-	if err := ctx.Err(); err != nil {
+	if err = ctx.Err(); err != nil {
 		return VoiceProfileSummary{}, err
 	}
-	voice := model.VoiceProfile{ID: kernel.NewID(), UserID: userID, Name: name, Provider: elevenlabs.ChannelID, VoiceKey: id, Language: language, Timbre: timbre, CompatibleModelsJSON: `["eleven_multilingual_v2"]`, Status: "active"}
-	if err := s.repo.EnsureVoiceProfiles([]model.VoiceProfile{voice}); err != nil {
+	return s.ensureElevenLabsProfile(userID, id, name, language, timbre, sampleID)
+}
+func (s *Service) ensureElevenLabsProfile(userID, id, name, language, timbre, sampleID string) (VoiceProfileSummary, error) {
+	voice := model.VoiceProfile{ID: kernel.NewID(), UserID: userID, Name: name, Provider: elevenlabs.ChannelID, VoiceKey: id, SampleResourceID: sampleID, Language: language, Timbre: timbre, CompatibleModelsJSON: `["eleven_multilingual_v2"]`, Status: "active"}
+	if err := s.repo.EnsureElevenLabsProfile(voice); err != nil {
 		return VoiceProfileSummary{}, err
 	}
 	stored, err := s.repo.VoiceProfileByProviderKey(userID, voice.Provider, id)

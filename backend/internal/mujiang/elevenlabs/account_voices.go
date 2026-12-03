@@ -2,6 +2,7 @@
 package elevenlabs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -114,7 +115,12 @@ func accountKey(readConfig func() ([]byte, error)) (string, error) {
 
 type voicePage struct {
 	Voices *[]struct {
-		ID string `json:"voice_id"`
+		ID          string            `json:"voice_id"`
+		Name        string            `json:"name"`
+		Category    string            `json:"category"`
+		Labels      map[string]string `json:"labels"`
+		Description string            `json:"description"`
+		PreviewURL  string            `json:"preview_url"`
 	} `json:"voices"`
 	HasMore *bool  `json:"has_more"`
 	Next    string `json:"next_page_token"`
@@ -142,6 +148,12 @@ func fetchPage(ctx context.Context, client *http.Client, key string, q url.Value
 	defer response.Body.Close()
 	switch response.StatusCode {
 	case http.StatusOK:
+	case http.StatusBadRequest:
+		var failure struct{ Detail struct{ Status string } }
+		if json.NewDecoder(io.LimitReader(response.Body, 8192)).Decode(&failure) == nil && failure.Detail.Status == "api_key_id_used_as_api_key" {
+			return page, kernel.NewAppError(412, "ElevenLabs 渠道填入了密钥 ID，请改填 API Key 的密钥值")
+		}
+		return page, kernel.BadAuthRequest("ElevenLabs 拒绝了音色查询参数")
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return page, kernel.NewAppError(412, "ElevenLabs 拒绝访问音色列表，请检查渠道凭据及读取权限")
 	case http.StatusTooManyRequests:
@@ -150,7 +162,7 @@ func fetchPage(ctx context.Context, client *http.Client, key string, q url.Value
 		return page, kernel.NewAppError(502, "ElevenLabs 音色列表暂不可用")
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxPageBytes+1))
-	if err != nil || len(data) > maxPageBytes || json.Unmarshal(data, &page) != nil || page.Voices == nil || page.HasMore == nil {
+	if err != nil || len(data) > maxPageBytes || bytes.Contains(data, []byte(key)) || json.Unmarshal(data, &page) != nil || page.Voices == nil || page.HasMore == nil {
 		return page, invalidResponse()
 	}
 	return page, nil

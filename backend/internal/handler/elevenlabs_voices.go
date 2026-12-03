@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"infinite-canvas/backend/internal/mujiang/elevenlabs"
 	"net/http"
 	"strings"
 
@@ -11,7 +12,7 @@ import (
 
 // The account credential belongs to the owner UI. External business principals
 // cannot use it, even when they have write access to the workspace.
-func registerElevenLabsVoiceRoutes(r *gin.RouterGroup, owners workspaceOwners, projects *localproject.Service, verify localproject.AccountVoiceVerifier) {
+func registerElevenLabsVoiceRoutes(r *gin.RouterGroup, owners workspaceOwners, projects *localproject.Service, verify localproject.AccountVoiceVerifier, lib *elevenlabs.Library, store localproject.VoiceAudioStore) {
 	group := r.Group("/voice-profiles/elevenlabs")
 	group.Use(func(c *gin.Context) {
 		_, external := externalBusiness(c)
@@ -23,6 +24,7 @@ func registerElevenLabsVoiceRoutes(r *gin.RouterGroup, owners workspaceOwners, p
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
 		c.Next()
 	})
+	registerElevenLabsLibrary(group, owners, projects, lib, store)
 	group.POST("/verify", func(c *gin.Context) {
 		if _, err := currentUser(c, owners); err != nil {
 			failService(c, err)
@@ -56,7 +58,7 @@ func registerElevenLabsVoiceRoutes(r *gin.RouterGroup, owners workspaceOwners, p
 			fail(c, http.StatusBadRequest, kernel.BadAuthRequest("创建音色档案参数无效"))
 			return
 		}
-		profile, err := projects.CreateElevenLabsVoice(c.Request.Context(), owner.ID, req, verify)
+		profile, err := projects.ImportAccountVoice(c.Request.Context(), owner.ID, req, lib, store)
 		if err != nil {
 			failService(c, err)
 			return

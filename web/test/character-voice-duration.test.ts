@@ -12,7 +12,7 @@ const seedanceConfig = { model: "native::seedance-2.0", videoEditOperation: "ref
 test("stored character voice keeps duration through canvas hydration and preflight", async () => {
     const character = spyOn(projects, "getProjectCharacter").mockResolvedValue({
         asset: { id: "character-1", title: "爸爸" },
-        character: { versionId: "version-1", definition: {}, representations: [], voice: { profile: { sampleResourceId: "voice-1" }, instructions: "" } },
+        character: { versionId: "version-1", definition: {}, representations: [], voice: { profile: { provider: "mujiang-elevenlabs", voiceKey: "account-voice", sampleResourceId: "voice-1" }, instructions: "" } },
     } as Awaited<ReturnType<typeof projects.getProjectCharacter>>);
     const resource = spyOn(resources, "getResource").mockResolvedValue({ id: "voice-1", mimeType: "audio/mpeg", objectKey: "voice.mp3", durationMs: 2500, size: 1234 } as resources.RemoteResource);
     try {

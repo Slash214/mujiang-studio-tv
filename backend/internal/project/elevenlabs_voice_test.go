@@ -23,20 +23,20 @@ func TestCreateElevenLabsVoiceIsVerifiedAndOwnerScoped(t *testing.T) {
 	req := CreateElevenLabsVoiceRequest{VoiceID: voiceID, Name: "演员甲"}
 	var count atomic.Int32
 	var active atomic.Bool
-	verify := func(_ context.Context, ids []string) ([]string, error) {
+	verify := func(_ context.Context, id string) (string, error) {
 		count.Add(1)
-		if len(ids) != 1 || ids[0] != voiceID {
-			return nil, errors.New("unexpected candidate")
+		if id != voiceID {
+			return "", errors.New("unexpected candidate")
 		}
 		if !active.Load() {
-			return []string{}, nil
+			return "", errors.New("not in account")
 		}
-		return []string{voiceID}, nil
+		return "", nil
 	}
 	if _, err := svc.CreateElevenLabsVoice(context.Background(), "owner", req, verify); err == nil {
 		t.Fatal("unverified voice accepted")
 	}
-	if _, err := svc.CreateElevenLabsVoice(context.Background(), "owner", req, func(context.Context, []string) ([]string, error) { return nil, errors.New("upstream offline") }); err == nil {
+	if _, err := svc.CreateElevenLabsVoice(context.Background(), "owner", req, func(context.Context, string) (string, error) { return "", errors.New("upstream offline") }); err == nil {
 		t.Fatal("upstream error ignored")
 	}
 	var n int64
