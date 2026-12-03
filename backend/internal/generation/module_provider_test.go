@@ -2,6 +2,7 @@ package generation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -25,6 +26,8 @@ export async function submit(request, ctx) {
   if (request.prompt === 'flaky' || request.prompt === 'broken') return { taskId: request.prompt, status: 'processing' };
   submits++;
   if (request.prompt === 'boom') throw new Error('connection reset');
+  if (request.prompt === 'billed') return { status:'failed', terminal:true, httpStatus:403, result:{usage:{characterCost:0.5}}, message:'请检查音色权限' };
+  if (request.prompt === 'terminal') return { status:'failed', terminal:true, message:'请检查音色权限' };
   if (request.prompt === 'refused') return { status: 'failed', message: '工作流不接收图片' };
   if (ctx.config.apiKey !== 'fixture' && request.model !== 'keyless') return { status: 'failed', message: 'missing key' };
   return { taskId: 'task-' + submits, status: 'processing' };
@@ -122,6 +125,30 @@ func TestModuleProviderFailureWithoutTaskIsNotSubmissionUnknown(t *testing.T) {
 	}
 	if failure := ClassifyError(err); failure.Uncertain {
 		t.Fatalf("must not be reported as uncertain: %#v", failure)
+	}
+}
+
+func TestModuleProviderRecordsActualCharacterCost(t *testing.T) {
+	_, receipts, err := runModuleFixture(t, moduleProviderRegistry(t), "billed", "")
+	if err == nil {
+		t.Fatal("missing error")
+	}
+	observation := receipts.snapshot()[0]
+	RecordProviderRequest(nil, func(entry model.ApiCallLog) error {
+		var receipt struct {
+			Usage map[string]float64 `json:"usage"`
+		}
+		if json.Unmarshal([]byte(entry.ResponseBody), &receipt) != nil || entry.StatusCode != 403 || !entry.UsageAvailable || receipt.Usage["characterCost"] != 0.5 {
+			t.Fatalf("bad usage receipt: %+v", entry)
+		}
+		return nil
+	}, observation.Request, observation.StartedAt, observation.StatusCode, observation.Body, observation.Err)
+}
+
+func TestModuleProviderTerminalFailureStopsRouting(t *testing.T) {
+	_, _, err := runModuleFixture(t, moduleProviderRegistry(t), "terminal", "")
+	if err == nil || !RouteFailureInfo(err).TerminalProviderFailure || SafeCatalogRouteRejection(err) {
+		t.Fatalf("terminal rejection allowed fallback: %v", err)
 	}
 }
 

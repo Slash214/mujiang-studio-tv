@@ -68,6 +68,9 @@ func enrichAPICallLogPayload(logEntry *model.ApiCallLog, payload map[string]any)
 		if outputAvailable {
 			logEntry.OutputTokens = outputTokens
 		}
+		if cost, ok := usage["characterCost"].(float64); ok && cost >= 0 {
+			logEntry.UsageAvailable = true
+		}
 		if inputAvailable || outputAvailable {
 			logEntry.UsageAvailable = true
 		}

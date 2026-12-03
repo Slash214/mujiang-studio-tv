@@ -12,7 +12,7 @@ import (
 	"infinite-canvas/backend/internal/mujiang/elevenlabs"
 )
 
-const elevenLabsCompatibleModels = `["eleven_v4","eleven_v4_turbo","eleven_v3","eleven_multilingual_v2"]`
+const elevenLabsCompatibleModels = `["eleven_v4","eleven_v4_turbo","eleven_flash_v2_5","eleven_v3","eleven_multilingual_v2"]`
 
 type CreateElevenLabsVoiceRequest struct {
 	VoiceID  string `json:"voiceId"`

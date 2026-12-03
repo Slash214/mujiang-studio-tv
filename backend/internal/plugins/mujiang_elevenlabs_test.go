@@ -39,7 +39,7 @@ func TestElevenLabsStartupPreservesUserSetting(t *testing.T) {
 		t.Fatal("expected one local audio channel")
 	}
 	models := channels[0].(map[string]any)["models"].([]any)
-	if !reflect.DeepEqual(models, []any{"eleven_v4", "eleven_v4_turbo", "eleven_v3", "eleven_multilingual_v2"}) {
+	if !reflect.DeepEqual(models, []any{"eleven_v4", "eleven_v4_turbo", "eleven_flash_v2_5", "eleven_v3", "eleven_multilingual_v2"}) {
 		t.Fatalf("unexpected TTS catalog order: %v", models)
 	}
 	if channels[0].(map[string]any)["enabled"] != false {

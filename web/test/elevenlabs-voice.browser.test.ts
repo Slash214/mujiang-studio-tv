@@ -164,7 +164,7 @@ test("按描述设计：确认后才调用付费接口，出 3 版逐个试听�
     await dialog.getByRole("button", { name: "生成试听" }).click();
     await page.getByRole("dialog").filter({ hasText: "生成 ElevenLabs 试听？" }).getByRole("button", { name: "确认生成" }).click();
     await dialog.getByText("第 3 版").waitFor({ timeout: 5000 });
-    expect(requests.filter(r => r.path.endsWith("/design")).map(r => r.body)).toEqual([{ description: expect.stringContaining("阿烬的声音"), previewText: "我来拉风箱！", confirmed: true }]);
+    expect(requests.filter(r => r.path.endsWith("/design")).map(r => r.body)).toEqual([{ description: expect.stringContaining("阿烬的声音"), previewText: "我来拉风箱！", modelId: "eleven_ttv_v3", confirmed: true }]);
 
     for (const n of [1, 2, 3]) {
         await dialog.getByRole("button", { name: `试听：第 ${n} 版` }).click();

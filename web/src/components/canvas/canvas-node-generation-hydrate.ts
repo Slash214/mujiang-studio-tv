@@ -75,6 +75,10 @@ export async function hydrateNodeGenerationContext(
             voiceKey: stringField(voice.profile.voiceKey),
             sampleResourceId: sampleResourceId || undefined,
             language: language || undefined,
+            elevenLabsSettings: Object.fromEntries(["stability", "similarity_boost", "style", "speed"].flatMap(key => {
+                const raw = detail.character.definition[`elevenlabs_${key}`];
+                return raw != null && String(raw).trim() !== "" ? [[key, Number(raw)]] : [];
+            })),
             voiceAge: voiceAge || undefined,
             timbre: timbre || undefined,
             deliveryInstructions: deliveryInstructions || undefined,

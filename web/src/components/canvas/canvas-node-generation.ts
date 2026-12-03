@@ -31,6 +31,7 @@ export type ResolvedCharacterVoice = {
     voiceKey: string;
     sampleResourceId?: string;
     language?: string;
+    elevenLabsSettings?: Record<string, number>;
     voiceAge?: string;
     timbre?: string;
     deliveryInstructions?: string;

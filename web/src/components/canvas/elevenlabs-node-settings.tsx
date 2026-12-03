@@ -27,5 +27,6 @@ export function ElevenLabsNodeSettings({config, options, onChange}: {
                     else next[key] = event.target.valueAsNumber;
                     onChange({ ...options, [channel.id]: next });
                 }} />
-        </label>)}</div>;
+        </label>)}<label className="col-span-2"><input type="checkbox" checked={saved.withTimestamps === true}
+            onChange={event => onChange({ ...options, [channel.id]: { ...saved, withTimestamps: event.target.checked } })} /> 保存字符时间戳</label></div>;
 }

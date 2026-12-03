@@ -14,6 +14,9 @@ test("绑定的角色语言与节点显式音色参数一起进入协议选项",
     for (const language of ["zh-CN", "普通话，略带北方口音"]) {
         expect(elevenLabsSpeechOptions("mujiang-elevenlabs::eleven_v4",saved,language)).toEqual({...saved,"mujiang-elevenlabs":{stability:0, language_code:"zh"}});
     }
+    for (const language of ["粤语", "Cantonese", "yue-HK", "zh-yue"]) {
+        expect(elevenLabsSpeechOptions("mujiang-elevenlabs::eleven_v4", saved, language, {stability:0.7})?.["mujiang-elevenlabs"]).toEqual({language_code:"yue", stability:0.7});
+    }
     expect(elevenLabsSpeechOptions(elevenLabsModel, saved, "未指定")["mujiang-elevenlabs"].language_code).toBeUndefined();
     expect(elevenLabsSpeechOptions("other::model", saved, "zh")).toBe(saved);
 });

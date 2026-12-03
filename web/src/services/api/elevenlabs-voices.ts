@@ -49,9 +49,10 @@ export function listElevenLabsAccountVoices(params: { search?: string; pageToken
 }
 
 /** 付费：按描述出试听。只在用户确认后调用，失败不重试。 */
-export function designElevenLabsVoice(input: { description: string; previewText?: string }, signal?: AbortSignal) {
+export function designElevenLabsVoice(input: { description: string; previewText?: string; modelId?: string }, signal?: AbortSignal) {
     return http.post<ElevenLabsDesignPreview[]>(`${base}/design`, {
         description: input.description.trim(),
+        modelId: input.modelId,
         ...(input.previewText?.trim() ? { previewText: input.previewText.trim() } : {}),
         confirmed: true,
     }, { signal });

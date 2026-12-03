@@ -7,7 +7,8 @@
   "files": ["provider.mjs", "billing.mjs", "billing.json"],
   "mujiangModels": [
     {"id":"eleven_v4","displayName":"Eleven v4","capability":"audio","voiceSettings":["stability","similarity_boost"],"enforceLanguage":true},
-    {"id":"eleven_v4_turbo","displayName":"Eleven v4 Turbo","capability":"audio","voiceSettings":["stability","similarity_boost"]},
+    {"id":"eleven_v4_turbo","displayName":"Eleven v4 Turbo（预览）","capability":"audio","voiceSettings":["stability","similarity_boost"]},
+    {"id":"eleven_flash_v2_5","displayName":"Eleven Flash v2.5（预览）","capability":"audio","voiceSettings":["stability","similarity_boost","style","speed"]},
     {"id":"eleven_v3","displayName":"Eleven v3","capability":"audio","voiceSettings":["stability"]},
     {"id":"eleven_multilingual_v2","displayName":"Eleven Multilingual v2","capability":"audio","voiceSettings":["stability","similarity_boost","style","speed"]}
   ],

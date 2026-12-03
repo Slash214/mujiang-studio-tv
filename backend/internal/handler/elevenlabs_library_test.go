@@ -31,6 +31,7 @@ func TestElevenLabsLibraryWorkflow(t *testing.T) {
 	configured := true
 	calls, saves, downloads := 0, 0, 0
 	failure := false
+	wantModel := "eleven_ttv_v3"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/example/clip.mp3", "/eleven-public-prod/example/clip.mp3":
@@ -72,7 +73,7 @@ func TestElevenLabsLibraryWorkflow(t *testing.T) {
 			}
 			var p map[string]string
 			json.NewDecoder(r.Body).Decode(&p)
-			if p["model_id"] != "eleven_ttv_v3" || !strings.Contains(p["text"], "早上好") || !strings.Contains(p["text"], desc) || utf8.RuneCountInString(p["text"]) < 100 {
+			if p["model_id"] != wantModel || !strings.Contains(p["text"], "早上好") || !strings.Contains(p["text"], desc) || utf8.RuneCountInString(p["text"]) < 100 {
 				t.Error("design payload lost model, line or description")
 			}
 			w.Header().Set("character-cost", "123")
@@ -177,6 +178,7 @@ func TestElevenLabsLibraryWorkflow(t *testing.T) {
 	if downloads != 1 {
 		t.Fatal("re-downloaded existing sample")
 	}
+	call("/design", gin.H{"description": desc, "modelId": "eleven_v4", "confirmed": true}, 400, nil)
 	call("/design", gin.H{"description": desc}, 400, nil)
 	call("/design", gin.H{"description": strings.Repeat("字", 1001), "confirmed": true}, 400, nil)
 	if calls != 0 {
@@ -236,4 +238,7 @@ func TestElevenLabsLibraryWorkflow(t *testing.T) {
 	if err != nil || result.Character == nil || detail.Character.Voice == nil || detail.Character.Voice.Profile.ID != result.Profile.ID || result.Profile.SampleResourceID != previews[1].ResourceID || saves != 2 {
 		t.Fatal("binding missing or wrong sample", err)
 	}
+	wantModel = "eleven_multilingual_ttv_v2"
+	input["modelId"] = wantModel
+	call("/design", input, 200, nil)
 }

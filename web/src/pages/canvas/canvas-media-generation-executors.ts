@@ -276,7 +276,7 @@ export async function executeAudioGeneration({
                 referenceImages: generationContext.referenceImages,
                 referenceAudios: generationContext.referenceAudios,
                 signal: controller.signal,
-                metadata: { sourceNodeId: nodeId, ...taskContext, resolvedCharacterVersions: generationContext.resolvedCharacterVersions, providerOptions: elevenLabsSpeechOptions(generationConfig.model, sourceNode?.metadata?.providerOptions, generationContext.resolvedCharacterVoices[0]?.language), resolvedCharacterVoiceKey: generationContext.resolvedCharacterVoices[0]?.voiceKey, ...skillMetadata },
+                metadata: { sourceNodeId: nodeId, ...taskContext, resolvedCharacterVersions: generationContext.resolvedCharacterVersions, providerOptions: elevenLabsSpeechOptions(generationConfig.model, sourceNode?.metadata?.providerOptions, generationContext.resolvedCharacterVoices[0]?.language, generationContext.resolvedCharacterVoices[0]?.elevenLabsSettings), resolvedCharacterVoiceKey: generationContext.resolvedCharacterVoices[0]?.voiceKey, ...skillMetadata },
             },
             {
                 isCurrent,

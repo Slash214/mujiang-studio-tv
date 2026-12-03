@@ -20,7 +20,7 @@ import (
 // operation as desktop. Its only credentials are invented, local test markers.
 func TestShippedAudioChannelRepairCatalogAndCredentialRoundTrip(t *testing.T) {
 	const pluginID = "mujiang-elevenlabs"
-	wantModels := map[string]bool{"eleven_v4": true, "eleven_v4_turbo": true, "eleven_v3": true, "eleven_multilingual_v2": true}
+	wantModels := map[string]bool{"eleven_v4": true, "eleven_v4_turbo": true, "eleven_flash_v2_5": true, "eleven_v3": true, "eleven_multilingual_v2": true}
 	const oldMarker, newMarker = "test-only-before", "test-only-after"
 	dir := t.TempDir()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -72,7 +72,7 @@ func TestShippedAudioChannelRepairCatalogAndCredentialRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	audio := matches("audio")
-	if len(audio) != 4 || len(matches("image")) != 0 {
+	if len(audio) != len(wantModels) || len(matches("image")) != 0 {
 		t.Fatal("unexpected public TTS catalog")
 	}
 	for _, m := range audio {
@@ -149,7 +149,7 @@ func TestShippedAudioChannelRepairCatalogAndCredentialRoundTrip(t *testing.T) {
 	if _, err = plugins.NewRuntime(dir); err != nil {
 		t.Fatal(err)
 	}
-	if readTestCredential() != newMarker || len(matches("audio")) != 4 {
+	if readTestCredential() != newMarker || len(matches("audio")) != len(audio) {
 		t.Fatal("explicit credential replacement or repaired catalog did not survive restart")
 	}
 }

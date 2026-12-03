@@ -24,19 +24,20 @@ test("同步 MP3、绑定音色和固定模型", async t => {
   assert.equal(mock.mock.callCount(), 1);
 });
 
-test("四种模型沿用账号音色，显式设置按模型能力传入，保留零值", async t => {
+test("五种模型沿用账号音色，显式设置按模型能力传入，保留零值", async t => {
   const bodies = [];
   t.mock.method(globalThis, "fetch", (_url, init) => {
     bodies.push(JSON.parse(init.body));
     return new Response("ID3fixture", {headers: {"Content-Type":"audio/mpeg"}});
   });
   const ids = (await models()).map(m => m.id);
-  assert.deepEqual(ids, ["eleven_v4","eleven_v4_turbo","eleven_v3","eleven_multilingual_v2"]);
+  assert.deepEqual(ids, ["eleven_v4","eleven_v4_turbo","eleven_flash_v2_5","eleven_v3","eleven_multilingual_v2"]);
   await submit({...request, model:undefined, extra:{...request.extra,audioSpeed:"1"}},{config});
   assert.deepEqual(bodies.pop(), {model_id:"eleven_v4",text:request.prompt});
   const options={stability:0,similarity_boost:0.8,style:0.2,speed:1.15,language_code:"zh"};
   const expected=[
     {stability:0,similarity_boost:0.8},{stability:0,similarity_boost:0.8},
+    {stability:0,similarity_boost:0.8,style:0.2,speed:1.15},
     {stability:0},{stability:0,similarity_boost:0.8,style:0.2,speed:1.15},
   ];
   for(const [i,model] of ids.entries()){
@@ -92,5 +93,41 @@ test("拒绝异常音频并保留上游错误状态", async t => {
   const mock = t.mock.method(globalThis, "fetch", () => new Response("html"));
   await assert.rejects(submit(request, {config}), /MP3/);
   mock.mock.mockImplementation(() => new Response(null, {status: 401}));
-  await assert.rejects(submit(request, {config}), /ElevenLabs HTTP 401/);
+  assert.match((await submit(request, {config})).message, /ElevenLabs HTTP 401/);
+});
+
+test("带时间戳只提交一次，保留中文字符和实际扣费", async t => {
+  const alignment = {characters:["来","。"],character_start_times_seconds:[0,0.3],character_end_times_seconds:[0.3,0.5]};
+  const mock = t.mock.method(globalThis,"fetch",(url,init) => {
+    assert.match(url,/\/with-timestamps\?/);
+    assert.equal(JSON.parse(init.body).language_code,"yue");
+    return Response.json({audio_base64:Buffer.from("ID3test").toString("base64"),alignment},{headers:{"character-cost":"0.5"}});
+  });
+  const out = await submit({...request,model:"eleven_v4",providerOptions:{"mujiang-elevenlabs":{withTimestamps:true,language_code:"yue"}}},{config});
+  assert.deepEqual(out.result.audios[0].metadata.alignment,alignment);
+  assert.deepEqual(out.result.usage,{characterCost:0.5});
+  assert.equal(mock.mock.callCount(),1);
+  mock.mock.mockImplementation(() => Response.json({audio_base64:"SUQz",alignment:{}}));
+  await assert.rejects(submit({...request,providerOptions:{"mujiang-elevenlabs":{withTimestamps:true}}},{config}),/字符时间戳/);
+});
+
+test("确定拒绝只提交一次，429 依类型处理，错误消息脱敏", async t => {
+  let status, code;
+  const mock = t.mock.method(globalThis,"fetch",() => Response.json({detail:{status:code,message:"private-credential"}},{status,headers:{"Retry-After":"60"}}));
+  for (const [s,c,hint] of [[400,"text_too_long","拆分"],[401,"invalid_api_key","密钥"],[402,"insufficient_credits","额度"],[403,"missing_permissions","权限"],[404,"voice_not_found","绑定"],[429,"concurrent_limit_exceeded","并发"],[429,"rate_limit_exceeded","频率"],[429,"system_busy","繁忙"]]) {
+    status=s;code=c;
+    const before=mock.mock.callCount();
+    const out=await submit(request,{config});
+    assert.equal(out.terminal,true);assert.ok(out.message.includes(hint));assert.ok(!out.message.includes("private-credential"));
+    assert.equal(mock.mock.callCount(),before+1);
+  }
+  let tries=0;
+  mock.mock.mockImplementation(() => ++tries===1 ? Response.json({detail:{code:"rate_limit_exceeded"}},{status:429}) : new Response("ID3ok",{headers:{"Content-Type":"audio/mpeg","character-cost":"0"}}));
+  assert.deepEqual((await submit(request,{config})).result.usage,{characterCost:0});
+  assert.equal(tries,2);
+});
+
+test("v4 的 SSML 停顿在提交前提示", async t => {
+  t.mock.method(globalThis,"fetch",() => assert.fail("unexpected submit"));
+  assert.match((await submit({...request,model:"eleven_v4",prompt:'来<break time="1s"/>了'},{config})).message,/标点/);
 });

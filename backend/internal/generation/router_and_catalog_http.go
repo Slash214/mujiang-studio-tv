@@ -190,6 +190,8 @@ func RouteFailureInfo(err error) modelcatalog.FailureInfo {
 		info.ExplicitRejection = info.ExplicitRejection || rejected
 		info.TerminalProviderFailure = info.TerminalProviderFailure || terminal
 	}
+	var terminal terminalModuleFailure
+	info.TerminalProviderFailure = info.TerminalProviderFailure || errors.As(err, &terminal)
 	info.ImageThrottle = definiteImageThrottle(err)
 	var rejection SubmissionRejectedError
 	info.ExplicitRejection = info.ExplicitRejection || definiteMidjourneyCountRejection(err) || errors.As(err, &rejection)

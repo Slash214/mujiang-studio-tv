@@ -47,6 +47,9 @@ func runModuleProviderTask(ctx context.Context, input Input, provider protocol.M
 		switch created.Status {
 		case protocol.StatusFailed, protocol.StatusCancelled:
 			err := ProtocolResultError(created.Message, taskID)
+			if created.Terminal {
+				return nil, terminalModuleFailure{err}
+			}
 			if taskID == "" {
 				// 插件明确说失败又没有任务号，就是没建任务：用户看到原因，可以直接重新生成。
 				return nil, SubmissionRejectedError{Cause: err}
@@ -74,6 +77,8 @@ func runModuleProviderTask(ctx context.Context, input Input, provider protocol.M
 		return VideoPollOutcome{}, nil
 	})
 }
+
+type terminalModuleFailure struct{ error }
 
 // moduleQueryMisses 是插件 query 连续抛错多少次后任务才算失败。
 const moduleQueryMisses = 3
@@ -221,8 +226,21 @@ func observeModuleCall(ctx context.Context, provider protocol.ModuleProvider, me
 		observation.StatusCode = http.StatusOK
 		var reply map[string]any
 		if json.Unmarshal(raw, &reply) == nil && reply != nil {
+			if status, ok := reply["httpStatus"].(float64); ok && reply["status"] == "failed" && status >= 400 && status <= 599 {
+				observation.StatusCode = int(status)
+			}
 			if id, _ := reply["taskId"].(string); id != "" {
 				reply["task_id"] = id
+			}
+			if result, ok := reply["result"].(map[string]any); ok {
+				if usage, ok := result["usage"].(map[string]any); ok {
+					reply["usage"] = usage
+					delete(result, "usage")
+					// Audio bytes and character timings belong to the task artifact.
+					if _, ok := result["audios"]; ok {
+						delete(result, "audios")
+					}
+				}
 			}
 			observation.Body, _ = json.Marshal(reply)
 		}

@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import { countCharacters, readCharacterLimit } from "./billing.mjs";
 import definition from "./package.json" with {type:"json"};
 
@@ -40,24 +41,81 @@ export async function submit(request, ctx) {
   }
   if (Object.keys(settings).length) body.voice_settings = settings;
   if (spec.enforceLanguage && options.language_code) body.language_code = options.language_code;
-  const response = await fetch(`${origin}/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, {
-    method: "POST", redirect: "error", signal: ctx.signal,
-    headers: { [provider.auth.header]: ctx.config.apiKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
-    body: JSON.stringify(body)
-  });
-  if (!response.ok) {
-    // A failed result without a task ID authorizes route fallback. After a paid
-    // POST, let the host record submission_unknown instead.
+  if (["eleven_v4", "eleven_v4_turbo", "eleven_v3"].includes(model) && /<break\b/i.test(body.text)) {
+    return { status: "failed", terminal: true, message: "当前模型不支持 SSML break，请用标点或表演标签表示停顿" };
+  }
+  const timed = options.withTimestamps === true;
+  const endpoint = origin + "/v1/text-to-speech/" + voice + (timed ? "/with-timestamps" : "") + "?output_format=mp3_44100_128";
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(endpoint, {
+      method: "POST", redirect: "error", signal: ctx.signal,
+      headers: { [provider.auth.header]: ctx.config.apiKey, "Content-Type": "application/json", Accept: timed ? "application/json" : "audio/mpeg" },
+      body: JSON.stringify(body)
+    });
+    const cost = response.headers.get("character-cost");
+    const usage = cost !== null && /^\d+(?:\.\d+)?$/.test(cost) && Number.isFinite(Number(cost)) ? {characterCost:Number(cost)} : undefined;
+    if (response.ok) {
+      try {
+        return await readSpeech(response, timed, usage);
+      } catch (error) {
+        if (!usage) throw error;
+        return {status:"failed", terminal:true, result:{usage}, message:"ElevenLabs 已报告用量，返回的音频或时间戳无效，请核对生成记录"};
+      }
+    }
+    const detail = (await response.json().catch(() => ({})))?.detail;
+    const code = detail?.code || detail?.status || detail?.type;
+    const pause = throttleDelay(response, code, attempt);
+    if (!usage?.characterCost && pause !== null && attempt < 2 && pause <= 15000) {
+      await wait(pause, undefined, { signal: ctx.signal });
+      continue;
+    }
+    const reasons = {
+      400: code === "text_too_long" ? "台词过长，请拆分文本" : "请检查文本和模型参数",
+      401: "请检查渠道密钥", 402: "额度不足，请检查账号余额", 403: "请检查音色权限、密钥范围和 IP 白名单",
+      404: "音色或模型不可用，请检查角色绑定",
+      429: code === "concurrent_limit_exceeded" ? "并发已满，请等待正在生成的任务" : code === "system_busy" ? "服务繁忙，请稍后再试" : "请求频率受限，请稍后再试"
+    };
+    const reason = reasons[response.status];
+    if (reason && (response.status !== 429 || code || usage)) return { status: "failed", terminal: true, httpStatus: response.status, result: {usage}, message: `ElevenLabs HTTP ${response.status}，${reason}` };
+    if (usage) return {status:"failed", terminal:true, httpStatus:response.status, result:{usage}, message:`ElevenLabs HTTP ${response.status}，已报告用量，请核对账号生成记录`};
+    // Transport and server errors leave the paid submission outcome uncertain.
     throw new Error(`ElevenLabs HTTP ${response.status}`);
   }
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (response.headers.get("content-type")?.split(";")[0] !== "audio/mpeg" ||
-      !(bytes.subarray(0, 3).toString() === "ID3" || (bytes[0] === 255 && (bytes[1] & 224) === 224))) {
-    throw new Error("ElevenLabs 返回的内容不是 MP3");
+}
+
+function throttleDelay(response, code, attempt) {
+  if (response.status !== 429) return null;
+  const delays = {rate_limit_exceeded: 1000 * 2 ** attempt + Math.random() * 500, concurrent_limit_exceeded: 3000, system_busy: 5000};
+  if (!Object.hasOwn(delays, code)) return null;
+  const header = response.headers.get("retry-after");
+  const seconds = header == null ? NaN : Number(header);
+  const retryAfter = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header) - Date.now();
+  return Math.max(delays[code], Number.isFinite(retryAfter) ? retryAfter : 0);
+}
+
+async function readSpeech(response, timed, usage) {
+  let bytes, alignment;
+  if (timed) {
+    const data = await response.json();
+    alignment = data.alignment;
+    const chars = alignment?.characters, starts = alignment?.character_start_times_seconds, ends = alignment?.character_end_times_seconds;
+    if (!Array.isArray(chars) || !chars.length || !Array.isArray(starts) || !Array.isArray(ends) ||
+        starts.length !== chars.length || ends.length !== chars.length ||
+        !chars.every((c, i) => typeof c === "string" && Number.isFinite(starts[i]) && Number.isFinite(ends[i]) && starts[i] >= 0 && ends[i] >= starts[i])) {
+      throw new Error("ElevenLabs 返回的字符时间戳无效");
+    }
+    alignment = {characters: chars, character_start_times_seconds: starts, character_end_times_seconds: ends};
+    bytes = Buffer.from(data.audio_base64, "base64");
+  } else {
+    if (response.headers.get("content-type")?.split(";")[0] !== "audio/mpeg") throw new Error("ElevenLabs 返回的内容不是 MP3");
+    bytes = Buffer.from(await response.arrayBuffer());
   }
-  return { status: "succeeded", result: { audios: [{
-    kind: "audio", mimeType: "audio/mpeg", dataUrl: "data:audio/mpeg;base64," + bytes.toString("base64")
-  }] } };
+  if (!(bytes.subarray(0, 3).toString() === "ID3" || (bytes[0] === 255 && (bytes[1] & 224) === 224))) throw new Error("ElevenLabs 返回的内容不是 MP3");
+  return {status: "succeeded", result: {usage, audios: [{
+    kind: "audio", mimeType: "audio/mpeg", dataUrl: "data:audio/mpeg;base64," + bytes.toString("base64"),
+    ...(timed ? {metadata: {alignment}} : {})
+  }]}};
+
 }
 
 export async function query() {

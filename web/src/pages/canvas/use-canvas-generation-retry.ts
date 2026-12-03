@@ -521,7 +521,7 @@ export function useCanvasGenerationRetry({
                             retry: true,
                             sourceNodeId: sourceNode.id,
                             resolvedCharacterVersions: context?.resolvedCharacterVersions || [],
-                            providerOptions: elevenLabsSpeechOptions(generationConfig.model, node.metadata?.providerOptions ?? sourceNode.metadata?.providerOptions, context?.resolvedCharacterVoices[0]?.language),
+                            providerOptions: elevenLabsSpeechOptions(generationConfig.model, node.metadata?.providerOptions ?? sourceNode.metadata?.providerOptions, context?.resolvedCharacterVoices[0]?.language, context?.resolvedCharacterVoices[0]?.elevenLabsSettings),
                             resolvedCharacterVoiceKey: context?.resolvedCharacterVoices[0]?.voiceKey,
                         },
                     });
