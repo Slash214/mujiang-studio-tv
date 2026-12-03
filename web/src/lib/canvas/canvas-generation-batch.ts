@@ -1,4 +1,4 @@
-import type { CanvasGenerationBatch, CanvasGenerationBatchStatus, CanvasNodeMetadata } from "@/types/canvas";
+import type { CanvasGenerationBatch, CanvasGenerationBatchStatus, CanvasNodeMetadata, StoryboardRow } from "@/types/canvas";
 
 const TASK_CAPACITY_MESSAGE = /同时排队或运行的任务最多 \d+ 个/;
 
@@ -43,4 +43,24 @@ export function nextGenerationBatchItems(
         const node = nodes.get(item.nodeId);
         return item.status === "waiting" && node && !node.metadata?.taskId && !(node.metadata?.status === "success" && node.metadata.content);
     }).slice(0, slots);
+}
+
+/** 已成功或尚在取回成片的镜头都不进入估价和付费提交。 */
+export function pendingStoryboardImageRows<T extends Pick<StoryboardRow, "id" | "imageNodeId">>(
+    rows: T[], nodes: ReadonlyArray<{ id: string; metadata?: CanvasNodeMetadata }>, batches: readonly CanvasGenerationBatch[],
+) {
+    const byId = new Map(nodes.map(node => [node.id, node.metadata]));
+    const reserved = new Set<string>();
+    for (const batch of batches) {
+        if (batch.mode !== "storyboard_image") continue;
+        for (const item of batch.items) {
+            if (item.status !== "failed" && item.status !== "cancelled") reserved.add(item.rowId);
+        }
+    }
+    return rows.filter(row => {
+        if (reserved.has(row.id)) return false;
+        const meta = row.imageNodeId ? byId.get(row.imageNodeId) : undefined;
+        if (meta?.content || meta?.status === "success" || meta?.status === "loading") return false;
+        return !meta?.taskId || meta.taskStatus === "failed" || meta.taskStatus === "cancelled" || (!meta.taskStatus && meta.status === "error");
+    });
 }
