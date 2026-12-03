@@ -1,4 +1,4 @@
-import type { CanvasGenerationBatch, CanvasGenerationBatchStatus } from "@/types/canvas";
+import type { CanvasGenerationBatch, CanvasGenerationBatchStatus, CanvasNodeMetadata } from "@/types/canvas";
 
 const TASK_CAPACITY_MESSAGE = /同时排队或运行的任务最多 \d+ 个/;
 
@@ -22,4 +22,25 @@ export function generationBatchStatus(batch: CanvasGenerationBatch): CanvasGener
     }
     if (statuses.some((status) => status === "failed")) return "partial_failed";
     return "cancelled";
+}
+
+/** 旧画布可能没有记录分镜图批次并发；恢复时也逐镜提交。 */
+export function nextGenerationBatchItems(
+    batch: CanvasGenerationBatch,
+    availableSlots: number,
+    nodes: ReadonlyMap<string, { metadata?: CanvasNodeMetadata }>,
+) {
+    const limit = batch.mode === "storyboard_image" ? 1 : (batch.concurrency || Infinity);
+    const occupied = batch.items.filter((item) => {
+        if (item.status === "submitting" || item.status === "queued" || item.status === "running") return true;
+        const metadata = nodes.get(item.nodeId)?.metadata;
+        // 刷新后任务可能已写进节点，而批次项还在等待下一次对账。
+        return item.status === "waiting" && Boolean(metadata?.taskId) && (metadata?.taskStatus === "queued" || metadata?.taskStatus === "running");
+    }).length;
+    const slots = Math.min(availableSlots, limit - occupied);
+    if (slots <= 0) return [];
+    return batch.items.filter((item) => {
+        const node = nodes.get(item.nodeId);
+        return item.status === "waiting" && node && !node.metadata?.taskId && !(node.metadata?.status === "success" && node.metadata.content);
+    }).slice(0, slots);
 }

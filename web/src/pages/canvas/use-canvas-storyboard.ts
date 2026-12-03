@@ -422,7 +422,7 @@ export function useCanvasStoryboard({
         if (!await confirmGenerationSubmission(planned.length, models, "图片生成",
             storyboardCostTargets(effectiveConfig, "image", scriptNode, planned, nodesRef.current, connectionsRef.current, "", projectDefaults.data?.project))) return;
         const targets = ensureScriptImageNodes(nodeId, targetRows.map((row) => row.id));
-        if (enqueueGenerationBatch(nodeId, "storyboard_image", targets.map((target) => ({ rowId: target.row.id, nodeId: target.node.id })))) message.success("分镜图已加入生成队列");
+        if (enqueueGenerationBatch(nodeId, "storyboard_image", targets.map((target) => ({ rowId: target.row.id, nodeId: target.node.id })), { concurrency: 1 })) message.success("分镜图已加入队列，将按镜头顺序逐张生成");
     }, [connectionsRef, effectiveConfig, enqueueGenerationBatch, ensureScriptImageNodes, confirmGenerationSubmission, isAiConfigReady, message, nodesRef, domainProjectId, projectDefaults.data]);
 
     // MUJIANG:BEGIN
