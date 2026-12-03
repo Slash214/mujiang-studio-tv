@@ -24,6 +24,7 @@ func TestElevenLabsLibraryWorkflow(t *testing.T) {
 	const a = "AAAAAAAAAAAAAAAAAAAA"
 	const b = "BBBBBBBBBBBBBBBBBBBB"
 	const c = "CCCCCCCCCCCCCCCCCCCC"
+	const noPreview = "DDDDDDDDDDDDDDDDDDDD"
 	const desc = "一位说话从容自然、声音温和而清晰、语速平稳的年轻角色。"
 	const preview = "https://storage.googleapis.com/eleven-public-prod/example/clip.mp3"
 	const secret = "unit-test-only"
@@ -49,7 +50,20 @@ func TestElevenLabsLibraryWorkflow(t *testing.T) {
 			if q.Get("voice_ids") == "" && (q.Get("search") != "中性" || q.Get("next_page_token") != "page 2") {
 				t.Error("lost search or cursor")
 			}
-			json.NewEncoder(w).Encode(gin.H{"voices": []any{gin.H{"voice_id": a, "name": "测试音色", "category": "generated", "labels": gin.H{"age": "young"}, "description": desc, "preview_url": preview}}, "has_more": true, "next_page_token": "next"})
+			voices := []gin.H{
+				{"voice_id": a, "name": "测试音色", "category": "generated", "labels": gin.H{"age": "young"}, "description": desc, "preview_url": preview},
+				{"voice_id": noPreview, "name": "无试听音色", "preview_url": "https://127.0.0.1/untrusted"},
+			}
+			if id := q.Get("voice_ids"); id != "" {
+				matched := []gin.H{}
+				for _, voice := range voices {
+					if voice["voice_id"] == id {
+						matched = append(matched, voice)
+					}
+				}
+				voices = matched
+			}
+			json.NewEncoder(w).Encode(gin.H{"voices": voices, "has_more": true, "next_page_token": "next"})
 		case "/v1/text-to-voice/design":
 			calls++
 			if failure {
@@ -140,8 +154,16 @@ func TestElevenLabsLibraryWorkflow(t *testing.T) {
 	call(list, nil, 412, nil)
 	configured = true
 	call(list, nil, 200, &page)
-	if len(page.Voices) != 1 || page.Next != "next" || page.Voices[0].PreviewURL != preview || page.Voices[0].Labels["age"] != "young" {
+	if len(page.Voices) != 2 || page.Next != "next" || page.Voices[0].PreviewURL != preview || page.Voices[0].Labels["age"] != "young" {
 		t.Fatal("incomplete list")
+	}
+	if page.Voices[1].ID != noPreview || page.Voices[1].Name != "无试听音色" || page.Voices[1].PreviewURL != "" {
+		t.Fatal("account voice with unsafe preview must remain selectable without a preview")
+	}
+	var imported struct{ Profile project.VoiceProfileSummary }
+	call("", gin.H{"name": "无试听音色", "voiceId": noPreview, "previewUrl": preview}, 200, &imported)
+	if imported.Profile.VoiceKey != noPreview || imported.Profile.SampleResourceID != "" || downloads != 0 {
+		t.Fatal("account import must retain membership and ignore both untrusted and client-supplied previews")
 	}
 	var result struct {
 		Profile   project.VoiceProfileSummary
