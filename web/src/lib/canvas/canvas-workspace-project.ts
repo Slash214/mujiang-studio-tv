@@ -105,3 +105,17 @@ export function canvasWorkspaceDisplayTitle(workspaceTitle?: string, linkedProje
     if (own && own !== "未命名项目") return own;
     return linkedProjectName?.trim() || "未命名工作区";
 }
+
+/**
+ * 空白且未命名的项目（画布库里的一张卡）：整组画布都没有节点，且卡片标题以「未命名」开头。
+ * 摘要模式下节点数未知的画布不算空，宁可漏选也不误删。返回要删除的全部画布 ID 和卡片数。
+ */
+export function emptyUntitledWorkspaceCanvases<T extends CanvasWorkspaceProjectRecord & { title?: string; nodes: unknown[]; summaryOnly?: boolean; summaryNodeCount?: number }>(canvases: readonly T[]) {
+    const nodeCount = (canvas: T) => (canvas.summaryOnly ? canvas.summaryNodeCount : canvas.nodes.length);
+    const roots = listCanvasWorkspaceProjectRoots(canvases).filter((root) => {
+        if (root.title?.trim() && !root.title.trim().startsWith("未命名")) return false;
+        const projectId = canvasWorkspaceProjectId(root);
+        return canvases.filter((canvas) => canvasWorkspaceProjectId(canvas) === projectId).every((canvas) => nodeCount(canvas) === 0);
+    });
+    return { canvasIds: canvasIdsForWorkspaceProjects(canvases, roots.map((root) => root.id)), projectCount: roots.length };
+}

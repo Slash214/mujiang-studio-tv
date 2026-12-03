@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { Alert, App, Button, Dropdown, Input, Modal } from "antd";
 import { CanvasCreateProjectModal } from "./canvas-create-project-modal";
 import { useCanvasProjectCreation } from "./use-canvas-project-creation";
-import { Download, FolderPlus, MoreHorizontal, Plus, Trash2, Upload } from "lucide-react";
+import { Download, Eraser, FolderPlus, MoreHorizontal, Plus, Trash2, Upload } from "lucide-react";
 
 import { CollectionGrid, PageHeader, WorkspacePage } from "@/components/layout/workspace-page";
 import { ExpandableSearch } from "@/components/layout/expandable-search";
@@ -32,7 +32,7 @@ import { useSyncProgressStore } from "@/stores/use-sync-progress-store";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { cn } from "@/lib/utils";
 import { recordDiagnosticEvent } from "@/services/diagnostics/client-diagnostics";
-import { canvasIdsForWorkspaceProjects, canvasWorkspaceProjectId, listCanvasWorkspaceProjectRoots, previewNodesForWorkspaceProject, resolveWorkspaceExportCanvasIds } from "@/lib/canvas/canvas-workspace-project";
+import { canvasIdsForWorkspaceProjects, canvasWorkspaceProjectId, emptyUntitledWorkspaceCanvases, listCanvasWorkspaceProjectRoots, previewNodesForWorkspaceProject, resolveWorkspaceExportCanvasIds } from "@/lib/canvas/canvas-workspace-project";
 
 const CanvasDeleteProjectsDialog = lazy(() => import("@/components/canvas/canvas-delete-projects-dialog").then((module) => ({ default: module.CanvasDeleteProjectsDialog })));
 
@@ -94,6 +94,8 @@ export default function CanvasPage() {
     const deleteDialogOpen = useCanvasUiStore((state) => state.deleteProjectIds.length > 0);
     const setDeleteIds = useCanvasUiStore((state) => state.setDeleteProjectIds);
     const selectedCanvasIds = canvasIdsForWorkspaceProjects(localProjects, selectedIds);
+    // 「新建项目」早期会顺手建空白画布，留下一堆「未命名项目」；一键选中交给删除确认，不直接删。
+    const emptyUntitled = useMemo(() => emptyUntitledWorkspaceCanvases(localProjects), [localProjects]);
     const deleteSelectedProjects = () => {
         setDeleteIds(selectedCanvasIds);
     };
@@ -280,11 +282,12 @@ export default function CanvasPage() {
             <CanvasCreateProjectModal open={createOpen} creating={creation.creating} onCreate={(intent) => void creation.create(intent)}
                 onCancel={() => { if (creation.inFlight.current) return; setCreateOpen(false); if (mode) navigate("/canvas", { replace: true }); }} />
             <PageHeader
-                title={activeFolder?.name || "全部项目"}
-                leading={activeFolder ? <button type="button" className="libtv-project-breadcrumb-button" onClick={() => setFolderFilter("all")}>全部项目 /</button> : undefined}
+                title={activeFolder?.name || "全部画布"}
+                leading={activeFolder ? <button type="button" className="libtv-project-breadcrumb-button" onClick={() => setFolderFilter("all")}>全部画布 /</button> : undefined}
                 actions={(
                     <div className="libtv-project-actions">
-                    <ExpandableSearch value={keyword} placeholder="搜索项目" onChange={setKeyword} />
+                    <ExpandableSearch value={keyword} placeholder="搜索画布" onChange={setKeyword} />
+                    {hydrated && emptyUntitled.projectCount ? <Button icon={<Eraser />} onClick={() => setDeleteIds(emptyUntitled.canvasIds)}>清理空白画布（{emptyUntitled.projectCount}）</Button> : null}
                     <Button icon={<Upload />} disabled={!hydrated} onClick={() => inputRef.current?.click()}>导入画布</Button>
                     <Button icon={<Trash2 />} onClick={() => setHistoryOpen(true)}>回收站</Button>
                     <Button icon={<FolderPlus />} disabled={!hydrated} onClick={() => {

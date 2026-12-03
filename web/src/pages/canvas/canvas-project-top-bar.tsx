@@ -230,9 +230,10 @@ export function CanvasTopBar({
                             menu={{
                                 items: [
                                     { key: "home", label: <Link to="/">回到主页</Link> },
-                                    { key: "projects", label: <Link to="/canvas">全部项目</Link> },
+                                    { key: "projects", label: <Link to="/projects">全部项目</Link> },
+                                    { key: "canvases", label: <Link to="/canvas">全部画布</Link> },
                                     { type: "divider" },
-                                    { key: "new", label: <Link to="/canvas?mode=new">创建新项目</Link> },
+                                    { key: "new", label: <Link to="/projects?create=1">创建新项目</Link> },
                                     ...(currentCanvasId ? [
                                         { key: "download-project-media", label: "下载全部素材", onClick: () => void runDownloadMedia(currentCanvasId, false) },
                                         { key: "export-project", label: "导出全部画布", onClick: () => void runExport(currentCanvasId, false) },
@@ -321,6 +322,7 @@ export function CanvasTopBar({
                                         <Plus className="size-6" />
                                     </button>
                                 </div>
+                                <p className="canvas-topbar-canvas-menu-hint m-0 px-3 pb-2 text-xs leading-[18px]" style={{ color: theme.node.muted }}>同一项目下的画布共用角色、场景和章节，可以按章节或场次分开画。</p>
                                 <div className="canvas-topbar-canvas-menu-list">
                                     {projectCanvases.map((canvas, index) => {
                                         const selected = canvas.id === currentCanvasId;
