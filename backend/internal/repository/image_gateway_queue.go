@@ -11,7 +11,7 @@ import (
 func (r *Repository) QueueRejectedImage(task *model.Task, attemptID string, next time.Time) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		updated := r.taskLeaseWriter(tx.Model(&model.Task{}), task.LeaseOwner).
-			Where("id = ? AND status = ? AND COALESCE(provider_request_id, '') = ''", task.ID, model.TaskStatusRunning).
+			Where("id = ? AND status = ? AND COALESCE(provider_request_id, '') = '' AND COALESCE(image_job_id, '') = ''", task.ID, model.TaskStatusRunning).
 			Updates(map[string]any{"status": model.TaskStatusQueued, "stage": "图片网关繁忙，排队等待重试", "poll_stage": model.ImageGatewayWait, "next_poll_at": next, "lease_owner": "", "lease_expires_at": nil})
 		if updated.Error != nil {
 			return updated.Error

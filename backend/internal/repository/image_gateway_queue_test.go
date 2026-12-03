@@ -10,7 +10,7 @@ import (
 )
 
 func TestImageGatewayWaitIsDurableAndLeaseFenced(t *testing.T) {
-	for _, mode := range []string{"resume", "cancel", "superseded", "receipt", "route-accepted"} {
+	for _, mode := range []string{"resume", "cancel", "superseded", "receipt", "route-accepted", "image-job"} {
 		t.Run(mode, func(t *testing.T) {
 			db, err := gorm.Open(sqlite.Open("file:gateway-"+mode+"?mode=memory&cache=shared"), &gorm.Config{})
 			if err != nil {
@@ -40,6 +40,10 @@ func TestImageGatewayWaitIsDurableAndLeaseFenced(t *testing.T) {
 			switch mode {
 			case "superseded":
 				claimed.LeaseOwner = "worker-stale"
+			case "image-job":
+				if err := db.Model(&task).Update("image_job_id", "gateway-job").Error; err != nil {
+					t.Fatal(err)
+				}
 			case "receipt":
 				if err := db.Model(&task).Update("provider_request_id", "existing").Error; err != nil {
 					t.Fatal(err)
@@ -47,7 +51,7 @@ func TestImageGatewayWaitIsDurableAndLeaseFenced(t *testing.T) {
 			}
 			next := time.Now().Add(time.Minute)
 			err = repo.QueueRejectedImage(claimed, attempt.ID, next)
-			if mode == "superseded" || mode == "receipt" || mode == "route-accepted" {
+			if mode == "superseded" || mode == "receipt" || mode == "route-accepted" || mode == "image-job" {
 				if !errors.Is(err, ErrTaskStateConflict) {
 					t.Fatal(err)
 				}

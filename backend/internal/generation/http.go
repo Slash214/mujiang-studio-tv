@@ -485,6 +485,7 @@ func doBinaryWithAdmission(req *http.Request, onChunk func(string, []byte), admi
 			Body:                string(data),
 			RetryAfter:          ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now()),
 			IdempotencyReplayed: strings.EqualFold(resp.Header.Get("Idempotency-Replayed"), "true"),
+			ImageReceipt:        resp.StatusCode == http.StatusTooManyRequests && (resp.Header.Get("X-Image-Job-Id") != "" || resp.Header.Get("X-Job-Id") != "" || resp.Header.Get("X-Task-Id") != "" || resp.Header.Get("Location") != ""),
 		}
 		observation.StatusCode = resp.StatusCode
 		if gatewayReferenceNotSubmitted(req, resp, data) {

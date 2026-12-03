@@ -22,7 +22,7 @@ func submitGatewayImage(req *http.Request) ([]byte, string, error) {
 	if !errors.As(err, &upstream) || upstream.StatusCode != http.StatusTooManyRequests {
 		return data, mime, err
 	}
-	return data, mime, ImageGatewayLimit{Cause: upstream, Rejected: !upstream.IdempotencyReplayed && unacceptedImageLimit(upstream.Body)}
+	return data, mime, ImageGatewayLimit{Cause: upstream, Rejected: !upstream.IdempotencyReplayed && !upstream.ImageReceipt && unacceptedImageLimit(upstream.Body)}
 }
 
 func unacceptedImageLimit(body string) bool {

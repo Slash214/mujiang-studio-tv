@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -19,6 +20,7 @@ func TestImageGatewayConcurrencyRetriesOnlyExplicitRejection(t *testing.T) {
 		{`{"error":{"code":"gateway_concurrency_limit"},"request_id":"trace-429"}`, true},
 		{`{"error":{"code":"throttled"}}`, true},
 		{`{"error":{"code":"rate_limit_exceeded"}}`, true},
+		{`{"error":{"code":"gateway_concurrency_limit"},"case":"job-header"}`, false},
 		{`{"error":{"code":"quota_exceeded"}}`, false},
 		{`{"error":{"code":"gateway_concurrency_limit","task_id":"existing"}}`, false},
 		{`{"error":{"code":"gateway_concurrency_limit"},"data":{"job_id":"existing"}}`, false},
@@ -35,6 +37,9 @@ func TestImageGatewayConcurrencyRetriesOnlyExplicitRejection(t *testing.T) {
 					t.Error("changed upload")
 				}
 				if calls == 1 {
+					if strings.Contains(tc.body, "job-header") {
+						w.Header().Set("X-Image-Job-Id", "existing-job")
+					}
 					w.Header().Set("Retry-After", "90")
 					w.Header().Set("X-Request-ID", "trace-429")
 					w.WriteHeader(429)
