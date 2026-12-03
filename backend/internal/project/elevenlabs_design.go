@@ -36,6 +36,12 @@ func (s *Service) DesignElevenLabsVoice(ctx context.Context, user string, req el
 	if upstreamErr != nil {
 		log.Status = model.ApiCallStatusFailed
 		log.ProviderStatus = "failed"
+		var rejection *elevenlabs.Rejection
+		if errors.As(upstreamErr, &rejection) {
+			log.StatusCode = rejection.HTTPStatus
+			log.ErrorCode = rejection.ProviderCode
+			log.Error = rejection.Error()
+		}
 	}
 	usage := map[string]any{"inputCharacters": utf8.RuneCountInString(text)}
 	if cost != nil {

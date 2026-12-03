@@ -157,15 +157,7 @@ func (l *Library) post(ctx context.Context, endpoint string, payload any, target
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		switch res.StatusCode {
-		case 400, 422:
-			return res.Header, kernel.BadAuthRequest("ElevenLabs 拒绝了音色参数，请检查名称和描述")
-		case 401, 403:
-			return res.Header, kernel.NewAppError(412, "ElevenLabs 拒绝访问，请检查渠道凭据及权限")
-		case 429:
-			return res.Header, kernel.RateLimited("ElevenLabs 限流，请稍后再试")
-		}
-		return res.Header, kernel.NewAppError(502, "ElevenLabs 未接受本次音色操作")
+		return res.Header, postRejection(res)
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil || int64(len(data)) > limit || bytes.Contains(data, []byte(key)) || json.Unmarshal(data, target) != nil {
