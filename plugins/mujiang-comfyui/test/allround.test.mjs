@@ -135,9 +135,13 @@ test("reference audio uploads keep cable order, reach both Director workspaces a
 
 test("full-length A3a dialogue conditions the sampler and uses the same file for export", async () => {
   const {prepareAllround} = await import("../lib/allround.mjs");
-  for (const [ms, sound, expected] of [[6583,true,"dialogue"], [6583,false,null], [6500,true,"12"]]) {
+  for (const [ms, sound, replace, expected] of [[6583,true,undefined,"12"], [6583,true,false,"12"], [6583,true,true,"dialogue"], [6583,false,true,null], [6500,true,true,"error"]]) {
     const request = {images:[{id:"key",role:"first_frame"}], audios:[{id:"line", metadata:{durationMs:ms}}],
-      generateAudio:sound, providerOptions:{"mujiang-comfyui":{frames:158}}};
+      generateAudio:sound, providerOptions:{"mujiang-comfyui":{frames:158, replaceDialogueTrack:replace}}};
+    if (expected === "error") {
+      await assert.rejects(prepareAllround(request,info,async () => assert.fail("unexpected upload")), /与成片等长/);
+      continue;
+    }
     const {graph} = await prepareAllround(request,info, async ref=>({annotated:ref.id}));
     const shot = JSON.parse(graph[12].inputs.timeline_data).segments[0];
     assert.equal(shot.refAudios[0].audioFile,"line");

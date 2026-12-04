@@ -64,11 +64,11 @@ export async function prepareAllround(request, info, upload, signal) {
     graph.pinned = {class_type:"ImageBatch", inputs:{image1:["opening_scale",0], image2:["remainder",0]}};
     video.images = ["pinned",0];
   }
-  // An opening plus a single full-length dialogue track is an authored A3a take.
-  // Condition the images on it below and export the original performance; the
-  // Director audio decoder reconstructs the waveform even at the correct timing.
-  if (video.audio && openingIndex >= 0 && audios.length === 1 && !(options.timeline?.shots?.length > 1)
-      && Math.abs(audios[0].metadata.durationMs - duration.seconds * 1000) <= 1) {
+  if (video.audio && options.replaceDialogueTrack === true) {
+    if (openingIndex < 0 || audios.length !== 1 || options.timeline?.shots?.length > 1
+        || Math.abs(audios[0].metadata.durationMs - duration.seconds * 1000) > 1) {
+      throw new Error("用原配音替换音轨需要单镜头、指定首帧和一段与成片等长的参考音频");
+    }
     graph.dialogue = {class_type:"LoadAudio", inputs:{audio:""}};
     video.audio = ["dialogue",0];
   }

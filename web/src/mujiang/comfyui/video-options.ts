@@ -29,9 +29,9 @@ export function nodeDuration(metadata: CanvasNodeMetadata | undefined, seconds: 
     return presets.durations.find((tier) => tier.frames === frames) ?? durationForSeconds(presets, seconds);
 }
 
-export function nodeQualityPatch(metadata: CanvasNodeMetadata | undefined, qualityMode: string) {
+export function nodeVideoOptionPatch(metadata: CanvasNodeMetadata | undefined, option: {qualityMode: string} | {replaceDialogueTrack: boolean}) {
     const options = metadata?.providerOptions;
-    return { providerOptions: { ...options, [COMFYUI_PLUGIN_CHANNEL_ID]: { ...options?.[COMFYUI_PLUGIN_CHANNEL_ID], qualityMode } } };
+    return { providerOptions: { ...options, [COMFYUI_PLUGIN_CHANNEL_ID]: { ...options?.[COMFYUI_PLUGIN_CHANNEL_ID], ...option } } };
 }
 
 export function nodeDurationPatch(metadata: CanvasNodeMetadata | undefined, tier: Duration) {
