@@ -16,7 +16,7 @@ export async function addTimeJumpCards(graph,plan,info,upload) {
   const required=["ImageFromBatch","RepeatImageBatch","LoadImage","ConcatenateVideo","GetVideoComponents","CreateVideo",...(source.audio ? ["TrimAudioDuration","EmptyAudio"]:[])];
   const missing=required.filter(type=>!info[type]);
   if(missing.length) throw new Error("缺少时间跳跃字幕卡所需的 ComfyUI 节点："+missing.join("、"));
-  const size=graph[source.images[0]].inputs;
+  const size=(graph.opening_scale ?? graph[source.images[0]]).inputs;
   const orientation=size.width<size.height?"portrait":"landscape";
   const bytes=await readFile(new URL("../workflows/time-jump-"+orientation+".png",import.meta.url));
   const {annotated}=await upload({id:"time-jump-"+orientation,dataUrl:"data:image/png;base64,"+bytes.toString("base64")},"mujiang-time-jump-"+orientation);

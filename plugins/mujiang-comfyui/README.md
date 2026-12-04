@@ -20,6 +20,12 @@
 
 画布的 `metadata.model` 使用 `mujiang-comfyui::<workflowId>`。用途默认项保存在 `defaultWorkflows[usageSlot]`。映射字段保留 `nodeId`、`fieldName`、`enabled`、`source`、素材顺序和取值限制；节点单独设置的标量和随机开关仍放在 `metadata.providerOptions["mujiang-comfyui"].workflowParameters`。
 
+### 全能 H3 的参考音频
+
+按连线顺序接入 0–3 段音频，提示词以 `<Audio 1>`、`<Audio 2>`、`<Audio 3>` 引用。每段 2–15 秒，合计最多 15 秒。需要锁构图时，在节点指定镜头首帧。单首帧加配音使用 Director 的 r2v 音频条件并固定导出第 0 帧；单首帧无配音仍使用 i2v。
+
+默认交付导演台生成的音轨。若在视频设置中勾选「用原配音替换音轨」，单镜头需指定首帧、开启声音并连接一段与成片等长的配音，原配音将同时参与采样和导出。以 24 fps 帧数换算片长，允许 1 毫秒的元数据舍入。替换条件不满足时会在上传前提示；关闭替换即可使用较短或多段参考音频生成原生音轨。多段导演台时间线将这些参考绑定到第一个分镜。
+
 ## 本地图片工作流
 
 图片生成参数放在 `metadata.providerOptions["mujiang-comfyui"]` 中，图片画幅也可由平台的 `size` 传入。插件只从该任务指定的最终输出节点取图。

@@ -98,7 +98,8 @@
     {
       "id": "全能 H3 · T8",
       "usageSlot": "video_i2v",
-      "builtinGraph": "workflows/h3-allround-t8.api.json"
+      "builtinGraph": "workflows/h3-allround-t8.api.json",
+      "references": {"maxImages": 9, "maxAudios": 3, "minAudioDurationSeconds": 2, "maxAudioDurationSeconds": 15, "maxAudioTotalDurationSeconds": 15}
     },
     {
       "id": "h3-image-t2i",

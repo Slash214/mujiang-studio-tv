@@ -46,6 +46,7 @@ function capabilityConfigFor(workflow: ComfyWorkflow, previous?: ModelProfile): 
         const video = previous.capabilityConfig.video;
         return { ...previous.capabilityConfig, video: { ...video, generateAudio: video.generateAudio ?? presets.videoCapability.generateAudio } };
     }
+    const references = presets.workflows.find(item => item.id === workflow.workflowId)?.references;
     const savedAudio = previous?.capabilityConfig?.video?.generateAudio;
     return {
         ...config,
@@ -55,11 +56,13 @@ function capabilityConfigFor(workflow: ComfyWorkflow, previous?: ModelProfile): 
             ...(workflow.workflowId === H3_ALLROUND_WORKFLOW_ID ? { resolutions: ["720p"], defaultResolution: "720p" } : {}),
             generateAudio: savedAudio?.supported && !savedAudio.default ? savedAudio : presets.videoCapability.generateAudio,
             duration: { ...presets.videoCapability.duration, selection: "range" },
+            ...(references ? { operationReferences: { ...config.video.operationReferences, image_to_video: { ...config.video.operationReferences?.image_to_video, maxAudios: references.maxAudios } } } : {}),
             references: {
                 ...config.video.references,
                 maxImages: workflow.workflowId === H3_ALLROUND_WORKFLOW_ID ? 9 : enabledSourceCount(workflow, "referenceImage"),
                 maxVideos: enabledSourceCount(workflow, "referenceVideo"),
                 maxAudios: enabledSourceCount(workflow, "referenceAudio"),
+                ...references,
             },
         },
     };

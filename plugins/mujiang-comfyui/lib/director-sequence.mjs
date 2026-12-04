@@ -11,6 +11,7 @@ export async function prepareDirectorSequence(request, info, upload, signal) {
   if (plan.version !== 2 || plan.fps !== 24 || !Number.isSafeInteger(plan.rootSeed) || plan.rootSeed < 0 ||
       !Array.isArray(plan.shots) || plan.shots.length < 1 || plan.shots.length > 4)
     throw new Error("Director 连续段需要 1 至 4 个分镜、24 fps 和有效种子");
+  if (request.audios?.length && plan.shots[0].endAnchorNodeId) throw new Error("导演台首尾帧段无法同时使用参考音频，请使用单首帧");
   const images = new Map((request.images ?? []).filter(ref => ref.role !== "mask").map(ref => [ref.id,ref]));
   const cache = new Map();
   const segments = [];
@@ -25,7 +26,7 @@ export async function prepareDirectorSequence(request, info, upload, signal) {
     const ids = [...new Set([opening,...(shot.referenceNodeIds ?? [])].filter(Boolean))];
     if (ids.some(id => !images.has(id))) throw new Error("Director 分镜缺少已绑定的参考图");
     const refs = ids.map(id => ({...images.get(id),role:id === opening ? "first_frame" : "reference"}));
-    const prepared = await prepareAllround({...request,prompt:shot.prompt,images:refs,
+    const prepared = await prepareAllround({...request,prompt:shot.prompt,images:refs,audios:index === 0 ? request.audios : [],
       providerOptions:{"mujiang-comfyui":{...options, frames:count, cameraPill:shot.endAnchorNodeId ? undefined : shot.cameraPill, pictureNodeIds:ids,firstPanelNodeIds:plan.firstPanelNodeIds}}},
       info,async (ref,name) => {
         if (!cache.has(ref.id)) cache.set(ref.id,await upload(ref,name+"-"+cache.size));
@@ -35,7 +36,7 @@ export async function prepareDirectorSequence(request, info, upload, signal) {
     // Director itself owns that guide; postprocessing the entire export would truncate it.
     if (!graph) {
       graph = prepared.graph;
-      if (graph.pinned) {
+      if (graph.pinned && !request.audios?.length) {
         const video = graph[graph["7"].inputs.video[0]];
         video.inputs.images = graph.remainder.inputs.image;
         delete graph.pinned; delete graph.remainder; delete graph.opening_scale; delete graph.opening;
@@ -70,6 +71,7 @@ export async function prepareDirectorSequence(request, info, upload, signal) {
   Object.assign(timeline.output,{continuityEnabled:true,continuityOverlapFrames:directorOverlapFrames,continuityMode:"guide",continuityKeepTail:false,exportMode:"all"});
   const key=createHash("sha256").update(request.extra?.idempotencyKey || randomUUID()).digest("hex").slice(0,32);
   Object.assign(director,{global_prompt:"",seed:plan.rootSeed,total_frames:cursor,cache_name:"mujiang-"+key,timeline_data:JSON.stringify(timeline)});
+  if (graph.pinned) graph.remainder.inputs.length = cursor - 1;
   await addTimeJumpCards(graph,plan,info,upload);
   return {graph,outputs:["7"]};
 }
