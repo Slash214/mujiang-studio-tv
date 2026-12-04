@@ -45,6 +45,7 @@ func (c *Runtime) upgradeMujiangChannel() error {
 		Workflows []struct {
 			ID         string
 			UsageSlot  string
+			References map[string]any
 			Capability string
 		}
 	}
@@ -56,12 +57,14 @@ func (c *Runtime) upgradeMujiangChannel() error {
 	}
 	slots := make(map[string]string)
 	capabilities := make(map[string]string)
+	references := make(map[string]map[string]any)
 	for _, workflow := range catalog.Workflows {
 		capabilities[workflow.ID] = workflow.Capability
 		if capabilities[workflow.ID] == "" {
 			capabilities[workflow.ID] = "video"
 		}
 		slots[workflow.ID] = workflow.UsageSlot
+		references[workflow.ID] = workflow.References
 	}
 	store, err := workspace.NewProviderConfig(c.dataDir)
 	if err != nil {
@@ -92,6 +95,9 @@ func (c *Runtime) upgradeMujiangChannel() error {
 					continue
 				}
 				if repairComfyProfile(profile, capabilities[model], slot, provider, catalog.Video) {
+					changed = true
+				}
+				if syncWorkflowReferences(profile, references[model]) {
 					changed = true
 				}
 			}
@@ -184,6 +190,46 @@ func repairComfyVideo(profile map[string]any, operation, slot string, defaults m
 		changed = true
 	}
 	if upgradeMujiangDuration(config, defaults["duration"]) {
+		changed = true
+	}
+	return changed
+}
+
+func syncWorkflowReferences(profile, limits map[string]any) bool {
+	if len(limits) == 0 || profile["capabilitySource"] == "user" {
+		return false
+	}
+	config, _ := profile["capabilityConfig"].(map[string]any)
+	video, _ := config["video"].(map[string]any)
+	if video == nil {
+		return false
+	}
+	refs, _ := video["references"].(map[string]any)
+	if refs == nil {
+		refs = map[string]any{}
+		video["references"] = refs
+	}
+	changed := false
+	for key, value := range limits {
+		if !reflect.DeepEqual(refs[key], value) {
+			refs[key] = value
+			changed = true
+		}
+	}
+	// The external image_to_video operation may carry a pinned opening plus audio,
+	// even though Director samples that combination as an internal r2v segment.
+	ops, _ := video["operationReferences"].(map[string]any)
+	if ops == nil {
+		ops = map[string]any{}
+		video["operationReferences"] = ops
+	}
+	frame, _ := ops["image_to_video"].(map[string]any)
+	if frame == nil {
+		frame = map[string]any{}
+		ops["image_to_video"] = frame
+	}
+	if !reflect.DeepEqual(frame["maxAudios"], limits["maxAudios"]) {
+		frame["maxAudios"] = limits["maxAudios"]
 		changed = true
 	}
 	return changed

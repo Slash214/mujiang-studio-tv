@@ -141,6 +141,12 @@ describe("ComfyUI 渠道", () => {
         const profile = channel.modelProfiles?.find(item => item.model === id);
         assert.deepEqual(profile?.capabilityConfig?.video?.resolutions, ["720p"]);
         assert.equal(profile?.capabilityConfig?.video?.references.maxImages, 9);
+        const video = profile?.capabilityConfig?.video;
+        assert.equal(video?.operationReferences?.image_to_video?.maxAudios, 3);
+        assert.equal(video?.references.maxAudios, 3);
+        assert.equal(video?.references.minAudioDurationSeconds, 2);
+        assert.equal(video?.references.maxAudioDurationSeconds, 15);
+        assert.equal(video?.references.maxAudioTotalDurationSeconds, 15);
         assert.equal(profile?.defaultOptions?.qualityMode, "refine720");
         assert.equal(next.videoModel, COMFYUI_PLUGIN_CHANNEL_ID + "::" + id);
         const refs = [{ id: "actor" }, { id: "frame" }, { id: "costume" }];

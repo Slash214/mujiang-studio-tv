@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"encoding/json"
+	"infinite-canvas/backend/internal/modelcatalog"
 	"infinite-canvas/backend/internal/workspace"
 	"os"
 	"path/filepath"
@@ -56,7 +57,8 @@ func TestComfyPublicCatalogMigrationReceipt(t *testing.T) {
 	if e = store.SaveLocalModelConfig(data); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = NewRuntime(dir); e != nil {
+	rt, e := NewRuntime(dir)
+	if e != nil {
 		t.Fatal(e)
 	}
 	out, rev, e := store.ReadRedactedStoredModelConfig()
@@ -101,9 +103,52 @@ func TestComfyPublicCatalogMigrationReceipt(t *testing.T) {
 			t.Fatal("fixture credential changed")
 		}
 	}
-	for i, row := range receipt.Models {
-		if !reflect.DeepEqual(results[i]["after"], row.After) || !reflect.DeepEqual(results[i]["isolatedAuthType"], row.IsolatedAuthType) {
-			t.Errorf("snapshot mismatch for %s", row.Before["id"])
+	catalog, err := modelcatalog.PublicCatalogFromLocalSnapshot(raw, New(rt, nil).LookupWorkflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("T8PublicAudio", func(t *testing.T) {
+		for _, ch := range catalog.Channels {
+			if ch.ID != "mujiang-comfyui" {
+				continue
+			}
+			for _, m := range ch.Models {
+				if m.ModelKey != "全能 H3 · T8" {
+					continue
+				}
+				encoded, err := json.Marshal(m.CapabilityConfig)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var cfg modelcatalog.ModelCapabilityConfig
+				if err := json.Unmarshal(encoded, &cfg); err != nil {
+					t.Fatal(err)
+				}
+				if cfg.Video == nil {
+					t.Fatal("missing video capability")
+				}
+				refs := cfg.Video.References
+				if refs.MaxAudios != 3 || refs.MinAudioDuration != 2 || refs.MaxAudioDuration != 15 || refs.MaxAudioTotalDuration != 15 || modelcatalog.VideoReferencesForOperation(cfg.Video, "image_to_video").MaxAudios != 3 {
+					t.Fatalf("unexpected T8 audio capabilities %+v", refs)
+				}
+				return
+			}
 		}
+		t.Fatal("T8 missing from public catalog")
+	})
+	for i, row := range receipt.Models {
+		// PR44 is a historical receipt. Only the T8 audio contract has changed since.
+		if row.After["id"] == "全能 H3 · T8" {
+			video := row.After["capabilityConfig"].(map[string]any)["video"].(map[string]any)
+			refs := video["references"].(map[string]any)
+			refs["maxImages"], refs["maxAudios"] = 9.0, 3.0
+			refs["minAudioDurationSeconds"], refs["maxAudioDurationSeconds"], refs["maxAudioTotalDurationSeconds"] = 2.0, 15.0, 15.0
+			video["operationReferences"] = map[string]any{"image_to_video": map[string]any{"maxAudios": 3.0}}
+		}
+		t.Run(row.Before["id"].(string), func(t *testing.T) {
+			if !reflect.DeepEqual(results[i]["after"], row.After) || !reflect.DeepEqual(results[i]["isolatedAuthType"], row.IsolatedAuthType) {
+				t.Fatal("snapshot mismatch")
+			}
+		})
 	}
 }

@@ -109,3 +109,18 @@ test("end-only FL2VA continues the previous shot and shares its refinement canva
   assert.equal(graph["18"].inputs.skip_fl2v,false);
   await assert.rejects(prepareDirectorSequence({...request,images:[{id:"role"}]},info,upload),/缺少结尾锚点图/);
 });
+
+test("a mixed timeline attaches dialogue only to the opening segment and pins the complete export", async () => {
+  const template=JSON.parse(readFileSync(new URL("../workflows/h3-allround-t8.api.json",import.meta.url)));
+  const info=Object.fromEntries([...Object.values(template).map(n=>n.class_type),"ImageScale","ImageBatch","LoadImage","ImageFromBatch"].map(type=>[type,{}]));
+  const shots=["one","two"].map(id=>({id,frames:158,referenceNodeIds:["frame"],prompt:id}));
+  const request={images:[{id:"frame"}],audios:[{id:"line",metadata:{durationMs:6583}}],
+    providerOptions:{"mujiang-comfyui":{timeline:{version:2,fps:24,rootSeed:10,firstFrameNodeId:"frame",shots}}}};
+  const {graph}=await prepareDirectorSequence(request,info,async ref=>({annotated:ref.id}));
+  const timeline=JSON.parse(graph[12].inputs.timeline_data);
+  assert.deepEqual(timeline.segments.map(s=>s.refAudios.map(a=>a.audioFile)),[["line"],[]]);
+  assert.deepEqual(timeline.segments,timeline.batchWorkspaces.mixed.segments);
+  assert.equal(graph.remainder.inputs.length,315);
+  assert.equal(graph.opening.inputs.image,"frame");
+  assert.equal(graph.dialogue,undefined);
+});
